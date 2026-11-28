@@ -66,6 +66,9 @@ android {
     signingConfigs {
         if (hasReleaseSigning) {
             release {
+                // Lite targets Android 7 (Fire OS 6), where phones and sticks from some makers only trust the older JAR signature.
+                // Android turns it off by default when the minimum is 24 or more, so switch it on for Lite (the full app needs Android 8).
+                if (isLite) enableV1Signing = true
                 storeFile rootProject.file(releaseStoreFile)
                 storePassword releaseStorePassword
                 keyAlias releaseKeyAlias
