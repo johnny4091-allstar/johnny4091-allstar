@@ -146,7 +146,7 @@ h1 { margin:0; line-height:1.12; font-weight:800; text-wrap:balance; }
 .tour { position:fixed; inset:0; z-index:95; }
 .tour [hidden] { display:none !important; }
 .tour-block { position:absolute; inset:0; }
-.tour-spot { position:fixed; border-radius:14px; box-shadow:0 0 0 9999px rgba(3,6,18,.78), 0 0 0 3px rgba(42,212,208,.9); pointer-events:none; transition:top .22s ease, left .22s ease, width .22s ease, height .22s ease; }
+.tour-spot { position:fixed; border-radius:14px; box-shadow:0 0 0 9999px rgba(3,6,18,.7), 0 0 0 3px #ff3b52, 0 0 18px 4px rgba(255,59,82,.55); animation:tourglow .62s ease-in-out infinite alternate; pointer-events:none; transition:top .22s ease, left .22s ease, width .22s ease, height .22s ease; }
 .tour-card { position:fixed; width:min(380px, calc(100vw - 24px)); padding:18px 20px 16px; border-radius:18px; border:1px solid #3b4a85; background:linear-gradient(180deg,#121c42,#0e1530); box-shadow:0 24px 70px rgba(0,0,0,.65); color:#fff; }
 .tour-card .tour-chip { display:inline-block; margin:0 0 8px; padding:3px 10px; border-radius:999px; background:rgba(42,212,208,.14); border:1px solid rgba(42,212,208,.4); color:#9fe8e5; font-size:.72rem; font-weight:800; letter-spacing:.08em; text-transform:uppercase; }
 .tour-card h3 { margin:0 0 6px; font-size:1.15rem; line-height:1.25; }
@@ -160,6 +160,14 @@ h1 { margin:0; line-height:1.12; font-weight:800; text-wrap:balance; }
 .tour-btn:focus-visible { outline:2px solid #2ad4d0; outline-offset:2px; }
 @media (max-width: 699px) { .tour-card { left:12px !important; right:12px; width:auto; } }
 @media (prefers-reduced-motion: reduce) { .tour-spot, .tour-bar i { transition:none; } }
+.tour-arrow { position:fixed; width:48px; height:48px; pointer-events:none; filter:drop-shadow(0 4px 8px rgba(0,0,0,.55)); transition:left .22s ease, top .22s ease; animation:tourbob .62s ease-in-out infinite alternate; }
+.tour-arrow svg { display:block; width:48px; height:48px; }
+.tour-arrow.down { --dx:0px; --dy:12px; } .tour-arrow.up { --dx:0px; --dy:-12px; } .tour-arrow.right { --dx:12px; --dy:0px; } .tour-arrow.left { --dx:-12px; --dy:0px; }
+.tour-arrow.up svg { transform:rotate(180deg); } .tour-arrow.right svg { transform:rotate(-90deg); } .tour-arrow.left svg { transform:rotate(90deg); }
+@keyframes tourbob { from { transform:translate(0,0); } to { transform:translate(var(--dx), var(--dy)); } }
+@keyframes tourglow { from { box-shadow:0 0 0 9999px rgba(3,6,18,.7), 0 0 0 3px #ff3b52, 0 0 10px 2px rgba(255,59,82,.5); } to { box-shadow:0 0 0 9999px rgba(3,6,18,.7), 0 0 0 4px #ff3b52, 0 0 26px 8px rgba(255,59,82,.65); } }
+@media (prefers-reduced-motion: reduce) { .tour-arrow { animation:none; } .tour-spot { animation:none !important; } }
+
 .pulse { margin:0 0 16px; border-radius:16px; border:1px solid var(--line); background:linear-gradient(180deg,#101a45,var(--bg-2) 60%); padding:16px 18px 18px; }
 .pl-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; } .pl-head b { font-size:1.05rem; letter-spacing:.02em; }
 .pl-live { display:inline-flex; align-items:center; gap:8px; font-size:.85rem; color:#cfd6f5; } .pl-live i { width:9px; height:9px; border-radius:50%; background:var(--green); box-shadow:0 0 0 0 rgba(70,211,105,.6); animation:plp 1.8s infinite; }
@@ -1160,14 +1168,16 @@ textarea { width:100%; padding:11px 12px; border-radius:10px; border:1px solid v
     { sec: 'A customer', pane: 'customers', before: tourOpenCustomer, sel: ['.cust.open .lb', '.cust.open .tlb', '.cust.open .act'], soft: true, t: 'Labels, timeline and quality', x: 'Labels are private tags. Timeline lists everything that happened to this customer. Playback quality tells you if buffering comes from their internet, their app settings or the provider.' },
     { sec: 'A customer', pane: 'customers', before: tourOpenCustomer, sel: ['.cust.open .lv', '.cust.open .vd', '.cust.open .act'], soft: true, t: 'Live TV, movies and channels', x: 'Switch Live TV off or on for this customer, include the provider’s movies and TV shows, choose which Live TV groups they see, and turn on adult channels (only for adults). If your provider switched Live TV off, you cannot switch it back on.' },
     { sec: 'A customer', pane: 'customers', before: tourOpenCustomer, sel: ['.cust.open .ed', '.cust.open .act'], soft: true, t: 'Details, payments and reminders', x: 'Edit details changes their name, email, phone and your private note. Record payment writes down what they paid. Reminders sets when the app reminds them, and Copy reminder message gives you text to paste in WhatsApp or SMS. The red Delete at the end removes the customer for good.' },
-    { sec: 'Add customer', pane: 'add', sel: ['#pane-add .card'], t: 'Add a customer', x: 'Type a username and pick a plan. Leave the password blank to make one. Press Create customer, then Copy login message and send it to them.' },
+    { sec: 'Add customer', pane: 'add', sel: '#nu', t: 'Add a customer', x: 'Type a username here and pick a plan below it. Leave the password blank to make one.' },
+    { sec: 'Add customer', pane: 'add', sel: '#add', t: 'Create the customer', x: 'Press Create customer. Their account is ready straight away. Then press Copy login message and send it to them in WhatsApp, text or email.' },
     { sec: 'Add customer', pane: 'add', sel: ['#trial'], t: 'Free trials and provider movies', x: 'Make a free 2-day trial that costs no credits (your provider limits how many a day). Tick the provider’s movies and TV shows if you want this customer to have them.' },
     { sec: 'Add customer', pane: 'add', sel: '#imp-card', t: 'Import many customers', x: 'Paste rows from a spreadsheet or choose a CSV, press Preview to check it, then Import (up to 50 at a time). Usernames and passwords are made for you.' },
     { sec: 'Requests', pane: 'requests', sel: ['#extsec:not([hidden])', '#noreq'], t: 'Renewal requests', x: 'When a customer asks for more time (and maybe says they paid, or uses a coupon or an offer), it shows up here. Pick the plan and Approve to renew them, or Deny with a reason.' },
     { sec: 'Money', pane: 'money', sel: tourCard('pm-go'), t: 'Record a payment', x: 'Write down what a customer paid, or that they still owe you. This is your own record. Aurora does not take payments.' },
     { sec: 'Money', pane: 'money', sel: '#mn-owed', t: 'Who owes you', x: 'Amounts still owed. Press Mark paid when the money arrives.' },
     { sec: 'Money', pane: 'money', sel: tourCard('mn-list'), t: 'Recent payments', x: 'Your latest payments for the last 3 months, and your income for the month.' },
-    { sec: 'Messages', pane: 'messages', sel: tourCard('ms-text'), t: 'Message your customers', x: 'Choose who (everyone, ending soon, a label, or people you tick), write up to 300 characters and send. They see it in their Aurora inbox for 30 days.' },
+    { sec: 'Messages', pane: 'messages', sel: '#ms-text', t: 'Message your customers', x: 'Choose who gets it (everyone, ending soon, a label, or people you tick), then write up to 300 characters here. They see it in their Aurora inbox for 30 days.' },
+    { sec: 'Messages', pane: 'messages', sel: '#ms-send', t: 'Send it', x: 'Press Send message to send it now to the people you chose.' },
     { sec: 'Messages', pane: 'messages', sel: '#ms-later', t: 'Send later', x: 'Pick a date and an hour and Aurora sends it then. Scheduled and sent messages are listed below.' },
     { sec: 'Support', pane: 'support', sel: '#tk-list', t: 'Support inbox', x: 'Questions from your own customers. Reply here and mark them solved. Your provider can see the thread too, so you both work from the same place.' },
     { sec: 'Support', pane: 'support', sel: '#prob-card', t: 'Channel problems', x: 'Channels your customers reported in the last 7 days. If many people report the same channel, it is the channel, not their devices.' },
@@ -1206,7 +1216,7 @@ textarea { width:100%; padding:11px 12px; border-radius:10px; border:1px solid v
   function tourStart(from) {
     if (tour || !me || me.staff) return;
     var back = document.createElement('div'); back.className = 'tour'; back.id = 'tour';
-    back.innerHTML = '<div class="tour-block"></div><div class="tour-spot" id="tourspot"></div><div class="tour-card" id="tourcard" role="dialog" aria-modal="true" aria-labelledby="tourt"><span class="tour-chip" id="tourchip"></span><h3 id="tourt"></h3><p id="tourx"></p><div class="tour-bar"><i id="tourbar"></i></div><div class="tour-row"><button class="tour-btn link" type="button" id="tourskip">Skip tour</button><span class="tour-n" id="tourn"></span><button class="tour-btn line" type="button" id="tourback">Back</button><button class="tour-btn" type="button" id="tournext">Next</button></div></div>';
+    back.innerHTML = '<div class="tour-block"></div><div class="tour-spot" id="tourspot"></div><div class="tour-arrow down" id="tourarrow" hidden><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 45 L5 23 H17 V4 H31 V23 H43 Z" fill="#ff2d46" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></svg></div><div class="tour-card" id="tourcard" role="dialog" aria-modal="true" aria-labelledby="tourt"><span class="tour-chip" id="tourchip"></span><h3 id="tourt"></h3><p id="tourx"></p><div class="tour-bar"><i id="tourbar"></i></div><div class="tour-row"><button class="tour-btn link" type="button" id="tourskip">Skip tour</button><span class="tour-n" id="tourn"></span><button class="tour-btn line" type="button" id="tourback">Back</button><button class="tour-btn" type="button" id="tournext">Next</button></div></div>';
     document.body.appendChild(back);
     tour = { i: -1, steps: tourSteps(), el: null, prev: document.activeElement, timer: null, dir: 1 };
     $('tournext').onclick = function () { tourGo(1); }; $('tourback').onclick = function () { tourGo(-1); }; $('tourskip').onclick = function () { tourEnd(false); };
@@ -1247,30 +1257,48 @@ textarea { width:100%; padding:11px 12px; border-radius:10px; border:1px solid v
     $('tourback').hidden = i === 0; $('tournext').textContent = i === n - 1 ? 'Done' : (i === 0 ? 'Start the tour' : 'Next');
     $('tourskip').hidden = i === n - 1;
     if (tour.el) {
-      var r = tour.el.getBoundingClientRect(), small = window.innerWidth < 700, room = small ? Math.max(120, window.innerHeight - $('tourcard').offsetHeight - 40) : window.innerHeight - 80;
+      var r = tourRect(tour.el), small = window.innerWidth < 700, room = small ? Math.max(120, window.innerHeight - $('tourcard').offsetHeight - 40) : window.innerHeight - 80;
       if (r.top < 70 || r.bottom > room) window.scrollTo(0, Math.max(0, window.pageYOffset + r.top - (small ? 70 : Math.max(70, (window.innerHeight - r.height) / 3))));
     }
     tour.busy = false; tourPlace(); $('tournext').focus();
+  }
+  // A big card or form is highlighted by its top part only (heading and first controls), so the pop-up and the arrow can sit beside it.
+  function tourRect(el) {
+    var r = el.getBoundingClientRect(), cap = window.innerWidth < 700 ? 240 : 300, h = Math.min(r.height, cap);
+    return { left: r.left, right: r.right, top: r.top, width: r.width, height: h, bottom: r.top + h };
   }
   function tourPlace() {
     if (!tour) return;
     var spot = $('tourspot'), card = $('tourcard'), vw = window.innerWidth, vh = window.innerHeight, small = vw < 700;
     if (!tour.el || !document.body.contains(tour.el)) {
-      spot.style.cssText = 'top:' + vh / 2 + 'px;left:' + vw / 2 + 'px;width:0;height:0;box-shadow:0 0 0 9999px rgba(3,6,18,.78)';
+      spot.style.cssText = 'top:' + vh / 2 + 'px;left:' + vw / 2 + 'px;width:0;height:0;animation:none;box-shadow:0 0 0 9999px rgba(3,6,18,.78)'; $('tourarrow').hidden = true;
       if (!small) { card.style.top = Math.max(12, (vh - card.offsetHeight) / 2) + 'px'; card.style.left = Math.max(12, (vw - card.offsetWidth) / 2) + 'px'; } else { card.style.top = 'auto'; card.style.bottom = 'calc(12px + env(safe-area-inset-bottom, 0px))'; }
       return;
     }
-    var r = tour.el.getBoundingClientRect(), pad = 6;
+    var r = tourRect(tour.el), pad = 6;
     spot.style.cssText = 'top:' + (r.top - pad) + 'px;left:' + (r.left - pad) + 'px;width:' + (r.width + pad * 2) + 'px;height:' + (r.height + pad * 2) + 'px';
     if (small) {
-      var below = r.top + r.height / 2 > vh / 2; // the pop-up goes to the side of the screen the highlighted part is not on
+      var below = r.top > vh * 0.5; // the pop-up goes to the side of the screen the highlighted part is not on
       card.style.top = below ? 'calc(12px + env(safe-area-inset-top, 0px))' : 'auto'; card.style.bottom = below ? 'auto' : 'calc(12px + env(safe-area-inset-bottom, 0px))';
-      return;
+      tourArrow(r); return;
     }
     var cw = card.offsetWidth, ch = card.offsetHeight, top, left = Math.min(Math.max(12, r.left), vw - cw - 12);
     if (r.bottom + 16 + ch < vh) top = r.bottom + 16; else if (r.top - 16 - ch > 0) top = r.top - 16 - ch;
     else { top = Math.max(12, Math.min(vh - ch - 12, r.top)); left = r.right + 16 + cw < vw ? r.right + 16 : Math.max(12, r.left - 16 - cw); }
     card.style.top = top + 'px'; card.style.left = left + 'px';
+    tourArrow(r);
+  }
+
+  function tourArrow(r) {
+    var ar = $('tourarrow'), card = $('tourcard'), vw = window.innerWidth, vh = window.innerHeight, S = 48, G = 8, pad = 6, cr = card.getBoundingClientRect();
+    var cx = Math.min(Math.max(r.left + Math.min(r.width / 2, 140), S / 2 + 4), vw - S / 2 - 4), cy = Math.min(Math.max(r.top + Math.min(r.height / 2, 90), S / 2 + 4), vh - S / 2 - 4);
+    var c = [{ d: 'down', x: cx - S / 2, y: r.top - pad - G - S }, { d: 'right', x: r.left - pad - G - S, y: cy - S / 2 }, { d: 'up', x: cx - S / 2, y: r.bottom + pad + G }, { d: 'left', x: r.right + pad + G, y: cy - S / 2 }, { d: 'down', x: cx - S / 2, y: Math.max(4, r.top + 4) }], pick = c[c.length - 1];
+    for (var i = 0; i < c.length; i++) {
+      var a = c[i]; if (a.x < 4 || a.y < 4 || a.x + S > vw - 4 || a.y + S > vh - 4) continue;
+      if (a.x < cr.right + 6 && a.x + S > cr.left - 6 && a.y < cr.bottom + 6 && a.y + S > cr.top - 6) continue;
+      pick = a; break;
+    }
+    ar.hidden = false; ar.className = 'tour-arrow ' + pick.d; ar.style.left = pick.x + 'px'; ar.style.top = pick.y + 'px';
   }
   function tourEnd(finished) {
     if (!tour) return;
