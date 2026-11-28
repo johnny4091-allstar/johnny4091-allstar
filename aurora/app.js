@@ -8837,6 +8837,8 @@
         <label class="admin-field"><span>Add a customer's username (optional)</span><select data-gd-cust></select></label>
         <textarea class="st-note-input" rows="10" readonly data-gd-text aria-label="Instructions"></textarea>
         <div class="m-actions"><button class="btn btn-red" data-gd-copy>Copy instructions</button><button class="btn btn-gray" data-gd-link>Copy link to this guide</button></div></section>
+      <section class="admin-card" data-rp="guides" hidden><h2>Reseller tutorial</h2><p class="muted">A step-by-step tour of every part of your panel and everything you can do. Start here if you are new.</p>
+        <div class="m-actions"><a class="btn btn-white" href="https://aurora-streaming.org/reseller/tutorial/" target="_blank" rel="noopener">Open the tutorial</a></div></section>
       <section class="admin-card" data-rp="guides" hidden><h2>Reseller help center</h2><p class="muted">Answers to common questions about customers, trials, prices, coupons, payments and messages.</p>
         <div class="m-actions"><a class="btn btn-white" href="https://aurora-streaming.org/reseller/help/" target="_blank" rel="noopener">Open the help center</a></div></section>
       <details class="admin-card res-fold" data-rp="customers" data-imp><summary>Import many customers at once</summary>

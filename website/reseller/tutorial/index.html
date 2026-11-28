@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Reseller panel tutorial</title>
+<meta name="theme-color" content="#070c1c">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+
+<style>
+@font-face { font-family:'Inter'; src:url('../../assets/fonts/inter-variable.woff2') format('woff2'); font-weight:100 900; font-display:swap; }
+:root { --bg:#070c1c; --bg-2:#0e1530; --text:#fff; --muted:#b3b3b3; --dim:#808080; --line:#232f58; --accent:#2ad4d0; --red:#ff8d9b; --green:#46d369; --grad:linear-gradient(100deg,#18b6d6 0%,#4f7bff 55%,#7a5cff 100%); --font:'Inter','Helvetica Neue',Helvetica,Arial,sans-serif; color-scheme:dark; }
+* { box-sizing:border-box; } [hidden] { display:none !important; }
+body { margin:0; background:var(--bg); color:var(--text); font:16px/1.55 var(--font); -webkit-font-smoothing:antialiased; background-image:radial-gradient(60% 30% at 8% 0%,rgba(42,212,208,.18),transparent 70%),radial-gradient(50% 30% at 100% 0%,rgba(122,92,255,.26),transparent 70%); background-repeat:no-repeat; }
+.wrap { max-width:560px; margin:0 auto; padding:0 max(16px,env(safe-area-inset-left,0px)) 80px; }
+.bar { padding:18px 0; } .pill { display:inline-flex; align-items:center; gap:.9rem; padding:.45rem 1.1rem; border-radius:999px; background:rgba(12,19,44,.76); border:1px solid rgba(255,255,255,.09); }
+.pill svg { height:20px; width:auto; display:block; } .pill span { font-size:.8rem; color:#cfd6f5; letter-spacing:.06em; text-transform:uppercase; font-weight:600; }
+.eyebrow { font-size:.74rem; letter-spacing:.12em; text-transform:uppercase; font-weight:800; color:#9fe8e5; margin:14px 0 6px; }
+h1 { font-size:clamp(1.8rem,6vw,2.4rem); line-height:1.12; margin:0 0 10px; font-weight:800; text-wrap:balance; }
+.lead { color:#cfd6f5; margin:0 0 18px; }
+.perks { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 20px; padding:0; list-style:none; } .perks li { padding:6px 12px; border-radius:999px; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.1); font-size:.85rem; color:#e6ebff; }
+.card { background:var(--bg-2); border:1px solid var(--line); border-radius:16px; padding:22px; box-shadow:0 24px 60px rgba(0,0,0,.4); }
+label.f { display:block; font-size:.8rem; font-weight:700; color:#e5e5e5; margin:14px 0 6px; } label.f:first-child { margin-top:0; }
+.txt { width:100%; padding:13px; border-radius:10px; border:1px solid var(--line); background:#0a1126; color:#fff; font:inherit; } .txt:focus { outline:2px solid #4f7bff; border-color:#4f7bff; }
+.chk { display:flex; gap:10px; align-items:flex-start; margin:16px 0 0; color:var(--muted); font-size:.9rem; } .chk input { margin-top:4px; accent-color:#4f7bff; }
+.btn { width:100%; margin-top:18px; border:0; border-radius:12px; padding:16px; font:800 1.05rem var(--font); color:#fff; background:var(--grad); cursor:pointer; text-shadow:0 1px 2px rgba(0,0,0,.35); box-shadow:0 10px 30px rgba(79,123,255,.35); } .btn:disabled { opacity:.6; cursor:default; }
+.btn.line { background:none; border:1px solid var(--line); box-shadow:none; text-shadow:none; color:#e5e5e5; padding:12px; font-size:.95rem; margin-top:10px; text-decoration:none; display:block; text-align:center; }
+.err { color:var(--red); margin-top:12px; font-size:.92rem; } .hint { color:var(--dim); font-size:.82rem; margin:12px 0 0; }
+.hp { position:absolute; left:-9999px; }
+.done h2 { margin:0 0 6px; font-size:1.5rem; } .creds { margin:14px 0; padding:14px 16px; border-radius:12px; border:1px dashed #3b4a85; background:#0a1126; font-size:1.05rem; } .creds b { display:block; font-size:.74rem; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin-top:8px; } .creds b:first-child { margin-top:0; } .creds span { font-weight:800; overflow-wrap:anywhere; }
+.steps { margin:12px 0 0; padding-left:1.2rem; color:#dfe4fa; display:grid; gap:6px; }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+
+details { background:var(--bg-2); border:1px solid var(--line); border-radius:14px; padding:14px 18px; margin:10px 0; } summary { cursor:pointer; font-weight:700; } details p, details li { color:#cfd6f5; }
+.tabs { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 16px; } .tabs a { padding:9px 14px; border-radius:999px; border:1px solid var(--line); color:#e5e5e5; text-decoration:none; font-weight:700; font-size:.92rem; } .tabs a:target, .tabs a.on { background:var(--grad); border-color:transparent; }
+.dev { display:none; } .dev:target { display:block; }
+h2 { margin:22px 0 8px; font-size:1.25rem; } a { color:#9fe8e5; }
+
+.wrap { max-width:760px; }
+.toc { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:8px; margin:0 0 8px; padding:0; list-style:none; }
+.toc a { display:block; padding:10px 14px; border-radius:12px; border:1px solid var(--line); background:var(--bg-2); color:#e5e5e5; text-decoration:none; font-weight:700; font-size:.92rem; }
+.toc a small { display:block; color:var(--muted); font-weight:500; font-size:.8rem; }
+section.t { margin:34px 0 0; scroll-margin-top:12px; }
+section.t h2 { margin:0 0 4px; font-size:1.5rem; } section.t .where { color:var(--muted); font-size:.9rem; margin:0 0 12px; }
+h3 { font-size:1.02rem; margin:18px 0 6px; color:#e6ebff; }
+p, li { color:#dfe4fa; } ul.can, ol.how { margin:6px 0 0; padding-left:1.2rem; display:grid; gap:6px; }
+.box { background:var(--bg-2); border:1px solid var(--line); border-radius:14px; padding:14px 18px; margin:12px 0; }
+.tip { border-color:rgba(42,212,208,.45); background:rgba(42,212,208,.07); } .warn { border-color:rgba(255,209,102,.55); background:rgba(255,209,102,.08); }
+.box b.h { display:block; margin-bottom:4px; }
+table { width:100%; border-collapse:collapse; margin:10px 0; font-size:.93rem; } th, td { text-align:left; padding:9px 10px; border-bottom:1px solid var(--line); vertical-align:top; } th { color:var(--muted); font-size:.78rem; text-transform:uppercase; letter-spacing:.06em; }
+td:first-child { font-weight:700; white-space:nowrap; } .tw { overflow-x:auto; }
+kbd { background:#1b2549; border:1px solid #3b4a85; border-radius:6px; padding:1px 7px; font:700 .85em var(--font); }
+.top { display:inline-block; margin-top:14px; font-size:.85rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar"><div class="pill"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -6 776 112" fill="none" stroke="#fff" stroke-width="14" stroke-linejoin="miter" stroke-miterlimit="10" role="img" aria-label="Aurora"><path d="M7.0 100 L51.0 15.4 L95.0 100 M155.0 0 V57.0 A36 36 0 0 0 227.0 57.0 V0 M287.0 100 V7.0 H317.0 A24.5 24.5 0 0 1 317.0 56.0 H287.0 M319.0 56.0 L351.0 100 M411.0 50 A43.0 43.0 0 1 0 497.0 50 A43.0 43.0 0 1 0 411.0 50 Z M557.0 100 V7.0 H587.0 A24.5 24.5 0 0 1 587.0 56.0 H557.0 M589.0 56.0 L621.0 100 M681.0 100 L725.0 15.4 L769.0 100"/></svg><span>Reseller help</span></div></div>
+
+  <p class="eyebrow">Resellers</p>
+  <h1>The reseller panel, step by step</h1>
+  <p class="lead">Everything you can do in your panel, in the order of the menu. Read it once from top to bottom, then come back to the part you need. Quick answers are in the <a href="../help/">help center</a>, and you can go <a href="../">back to your panel</a> any time.</p>
+
+  <div class="box tip"><b class="h">The idea in one minute</b>
+    <p style="margin:0">You sell Aurora to your own customers. <b>Credits</b> are what you pay with: 1 credit is 1 connection for 1 month. You make a customer, pick a <b>plan</b>, and the plan's credits come out of your balance. When their time is nearly up they ask you for more, and you renew them. You can do all of that yourself. You only need your provider to give you more credits.</p></div>
+
+  <h2>Jump to a part of the panel</h2>
+  <ul class="toc">
+    <li><a href="#start">Start here<small>Your first customer in 5 steps</small></a></li>
+    <li><a href="#menu">The menu<small>Where everything is</small></a></li>
+    <li><a href="#overview">Overview<small>Credits, pulse, who needs you</small></a></li>
+    <li><a href="#customers">Customers<small>Find, renew, fix, bulk actions</small></a></li>
+    <li><a href="#card">One customer<small>Every button on a customer</small></a></li>
+    <li><a href="#add">Add customer<small>One, many, trials</small></a></li>
+    <li><a href="#requests">Requests<small>Renewals customers ask for</small></a></li>
+    <li><a href="#money">Money<small>Payments, who owes you</small></a></li>
+    <li><a href="#messages">Messages<small>Write to customers</small></a></li>
+    <li><a href="#support">Support<small>Questions and channel problems</small></a></li>
+    <li><a href="#reports">Reports<small>Sales and your activity</small></a></li>
+    <li><a href="#sales">Sales tools<small>Trial link, prices, offers, coupons</small></a></li>
+    <li><a href="#guides">Guides<small>Setup help for customers</small></a></li>
+    <li><a href="#team">Sub-resellers<small>Sell through others</small></a></li>
+    <li><a href="#settings">Settings<small>Alerts, name, helpers, notices</small></a></li>
+    <li><a href="#daily">Your daily routine<small>10 minutes a day</small></a></li>
+    <li><a href="#limits">What only your provider does</a></li>
+  </ul>
+
+  <section class="t" id="start">
+    <h2>Start here: your first customer</h2>
+    <p class="where">About 2 minutes</p>
+    <ol class="how">
+      <li>Open <b>Add customer</b> in the menu.</li>
+      <li>Type a <b>username</b> (no spaces) and the customer's <b>full name</b>.</li>
+      <li>Pick a <b>plan</b>. Its credits show next to it.</li>
+      <li>Press <b>Create customer</b>. Aurora makes a password for you.</li>
+      <li>Press <b>Copy login message</b> and paste it in WhatsApp, text or email. Then open <b>Guides</b>, pick their device and copy the setup steps too.</li>
+    </ol>
+    <div class="box warn"><b class="h">Before you change anything</b><p style="margin:0">The first time you sign in you must read and accept the <a href="../../rules/">reseller rules</a>. Until you accept them the panel is read-only. A pop-up also tells you what is new after each update.</p></div>
+  </section>
+
+  <section class="t" id="menu">
+    <h2>The menu</h2>
+    <p class="where">Top of every page: the button with three lines and the name of the section you are in</p>
+    <p>Tap the menu button to open the list of sections. Arrow keys move through it and <kbd>Esc</kbd> closes it. A small number on <b>Customers</b>, <b>Requests</b>, <b>Money</b> and <b>Support</b> counts what is waiting for you. At the bottom is <b>What's new</b>, which shows the latest changes again. The same panel works on the website and inside the Aurora app (Profile, then Reseller panel).</p>
+    <div class="box tip"><b class="h">Some parts may be missing</b><p style="margin:0">Your provider chooses which tools are on for resellers (reminders, offers, referrals, helpers, scheduling and more). If you do not see a card described here, it is switched off for you. Ask your provider.</p></div>
+    <div class="box"><b class="h">Is it us?</b><p style="margin:0">At the top of <b>Overview</b> a small line says <b>All systems normal</b>, or tells you the streaming server or Live TV has trouble. When it shows a problem, your customers are not at fault and you do not need to message them one by one.</p></div>
+  </section>
+
+  <section class="t" id="overview">
+    <h2>Overview</h2>
+    <p class="where">Your front page</p>
+    <ul class="can">
+      <li><b>Your credits</b> and a warning when you are running low. Press <b>Ask</b> to send your provider a request for more credits.</li>
+      <li><b>Pulse</b>: income this month, active customers, credits left (and about how many weeks they last), and how many things need attention. It also shows who is watching right now.</li>
+      <li><b>Needs your attention</b> (customer health): money owed, a plan that just ended, buffering or channels that will not play, or no watching for two weeks. Each row has a <b>Message</b> button with a friendly note already written.</li>
+      <li><b>Credits forecast</b>: how many credits you will need for customers who end in the next 30 days, and whether you are short.</li>
+      <li><b>Watching now</b>: what your customers are watching at this moment and on which device. It refreshes every 20 seconds.</li>
+      <li><b>This month</b>: how many customers you added and renewed.</li>
+      <li><b>+ Add a customer</b> shortcut at the top.</li>
+    </ul>
+  </section>
+
+  <section class="t" id="customers">
+    <h2>Customers</h2>
+    <p class="where">All the people you sell to</p>
+    <h3>Find the right people</h3>
+    <ul class="can">
+      <li><b>Search</b> by name, email or phone.</li>
+      <li><b>Filters</b>: Active, Ending soon, Expired, On a trial, On hold, Due in 14 or 30 days, Inactive 14 days, and your own <b>labels</b>.</li>
+      <li>Each customer shows their end date, plan, and small tags (trial, on hold, owes money, label).</li>
+    </ul>
+    <h3>Do something for many people at once</h3>
+    <ul class="can">
+      <li><b>Bulk renew</b>: filter (for example <i>Ending soon</i>), press Select all shown, then <b>Renew selected</b>. Every renewal uses the plan's credits.</li>
+      <li><b>Bulk actions</b>: put on hold, release, add or remove a label, or give 1 to 31 free days.</li>
+      <li><b>Export CSV</b> downloads your customer list for a spreadsheet.</li>
+    </ul>
+    <p>Tap a customer to open their card. The next part lists every button on it.</p>
+  </section>
+
+  <section class="t" id="card">
+    <h2>One customer: every button</h2>
+    <p class="where">Customers, then tap a name</p>
+    <div class="tw"><table>
+      <tr><th>Button</th><th>What it does</th></tr>
+      <tr><td>Renew</td><td>Adds the plan's time and uses its credits. Pick the plan first if the customer is on another one.</td></tr>
+      <tr><td>Reset password</td><td>Makes a new password and shows it to you once. Send it to the customer. Their old password stops working.</td></tr>
+      <tr><td>Sign out devices</td><td>Signs the customer out everywhere. They sign in again with their password. Good when an account is shared too widely.</td></tr>
+      <tr><td>Devices</td><td>Shows where they are signed in and lets you remove one device only.</td></tr>
+      <tr><td>Put on hold / Resume</td><td>Stops access without ending the plan. Resume brings it back.</td></tr>
+      <tr><td>Pause until…</td><td>Pauses until a date you pick. They come back by themselves, and you can add the paused days back to their end date.</td></tr>
+      <tr><td>Renew on a date</td><td>Aurora renews them on that day using your credits. If you are short that day it skips the renewal and tells you.</td></tr>
+      <tr><td>Edit details</td><td>Name, email, phone and a private note for yourself.</td></tr>
+      <tr><td>Labels</td><td>Private tags like Family or VIP (up to 5). Filter and message by label.</td></tr>
+      <tr><td>Timeline</td><td>Everything that happened to this customer: created, renewed, paid, messaged, and more.</td></tr>
+      <tr><td>Playback quality</td><td>Tells you whether buffering comes from their internet, their app settings or the provider, and what to try.</td></tr>
+      <tr><td>Record payment / Mark paid</td><td>Writes down what they paid (your own record). Mark an owed amount as paid later.</td></tr>
+      <tr><td>Reminders</td><td>Choose how many days before the end this customer gets the in-app reminder.</td></tr>
+      <tr><td>Copy reminder message</td><td>A ready message to paste into Messenger, text or WhatsApp.</td></tr>
+      <tr><td>Provider movies and TV</td><td>Switch the provider's movies and shows on or off for this customer.</td></tr>
+      <tr><td>Live TV: On / Off</td><td>Switch Live TV off for one customer. They keep movies and shows. If your provider switched it off, you cannot switch it back on.</td></tr>
+      <tr><td>Adult channels</td><td>Only for adults. Off by default.</td></tr>
+      <tr><td>Channel groups</td><td>Choose which Live TV groups this customer sees, like the 24/7 channels. "Back to their plan" resets it.</td></tr>
+      <tr><td>Turn off / Turn on</td><td>Switches the account off or on.</td></tr>
+      <tr><td>Delete</td><td>Removes the customer for good. Aurora asks you to confirm.</td></tr>
+    </table></div>
+    <div class="box tip"><b class="h">Customer says they cannot watch?</b><p style="margin:0">Check in this order: is the plan ended or on hold? Are they signed in on too many devices (Devices, Sign out devices)? Is Live TV switched off for them? Does the status line on Overview say there is trouble? Then open Playback quality.</p></div>
+  </section>
+
+  <section class="t" id="add">
+    <h2>Add customer</h2>
+    <p class="where">One at a time, many at once, or a free trial</p>
+    <ul class="can">
+      <li><b>One customer</b>: username, password (or let Aurora make one), full name, plan, optional email, phone and a note to yourself. Then <b>Copy login message</b>.</li>
+      <li><b>Import many customers</b>: paste rows from a spreadsheet (Full name, Email, Phone, Note) or choose a CSV. <b>Preview</b> shows what will happen, then <b>Import</b> (up to 50 at a time). Copy all the logins at the end.</li>
+      <li><b>Free trials</b>: make a trial customer, or share your trial link (see Sales tools). Your provider limits how many trials you can make a day.</li>
+    </ul>
+    <div class="box tip"><b class="h">Keep pay-per-view off trials</b><p style="margin:0">In <b>Settings</b> choose the Live TV groups (like pay-per-view) that free trials never see.</p></div>
+  </section>
+
+  <section class="t" id="requests">
+    <h2>Requests</h2>
+    <p class="where">When a customer asks for more time</p>
+    <ol class="how">
+      <li>The customer taps Renew in their app or on their account page. They can pick an offer, enter a coupon and say they already paid.</li>
+      <li>You see it here, and (if you turned on alerts) in your messaging app.</li>
+      <li>Pick the plan and press <b>Approve</b>. It costs credits like a normal renewal, and if they said they paid, the payment is added to your record.</li>
+      <li>Or press <b>Deny</b> and write why.</li>
+    </ol>
+  </section>
+
+  <section class="t" id="money">
+    <h2>Money</h2>
+    <p class="where">Your own record. Aurora does not take payments.</p>
+    <ul class="can">
+      <li><b>Record a payment</b>: customer, amount, status (paid or owed), method and date.</li>
+      <li><b>Who owes you</b>: owed amounts at a glance. Press <b>Mark paid</b> when the money arrives.</li>
+      <li><b>Recent payments</b> and your income for the month.</li>
+      <li>Numbers come from the prices you enter and the payments you record, so they are as exact as your records.</li>
+    </ul>
+  </section>
+
+  <section class="t" id="messages">
+    <h2>Messages</h2>
+    <p class="where">Write to your customers inside Aurora</p>
+    <ol class="how">
+      <li>Choose who: everyone, ending soon, a label, or people you tick.</li>
+      <li>Write up to 300 characters.</li>
+      <li>Press <b>Send message</b>, or <b>Send later</b> to pick a date and hour.</li>
+    </ol>
+    <p>They see it in their Aurora inbox and on their account page for 30 days, and it comes from you. You can send up to 10 messages an hour. <b>Sent</b> lists what you sent, and <b>Scheduled</b> lists what is waiting to go out.</p>
+  </section>
+
+  <section class="t" id="support">
+    <h2>Support</h2>
+    <p class="where">Questions from your own customers</p>
+    <ul class="can">
+      <li>Read and <b>reply</b> to customer questions, then mark them <b>solved</b>. Your provider can also see and answer them, so you both work from one thread.</li>
+      <li><b>Channel problems</b> reported by your customers in the last 7 days are listed here, so you can see if many people hit the same channel.</li>
+    </ul>
+  </section>
+
+  <section class="t" id="reports">
+    <h2>Reports</h2>
+    <p class="where">How your business is doing</p>
+    <ul class="can">
+      <li><b>Sales by month</b> for the last 3, 6 or 12 months: new customers and renewals.</li>
+      <li><b>Download statement (CSV)</b> for your books.</li>
+      <li><b>Your activity</b>: everything you did in the panel, newest first.</li>
+    </ul>
+  </section>
+
+  <section class="t" id="sales">
+    <h2>Sales tools</h2>
+    <p class="where">Get new customers and keep them</p>
+    <h3>Your free-trial link</h3>
+    <p>Turn it on and share the link. Each person can start one free trial. Trials are limited per day and per person.</p>
+    <h3>Your customer page</h3>
+    <p>Copy a link that shows <b>your</b> business name, welcome text and contact details on the sign-in and setup pages. Customers can also type your <b>reseller code</b> on the app's sign-in screen to see your brand.</p>
+    <h3>Your price list and plans</h3>
+    <p>Enter what you charge for each plan. It is used for payments, coupons and the income numbers.</p>
+    <h3>Offers for longer plans</h3>
+    <p>Make an offer such as "12 months": pick a plan, how many times it repeats, what the customer pays and (optional) how many credits it uses. Customers pick it when they renew, and you approve it like any request.</p>
+    <h3>Referral rewards</h3>
+    <p>A customer gives a friend their code. When the friend joins, you see it here and give the reward (free days or a discount coupon) with one tap, or dismiss it. Nothing is given until you do.</p>
+    <h3>Coupons</h3>
+    <p>Make a code like WELCOME10: percent or money off, optional end date and use limit. Send it to a customer. They enter it when they renew, and you see the discounted price on their request.</p>
+    <h3>Your messages</h3>
+    <p>Write the messages you send to customers once (welcome, reminder, ending, expired), then copy them in one tap. You can use {name}, {username}, {password}, {plan}, {date} and {days} in them.</p>
+  </section>
+
+  <section class="t" id="guides">
+    <h2>Guides</h2>
+    <p class="where">Help your customers set up</p>
+    <ol class="how">
+      <li>Pick the device (Android phone, Android TV, Fire TV, iPhone, Windows, web browser and more).</li>
+      <li>Optional: pick a customer to add their username to the message.</li>
+      <li>Press <b>Copy instructions</b> and paste it, or <b>Copy link to this guide</b> to send a page with the steps.</li>
+    </ol>
+    <p>The <b>Reseller help center</b> is linked here too, with short answers to common questions.</p>
+  </section>
+
+  <section class="t" id="team">
+    <h2>Sub-resellers</h2>
+    <p class="where">Only if your provider allows it</p>
+    <ul class="can">
+      <li>Add a <b>sub-reseller</b>: they get their own panel and sell to their own customers. You send them credits, and the credits come out of your balance.</li>
+      <li>You see each sub-reseller's credits and how many customers they have. Their customers stay private to them (and to your provider).</li>
+      <li>They sell the same plans you do, but they cannot add sub-resellers of their own.</li>
+    </ul>
+  </section>
+
+  <section class="t" id="settings">
+    <h2>Settings</h2>
+    <p class="where">Make the panel yours</p>
+    <table><tr><th>Card</th><th>What it does</th></tr>
+      <tr><td>Notifications</td><td>Get alerts in a messaging app you already use (Telegram, Discord, ntfy or a web address): when a customer asks for more time, when your credits run low, and a daily list of customers ending soon. Press <b>Send a test message</b> to check it works.</td></tr>
+      <tr><td>Renewal reminders</td><td>Choose the days before the end that customers get a reminder (up to 4 numbers, like 7, 3, 1), or switch reminders off. Each reminder has a Renew button.</td></tr>
+      <tr><td>How customers pay you</td><td>Write your payment instructions and an optional pay link. Customers see them when they renew.</td></tr>
+      <tr><td>Your name and welcome text</td><td>Customers see your business name and welcome on your trial page and their account page.</td></tr>
+      <tr><td>Send a notice to your customers</td><td>A banner at the top of the app for your customers only. Pick Information, Heads up or Problem, and for how long (6 hours to 2 weeks). Good for maintenance, price changes or new channels.</td></tr>
+      <tr><td>Your contact details</td><td>Name, phone, WhatsApp and email that customers see under Help and support in the app.</td></tr>
+      <tr><td>Keep channels off free trials</td><td>Choose Live TV groups (like pay-per-view) that trials never see.</td></tr>
+      <tr><td>Helpers</td><td>Give someone limited access to help you. Choose what they may do: see customers, answer support, reset passwords and sign out devices, add free trials. They never see your credits, prices, payments or settings. Switch them off or remove them any time.</td></tr>
+    </table>
+  </section>
+
+  <section class="t" id="daily">
+    <h2>Your daily routine</h2>
+    <p class="where">About 10 minutes</p>
+    <ol class="how">
+      <li>Open <b>Overview</b>. Read the status line, then <b>Needs your attention</b>.</li>
+      <li>Open <b>Requests</b> and approve or deny what is waiting.</li>
+      <li>Open <b>Support</b> and answer any questions.</li>
+      <li>Filter <b>Customers</b> by <i>Ending soon</i> and message or renew them.</li>
+      <li>Check <b>Money</b> for anyone who owes you.</li>
+      <li>Once a week, look at <b>Reports</b> and your credits forecast so you can ask for credits in time.</li>
+    </ol>
+  </section>
+
+  <section class="t" id="limits">
+    <h2>What only your provider does</h2>
+    <ul class="can">
+      <li>Give you more <b>credits</b> (use <b>Ask</b> on Overview).</li>
+      <li>Reset <b>your own</b> password if you forget it.</li>
+      <li>Switch reseller tools on or off, and set limits such as free trials per day.</li>
+      <li>Update Aurora Guard. If a card says <i>Could not load. Your provider may need to update Aurora Guard</i>, a new feature is waiting for that update.</li>
+      <li>Handle warnings and suspensions under the <a href="../../rules/">reseller rules</a>.</li>
+    </ul>
+    <div class="box"><b class="h">If something says "busy"</b><p style="margin:0">Only one credit action runs at a time on your account. Wait a few seconds and try again.</p></div>
+    <p><a class="top" href="#start">Back to the top</a> · <a href="../help/">Help center</a> · <a href="../">Your panel</a></p>
+  </section>
+</div>
+</body>
+</html>
