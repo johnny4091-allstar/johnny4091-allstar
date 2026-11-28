@@ -136,6 +136,11 @@ h1 { margin:0; line-height:1.12; font-weight:800; text-wrap:balance; }
 .announce .ann { display:flex; align-items:flex-start; gap:10px; padding:11px 14px; border-radius:12px; border:1px solid #3b4a85; background:rgba(79,123,255,.14); color:#fff; font-size:.95rem; line-height:1.4; }
 .announce .ann.warn { border-color:rgba(255,209,102,.6); background:rgba(255,209,102,.12); } .announce .ann.bad { border-color:rgba(255,120,135,.65); background:rgba(255,77,94,.14); }
 .announce .ann-tx { flex:1; min-width:0; overflow-wrap:anywhere; } .announce .ann-x { flex:none; background:none; border:0; color:#cfd6f5; font-size:1.3rem; line-height:1; cursor:pointer; padding:0 4px; }
+.sysstat { display:flex; align-items:flex-start; gap:10px; margin:0 0 12px; padding:10px 14px; border-radius:12px; border:1px solid var(--line); background:var(--bg-2); font-size:.92rem; line-height:1.4; }
+.sysstat i { flex:none; width:10px; height:10px; margin-top:5px; border-radius:50%; background:var(--green); }
+.sysstat.warn { border-color:rgba(255,209,102,.6); background:rgba(255,209,102,.1); } .sysstat.warn i { background:#ffd166; }
+.sysstat.bad { border-color:rgba(255,120,135,.65); background:rgba(255,120,135,.1); } .sysstat.bad i { background:#ff7887; }
+.sysstat b { display:block; } .sysstat span { color:#cfd6f5; overflow-wrap:anywhere; }
 .pulse { margin:0 0 16px; border-radius:16px; border:1px solid var(--line); background:linear-gradient(180deg,#101a45,var(--bg-2) 60%); padding:16px 18px 18px; }
 .pl-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; } .pl-head b { font-size:1.05rem; letter-spacing:.02em; }
 .pl-live { display:inline-flex; align-items:center; gap:8px; font-size:.85rem; color:#cfd6f5; } .pl-live i { width:9px; height:9px; border-radius:50%; background:var(--green); box-shadow:0 0 0 0 rgba(70,211,105,.6); animation:plp 1.8s infinite; }
@@ -278,6 +283,7 @@ textarea { width:100%; padding:11px 12px; border-radius:10px; border:1px solid v
     <section class="pane" data-pane="overview" id="pane-overview">
       <div class="welcome"><div><p class="eyebrow">Reseller panel</p><h1 id="welcome">Welcome back</h1><p class="sub" style="margin:4px 0 0" id="welcomesub"></p></div>
         <button class="btn red" type="button" data-go="add">+ Add a customer</button></div>
+    <div class="sysstat" id="sysstat" role="status" hidden></div>
     <div class="pulse" id="pulse" hidden></div>
     <div class="hero">
       <div class="card credits"><small>Signed in as <b id="who"></b> · Your credits</small><div class="n" id="cr">0</div><small>1 credit = 1 connection for 1 month</small><div><span class="low" id="low" hidden>Running low</span></div></div>
@@ -629,6 +635,24 @@ textarea { width:100%; padding:11px 12px; border-radius:10px; border:1px solid v
   function waUrl(c) { var d = waDigits(c.phone); return d ? 'https://wa.me/' + d + '?text=' + encodeURIComponent(renewalMessage(c.full || c.name, c.expires, c)) : ''; }
   // ----- Announcements from the provider (and from a reseller to their customers), shown at the top like in the app.
   // Warnings and outages stay until they expire or are removed; plain information can be closed.
+  // ----- Is it us? A one-line status from the Aurora status page (no sign-in): the server, Live TV and any message from the provider. -----
+  var sysTimer = null;
+  function paintSysStat(s) {
+    var box = $('sysstat'); if (!box || !s) return;
+    var lvl = 'ok', title = 'All systems normal', text = 'Streaming and Live TV are working.';
+    if (!s.server || !s.server.online) { lvl = 'bad'; title = 'The streaming server is not answering'; text = 'Your customers cannot watch right now and it is not their fault. You do not need to message them. Your provider is on it.'; }
+    else if (s.live && s.live.state === 'bad') { lvl = 'bad'; title = 'Live TV is having trouble'; text = 'Many channels are failing for several people. It is not your customers\u2019 devices or accounts. Movies and shows are fine.'; }
+    else if (s.live && s.live.state === 'warn') { lvl = 'warn'; title = 'A few Live TV channels are having trouble'; text = 'Some channels fail for more than one person. If a customer reports one of those channels, it is likely the channel.'; }
+    if (s.note && s.note.text) text += ' Provider: ' + s.note.text;
+    box.className = 'sysstat' + (lvl === 'ok' ? '' : ' ' + lvl); box.hidden = false;
+    box.innerHTML = '<i aria-hidden="true"></i><div><b>' + esc(title) + '</b><span>' + esc(text) + '</span></div>';
+  }
+  function loadSysStat() {
+    if (sysTimer) clearTimeout(sysTimer);
+    var c = ('AbortController' in window) ? new AbortController() : null, t = c ? setTimeout(function () { c.abort(); }, 8000) : null;
+    fetch(G + '/status/public', { cache: 'no-store', signal: c ? c.signal : undefined }).then(function (r) { return r.ok ? r.json() : null; }).then(paintSysStat).catch(function () { /* the status page is optional */ }).then(function () { if (t) clearTimeout(t); });
+    sysTimer = setTimeout(loadSysStat, 120000);
+  }
   var annTimer = null;
   function annGone() { try { return JSON.parse(localStorage.getItem('aurora.annDismissed') || '[]'); } catch (e) { return []; } }
   function annHide(id) { try { var g = annGone(); if (g.indexOf(id) < 0) g.push(id); localStorage.setItem('aurora.annDismissed', JSON.stringify(g.slice(-50))); } catch (e) { /* private window */ } }
@@ -1094,7 +1118,7 @@ textarea { width:100%; padding:11px 12px; border-radius:10px; border:1px solid v
       if (j.__status === 401) return out('Your sign-in ended. Please sign in again.');
       if (j.__status !== 200 || !j.reseller) return out(j.error || 'This account is not a reseller.');
       if (j.suspended) return out('This reseller account is suspended. Contact your provider.');
-      var first = !watchTimer; me = j; if (first) loadAnnounce(); if (me.staff) applyStaff(); paintRules(); render(); if (me.staff) applyStaff(); else { loadInactive(); loadHealth(); loadPulse(); maybeNews(); } if (first) setPane(me.staff ? staffPanes()[0] : (location.hash.replace('#', '') || 'overview'), true); if (first && !me.staff) { startWatching(); paintSupport(); loadNotices(); } else if (!me.staff) paintWatching();
+      var first = !watchTimer; me = j; if (first) { loadAnnounce(); loadSysStat(); } if (me.staff) applyStaff(); paintRules(); render(); if (me.staff) applyStaff(); else { loadInactive(); loadHealth(); loadPulse(); maybeNews(); } if (first) setPane(me.staff ? staffPanes()[0] : (location.hash.replace('#', '') || 'overview'), true); if (first && !me.staff) { startWatching(); paintSupport(); loadNotices(); } else if (!me.staff) paintWatching();
     }).catch(function (err) { try { console.error(err); } catch (x) { /* ignore */ } $('list').innerHTML = '<div class="empty">Could not reach Aurora. Check your connection.</div>'; });
   }
 
