@@ -684,7 +684,7 @@ public class MainActivity extends Activity {
         // Opened from a reminder notification: the page picks the target up (it also looks when it comes to the front).
         if (pendingHash != null) webView.evaluateJavascript("window.auroraTakeLaunch && window.auroraTakeLaunch()", null);
         // Back from the "install unknown apps" screen: carry on with the update.
-        if (pendingApk != null && getPackageManager().canRequestPackageInstalls()) installPendingApk();
+        if (pendingApk != null && canInstallPackages()) installPendingApk();
     }
 
     @SuppressWarnings("deprecation")
@@ -753,10 +753,24 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * May this app install packages? Android 8 added a per-app switch for it (and the method to read it). Android 7 and older
+     * (the Lite app, Fire OS 6) have none: calling it there crashed the app right after the download, so the update prompt
+     * came back on every launch. On those versions the system installer asks for "unknown sources" itself.
+     */
+    private boolean canInstallPackages() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true;
+        try {
+            return getPackageManager().canRequestPackageInstalls();
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
     private void installPendingApk() {
         File apk = pendingApk;
         if (apk == null) return;
-        if (!getPackageManager().canRequestPackageInstalls()) {
+        if (!canInstallPackages()) {
             notifyUpdate("permission", null);
             try {
                 startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
