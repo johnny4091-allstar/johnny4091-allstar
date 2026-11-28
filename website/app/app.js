@@ -9862,7 +9862,7 @@
     const tourStart = () => {
       if (tour || gid('rtour')) return;
       const back = document.createElement('div'); back.className = 'tour'; back.id = 'rtour';
-      back.innerHTML = '<div class="tour-block"></div><div class="tour-spot" id="rtourspot"></div><div class="tour-card" id="rtourcard" role="dialog" aria-modal="true" aria-labelledby="rtourt"><span class="tour-chip" id="rtourchip"></span><h3 id="rtourt"></h3><p id="rtourx"></p><div class="tour-bar"><i id="rtourbar"></i></div><div class="tour-row"><button class="tour-btn link" type="button" id="rtourskip">Skip tour</button><span class="tour-n" id="rtourn"></span><button class="tour-btn line" type="button" id="rtourback">Back</button><button class="tour-btn" type="button" id="rtournext">Next</button></div></div>';
+      back.innerHTML = '<div class="tour-block"></div><div class="tour-spot" id="rtourspot"></div><div class="tour-arrow down" id="rtourarrow" hidden><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 45 L5 23 H17 V4 H31 V23 H43 Z" fill="#ff2d46" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></svg></div><div class="tour-card" id="rtourcard" role="dialog" aria-modal="true" aria-labelledby="rtourt"><span class="tour-chip" id="rtourchip"></span><h3 id="rtourt"></h3><p id="rtourx"></p><div class="tour-bar"><i id="rtourbar"></i></div><div class="tour-row"><button class="tour-btn link" type="button" id="rtourskip">Skip tour</button><span class="tour-n" id="rtourn"></span><button class="tour-btn line" type="button" id="rtourback">Back</button><button class="tour-btn" type="button" id="rtournext">Next</button></div></div>';
       document.body.appendChild(back);
       tour = { i: -1, steps: TOUR, el: null, prev: document.activeElement, timer: null, dir: 1, busy: false, skipping: false };
       gid('rtournext').onclick = () => tourGo(1); gid('rtourback').onclick = () => tourGo(-1); gid('rtourskip').onclick = () => tourEnd(false);
@@ -9903,30 +9903,49 @@
       gid('rtourback').hidden = i === 0; gid('rtournext').textContent = i === n - 1 ? 'Done' : (i === 0 ? 'Start the tour' : 'Next');
       gid('rtourskip').hidden = i === n - 1;
       if (tour.el) {
-        const r = tour.el.getBoundingClientRect(), small = window.innerWidth < 700, room = small ? Math.max(120, window.innerHeight - gid('rtourcard').offsetHeight - 40) : window.innerHeight - 80;
+        const r = tourRect(tour.el), small = window.innerWidth < 700, room = small ? Math.max(120, window.innerHeight - gid('rtourcard').offsetHeight - 40) : window.innerHeight - 80;
         if (r.top < 70 || r.bottom > room) window.scrollTo(0, Math.max(0, window.pageYOffset + r.top - (small ? 70 : Math.max(70, (window.innerHeight - r.height) / 3))));
       }
       tour.busy = false; tourPlace(); gid('rtournext').focus();
+    }
+    // A big card or form is highlighted by its top part only (heading and first controls), so the pop-up and the arrow can sit beside it.
+    function tourRect(el) {
+      const r = el.getBoundingClientRect(), h = Math.min(r.height, window.innerWidth < 700 ? 240 : 300);
+      return { left: r.left, right: r.right, top: r.top, width: r.width, height: h, bottom: r.top + h };
     }
     function tourPlace() {
       if (!tour) return;
       const spot = gid('rtourspot'), card = gid('rtourcard'), vw = window.innerWidth, vh = window.innerHeight, small = vw < 700;
       if (!tour.el || !document.body.contains(tour.el)) {
-        spot.style.cssText = `top:${vh / 2}px;left:${vw / 2}px;width:0;height:0;box-shadow:0 0 0 9999px rgba(3,6,18,.78)`;
+        spot.style.cssText = `top:${vh / 2}px;left:${vw / 2}px;width:0;height:0;animation:none;box-shadow:0 0 0 9999px rgba(3,6,18,.78)`; gid('rtourarrow').hidden = true;
         if (!small) { card.style.top = Math.max(12, (vh - card.offsetHeight) / 2) + 'px'; card.style.left = Math.max(12, (vw - card.offsetWidth) / 2) + 'px'; } else { card.style.top = 'auto'; card.style.bottom = 'calc(12px + env(safe-area-inset-bottom, 0px))'; }
         return;
       }
-      const r = tour.el.getBoundingClientRect(), pad = 6;
+      const r = tourRect(tour.el), pad = 6;
       spot.style.cssText = `top:${r.top - pad}px;left:${r.left - pad}px;width:${r.width + pad * 2}px;height:${r.height + pad * 2}px`;
       if (small) {
-        const below = r.top + r.height / 2 > vh / 2; // the pop-up goes to the side of the screen the highlighted part is not on
+        const below = r.top > vh * 0.5; // the pop-up goes to the side of the screen the highlighted part is not on
         card.style.top = below ? 'calc(12px + env(safe-area-inset-top, 0px))' : 'auto'; card.style.bottom = below ? 'auto' : 'calc(12px + env(safe-area-inset-bottom, 0px))';
-        return;
+        tourArrow(r); return;
       }
       const cw = card.offsetWidth, ch = card.offsetHeight; let top, left = Math.min(Math.max(12, r.left), vw - cw - 12);
       if (r.bottom + 16 + ch < vh) top = r.bottom + 16; else if (r.top - 16 - ch > 0) top = r.top - 16 - ch;
       else { top = Math.max(12, Math.min(vh - ch - 12, r.top)); left = r.right + 16 + cw < vw ? r.right + 16 : Math.max(12, r.left - 16 - cw); }
       card.style.top = top + 'px'; card.style.left = left + 'px';
+      tourArrow(r);
+    }
+
+    function tourArrow(r) {
+      const ar = gid('rtourarrow'), card = gid('rtourcard'), vw = window.innerWidth, vh = window.innerHeight, S = 48, G = 8, pad = 6, cr = card.getBoundingClientRect();
+      const cx = Math.min(Math.max(r.left + Math.min(r.width / 2, 140), S / 2 + 4), vw - S / 2 - 4), cy = Math.min(Math.max(r.top + Math.min(r.height / 2, 90), S / 2 + 4), vh - S / 2 - 4);
+      const c = [{ d: 'down', x: cx - S / 2, y: r.top - pad - G - S }, { d: 'right', x: r.left - pad - G - S, y: cy - S / 2 }, { d: 'up', x: cx - S / 2, y: r.bottom + pad + G }, { d: 'left', x: r.right + pad + G, y: cy - S / 2 }, { d: 'down', x: cx - S / 2, y: Math.max(4, r.top + 4) }];
+      let pick = c[c.length - 1];
+      for (const a of c) {
+        if (a.x < 4 || a.y < 4 || a.x + S > vw - 4 || a.y + S > vh - 4) continue;
+        if (a.x < cr.right + 6 && a.x + S > cr.left - 6 && a.y < cr.bottom + 6 && a.y + S > cr.top - 6) continue;
+        pick = a; break;
+      }
+      ar.hidden = false; ar.className = 'tour-arrow ' + pick.d; ar.style.left = pick.x + 'px'; ar.style.top = pick.y + 'px';
     }
     function tourEnd() {
       if (!tour) return;
