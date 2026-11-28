@@ -8316,6 +8316,26 @@
   // ---------- Notifications, announcements, help, referrals and stats (Aurora Guard 1.11.0) ----------
   let inboxState = { items: [], unread: 0, banners: [], ok: false };
   let inboxTimer = null;
+  // Is it us? One status read from the Aurora status page (no sign-in): the server, Live TV and the provider's own message.
+  // Resellers see it on their panel, and customers see a short notice only when something is really wrong.
+  const sysStatus = { at: 0, data: null };
+  async function readSystemStatus(force = false) {
+    if (!guardEnabled) return null;
+    if (!force && sysStatus.data && Date.now() - sysStatus.at < 90000) return sysStatus.data;
+    try {
+      const r = await fetch(guardUrl.replace(/\/+$/, '') + '/status/public', { cache: 'no-store', signal: timeoutSignal(8000) });
+      if (!r.ok) throw new Error(r.status);
+      sysStatus.data = await r.json(); sysStatus.at = Date.now();
+    } catch { /* keep what is known; the status page is optional */ }
+    return sysStatus.data;
+  }
+  function systemLevel(s) {
+    if (!s) return null;
+    if (!s.server || !s.server.online) return { level: 'bad', title: 'The streaming server is not answering', res: 'Your customers cannot watch right now and it is not their fault. You do not need to message them. Your provider is on it.', cust: 'We know Aurora is having trouble right now. We are working on it. Please try again in a little while.' };
+    if (s.live && s.live.state === 'bad') return { level: 'bad', title: 'Live TV is having trouble', res: 'Many channels are failing for several people. It is not your customers\u2019 devices or accounts. Movies and shows are fine.', cust: 'We know Live TV is having trouble. We are working on it. Movies and shows are fine.' };
+    if (s.live && s.live.state === 'warn') return { level: 'warn', title: 'A few Live TV channels are having trouble', res: 'Some channels fail for more than one person. If a customer reports one of those channels, it is likely the channel.', cust: '' };
+    return { level: 'ok', title: 'All systems normal', res: 'Streaming and Live TV are working.', cust: '' };
+  }
   const annTimers = new Map(), tvGoneAnn = new Set();
   const dismissedAnn = () => { try { return new Set(JSON.parse(store.get('ef.annDismissed') || '[]')); } catch { return new Set(); } };
   function paintBell() {
@@ -8335,7 +8355,9 @@
     // (On a TV there is no close button to press, so an administrator's warnings stay too.)
     const sticky = (a) => (a.level === 'warn' || a.level === 'bad') && (!isAdmin() || nav.tv);
     const rank = (a) => (a.level === 'bad' ? 0 : a.level === 'warn' ? 1 : 2);
-    const list = (inboxState.banners || []).filter((a) => sticky(a) || !gone.has(a.id)).sort((a, b) => rank(a) - rank(b)).slice(0, nav.tv ? 1 : resellerOnly() ? 4 : 2); // (a reseller has no bell to see the rest in)
+    const sys = systemLevel(sysStatus.data), sysBanners = [];
+    if (sys && sys.level === 'bad' && sys.cust && !isStaff() && !resellerOnly()) sysBanners.push({ id: 'sys-' + sys.title, level: 'warn', text: sys.cust, sys: true });
+    const list = [...sysBanners, ...(inboxState.banners || [])].filter((a) => a.sys || sticky(a) || !gone.has(a.id)).sort((a, b) => rank(a) - rank(b)).slice(0, nav.tv ? 1 : resellerOnly() ? 4 : 2); // (a reseller has no bell to see the rest in)
     // A remote can't press the ✕, so on a TV an info notice goes by itself after a while (warnings and outages stay).
     // On a TV an information notice goes by itself after 45 seconds, and comes back the next time Aurora is opened (it is not remembered).
     if (nav.tv) for (const a of list) if (!sticky(a) && !annTimers.has(a.id)) annTimers.set(a.id, setTimeout(() => { tvGoneAnn.add(a.id); paintBanners(); }, 45000));
@@ -8351,6 +8373,7 @@
       inboxState = { ...d, ok: true };
       if (isStaff()) { try { const a = await guard('/admin-inbox', { quick: true }); inboxState.badge = a.total; inboxState.adminTotal = a.total; } catch { /* older guard */ } }
     } catch { inboxState.ok = false; }
+    await readSystemStatus();
     paintBell(); paintBanners();
   }
   const inboxIcon = (i) => ({ announcement: '📣', plan: '⏳', new: '🎬', support: '💬', reminder: '🏀', message: '✉️' })[i.type] || '🔔';
@@ -8709,6 +8732,7 @@
         <button class="res-menuextra" role="menuitem" data-rnews>What's new <span class="pill hidden" data-rnews-dot>New</span></button>
       </div></div>
       <div class="plan-form hidden" data-form></div>
+      <section class="res-status" data-rp="overview" data-sysstat role="status" hidden></section>
       <section class="res-pulse" data-rp="overview" data-pulse hidden></section>
       <section class="res-hero" data-rp="overview"><div class="res-credits"><span class="res-label">Your credits</span><span class="res-big">${d.credits}</span><span class="res-sub${d.low ? ' res-low' : ''}">${d.low ? 'Running low: ask your provider for more' : 'available'}${d.request ? ` · request for ${esc(creditsWord(d.request.amount))} waiting` : ''}</span></div>
         <div class="res-actions"><button class="btn btn-white" data-new>New customer</button>${d.request ? '' : '<button class="btn btn-gray" data-ask>Request credits</button>'}</div></section>
@@ -9661,6 +9685,13 @@
     });
     loadHealth();
     paintPulse(); loadPulse();
+    (async () => {
+      const box = $('[data-sysstat]', root); if (!box) return;
+      const s = systemLevel(await readSystemStatus(true)); if (!s) return;
+      const note = sysStatus.data?.note?.text ? ' Provider: ' + sysStatus.data.note.text : '';
+      box.hidden = false; box.className = 'res-status' + (s.level === 'ok' ? '' : ' ' + s.level);
+      box.innerHTML = `<i aria-hidden="true"></i><div><b>${esc(s.title)}</b><span>${esc(s.res + note)}</span></div>`;
+    })();
     // bulk actions on the customers shown
     const paintBulkCard = () => {
       const box = $('[data-bulkcard]', root); if (!box) return; box.hidden = !gwOn('scheduling');
