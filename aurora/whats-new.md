@@ -1,3 +1,4 @@
+- Fixed: on older Fire TV sticks and TVs (Fire OS 6, Android 7, the Lite app) pressing Update downloaded the update and then started over in a loop. It now installs. Because the old version has the fault, install Aurora Lite once by hand (Downloader: aurora-streaming.org/lite); after that updates work by themselves.
 - New for resellers: the Live TV button on a customer switches Live TV off or on for them (website and app). Needs Aurora Guard 1.62.0.
 - New for administrators: switch Live TV off for one account (Admin, Users, the account's page). That account no longer sees Live TV and can't stream it. Needs Aurora Guard 1.61.0.
 - Fixed: on the TV, an administrator's warnings and outage notices now stay on screen, and information notices stay 45 seconds and return the next time Aurora opens. Administrators also see every announcement, including ones aimed at one plan or reseller. Needs Aurora Guard 1.60.2 for the second part.
