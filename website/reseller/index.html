@@ -141,6 +141,25 @@ h1 { margin:0; line-height:1.12; font-weight:800; text-wrap:balance; }
 .sysstat.warn { border-color:rgba(255,209,102,.6); background:rgba(255,209,102,.1); } .sysstat.warn i { background:#ffd166; }
 .sysstat.bad { border-color:rgba(255,120,135,.65); background:rgba(255,120,135,.1); } .sysstat.bad i { background:#ff7887; }
 .sysstat b { display:block; } .sysstat span { color:#cfd6f5; overflow-wrap:anywhere; }
+
+/* ---------- Guided tour: a spotlight and a short pop-up for every part of the panel ---------- */
+.tour { position:fixed; inset:0; z-index:95; }
+.tour [hidden] { display:none !important; }
+.tour-block { position:absolute; inset:0; }
+.tour-spot { position:fixed; border-radius:14px; box-shadow:0 0 0 9999px rgba(3,6,18,.78), 0 0 0 3px rgba(42,212,208,.9); pointer-events:none; transition:top .22s ease, left .22s ease, width .22s ease, height .22s ease; }
+.tour-card { position:fixed; width:min(380px, calc(100vw - 24px)); padding:18px 20px 16px; border-radius:18px; border:1px solid #3b4a85; background:linear-gradient(180deg,#121c42,#0e1530); box-shadow:0 24px 70px rgba(0,0,0,.65); color:#fff; }
+.tour-card .tour-chip { display:inline-block; margin:0 0 8px; padding:3px 10px; border-radius:999px; background:rgba(42,212,208,.14); border:1px solid rgba(42,212,208,.4); color:#9fe8e5; font-size:.72rem; font-weight:800; letter-spacing:.08em; text-transform:uppercase; }
+.tour-card h3 { margin:0 0 6px; font-size:1.15rem; line-height:1.25; }
+.tour-card p { margin:0 0 14px; color:#cfd6f5; font-size:.95rem; line-height:1.5; }
+.tour-bar { height:4px; border-radius:4px; background:#1b2549; margin:0 0 12px; overflow:hidden; } .tour-bar i { display:block; height:100%; background:linear-gradient(100deg,#18b6d6,#4f7bff 55%,#7a5cff); transition:width .25s; }
+.tour-row { display:flex; align-items:center; gap:8px; }
+.tour-row .tour-n { flex:1; color:#9aa6cf; font-size:.8rem; }
+.tour-btn { border:0; border-radius:10px; padding:9px 16px; font:700 .92rem var(--font,inherit); color:#fff; background:linear-gradient(100deg,#18b6d6,#4f7bff 55%,#7a5cff); cursor:pointer; }
+.tour-btn.line { background:none; border:1px solid #3b4a85; color:#e5e5e5; }
+.tour-btn.link { background:none; color:#9aa6cf; padding:9px 6px; font-weight:600; }
+.tour-btn:focus-visible { outline:2px solid #2ad4d0; outline-offset:2px; }
+@media (max-width: 699px) { .tour-card { left:12px !important; right:12px; width:auto; } }
+@media (prefers-reduced-motion: reduce) { .tour-spot, .tour-bar i { transition:none; } }
 .pulse { margin:0 0 16px; border-radius:16px; border:1px solid var(--line); background:linear-gradient(180deg,#101a45,var(--bg-2) 60%); padding:16px 18px 18px; }
 .pl-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; } .pl-head b { font-size:1.05rem; letter-spacing:.02em; }
 .pl-live { display:inline-flex; align-items:center; gap:8px; font-size:.85rem; color:#cfd6f5; } .pl-live i { width:9px; height:9px; border-radius:50%; background:var(--green); box-shadow:0 0 0 0 rgba(70,211,105,.6); animation:plp 1.8s infinite; }
@@ -276,13 +295,14 @@ textarea { width:100%; padding:11px 12px; border-radius:10px; border:1px solid v
       <button class="tabbtn" type="button" data-pane="guides" aria-selected="false">Guides</button>
       <button class="tabbtn" type="button" data-pane="team" aria-selected="false" id="tab-team" hidden>Sub-resellers</button>
       <button class="tabbtn" type="button" data-pane="settings" aria-selected="false">Settings</button>
+          <button class="menuextra" type="button" id="menu-tour">Take the tour</button>
           <button class="menuextra" type="button" id="menu-news">What's new <span class="tcount hot" id="news-dot" hidden>New</span></button>
     </nav>
     </div>
 
     <section class="pane" data-pane="overview" id="pane-overview">
       <div class="welcome"><div><p class="eyebrow">Reseller panel</p><h1 id="welcome">Welcome back</h1><p class="sub" style="margin:4px 0 0" id="welcomesub"></p></div>
-        <button class="btn red" type="button" data-go="add">+ Add a customer</button></div>
+        <div class="row" style="gap:8px"><button class="btn line sm" type="button" id="tourbtn">Take the tour</button><button class="btn red" type="button" data-go="add">+ Add a customer</button></div></div>
     <div class="sysstat" id="sysstat" role="status" hidden></div>
     <div class="pulse" id="pulse" hidden></div>
     <div class="hero">
@@ -367,6 +387,7 @@ textarea { width:100%; padding:11px 12px; border-radius:10px; border:1px solid v
     </section>
 
     <section class="pane" data-pane="guides" id="pane-guides" hidden>
+      <div class="card"><div class="sec-h"><h2>Tour of your panel</h2></div><p class="sub">A short guided tour that shows every part of the panel and what you can do in it.</p><button class="btn red" id="gd-tour" type="button">Take the tour</button></div>
       <div class="card"><div class="sec-h"><h2>Setup guides for your customers</h2></div>
         <p class="sub">Pick a device, then copy the instructions into a message, or share the link. The page opens in a customer's browser with the steps for that device.</p>
         <div class="chan" id="gd-tabs" role="tablist"></div>
@@ -1108,8 +1129,167 @@ textarea { width:100%; padding:11px 12px; border-radius:10px; border:1px solid v
     $('newsgo').focus();
   }
   $('menu-news').addEventListener('click', function () { if (me && me.whatsNew) showNews(me.whatsNew.recent, false); });
+
+  // ===================== Guided tour =====================
+  // A spotlight and a short pop-up for each part of the panel, in the order of the menu. It opens by itself the first time (after
+  // the rules and the what's-new pop-up) and any time from the menu. A step whose part is switched off for this reseller is skipped.
+  var TOUR_KEY = 'aurora.resTour', tour = null;
+  function tourCard(id, fn) { return function () { var e = $(id); return e ? (fn ? fn(e) : e.closest('.card') || e) : null; }; }
+  function tourOpenCustomer() {
+    if (document.querySelector('#list .cust.open')) return;
+    var t = document.querySelector('#list .cust .top'); if (t) t.click();
+  }
+  var TOUR = [
+    { t: 'Welcome to your panel', x: 'This short tour shows every part of your panel and what you can do in it. It takes about 3 minutes. Use Next or the arrow keys, and Esc to close it. You can start it again any time from the menu.' },
+    { sec: 'Menu', pane: 'overview', sel: '#menubtn', t: 'The menu', x: 'Every section is behind this button. Small numbers next to Customers, Requests, Money and Support count what is waiting for you. At the bottom is "What’s new" and "Take the tour".' },
+    { sec: 'Overview', pane: 'overview', sel: '.credits', t: 'Your credits', x: '1 credit is 1 connection for 1 month. Adding and renewing customers uses credits. A warning shows here when you are running low.' },
+    { sec: 'Overview', pane: 'overview', sel: '#askcard', t: 'Need more credits?', x: 'Press Ask to send your provider a request. They add the credits for you. You do not need to message them separately.' },
+    { sec: 'Overview', pane: 'overview', sel: '#sysstat', t: 'Is it us?', x: 'A one-line check of the streaming server and Live TV. When it shows a problem, your customers are not at fault and you do not need to message them one by one.' },
+    { sec: 'Overview', pane: 'overview', sel: '#pulse', t: 'Pulse', x: 'Income this month, active customers, credits left (and about how many weeks they will last), and how many things need attention. It also shows who is watching right now.' },
+    { sec: 'Overview', pane: 'overview', sel: ['#hl-card', '#attn'], t: 'Needs your attention', x: 'Customers worth a look: money owed, a plan that just ended or is about to, buffering or channels that will not play, or no watching for two weeks. Each row has a Message button with a friendly note ready to send.' },
+    { sec: 'Overview', pane: 'overview', sel: '#fc-card', t: 'Credits forecast', x: 'Adds up the credits you will need for customers who end in the next 30 days, and tells you if you are short, so you can ask for more in time.' },
+    { sec: 'Overview', pane: 'overview', sel: '#watchcard', t: 'Watching now', x: 'What your customers are watching at this moment and on which device. It updates by itself every 20 seconds.' },
+    { sec: 'Overview', pane: 'overview', sel: '#monthcard', t: 'This month', x: 'How many customers you added and how many you renewed this month.' },
+    { sec: 'Customers', pane: 'customers', sel: '#q', t: 'Find a customer', x: 'Search by name, email or phone. The list under it shows each customer’s plan and end date.' },
+    { sec: 'Customers', pane: 'customers', sel: '#chips', t: 'Filters and labels', x: 'Show only Active, Ending soon, Expired, On a trial, On hold, Due in 14 or 30 days, or Inactive 14 days. Labels you add to customers (like Family or VIP) become filters too.' },
+    { sec: 'Customers', pane: 'customers', sel: '#bk-toggle', t: 'Do many at once', x: 'Bulk actions: filter (for example "Ending soon"), pick customers or select all shown, and renew them in one go. You can also put customers on hold, release them, add or remove a label, or give 1 to 31 free days. Export CSV downloads your list.' },
+    { sec: 'Customers', pane: 'customers', sel: '#list', soft: true, t: 'Open a customer', x: 'Tap a customer’s name to open their card. The next steps show what you can do on it. When you have no customers yet, add your first one in "Add customer".' },
+    { sec: 'A customer', pane: 'customers', before: tourOpenCustomer, sel: ['.cust.open .renew', '.cust.open .act'], soft: true, t: 'Renew', x: 'Pick the plan and press Renew. It adds the plan’s time and uses its credits.' },
+    { sec: 'A customer', pane: 'customers', before: tourOpenCustomer, sel: ['.cust.open .pw', '.cust.open .act'], soft: true, t: 'Password, sign out and devices', x: 'Reset password makes a new one and shows it to you once. Sign out devices signs them out everywhere. Devices shows where they are signed in and lets you remove just one.' },
+    { sec: 'A customer', pane: 'customers', before: tourOpenCustomer, sel: ['.cust.open .hd', '.cust.open .act'], soft: true, t: 'Hold, pause and renew on a date', x: 'Put on hold stops access without ending the plan. Pause until a date brings them back by themselves, and Renew on a date renews them that day with your credits (it skips and tells you if you are short).' },
+    { sec: 'A customer', pane: 'customers', before: tourOpenCustomer, sel: ['.cust.open .lb', '.cust.open .tlb', '.cust.open .act'], soft: true, t: 'Labels, timeline and quality', x: 'Labels are private tags. Timeline lists everything that happened to this customer. Playback quality tells you if buffering comes from their internet, their app settings or the provider.' },
+    { sec: 'A customer', pane: 'customers', before: tourOpenCustomer, sel: ['.cust.open .lv', '.cust.open .vd', '.cust.open .act'], soft: true, t: 'Live TV, movies and channels', x: 'Switch Live TV off or on for this customer, include the provider’s movies and TV shows, choose which Live TV groups they see, and turn on adult channels (only for adults). If your provider switched Live TV off, you cannot switch it back on.' },
+    { sec: 'A customer', pane: 'customers', before: tourOpenCustomer, sel: ['.cust.open .ed', '.cust.open .act'], soft: true, t: 'Details, payments and reminders', x: 'Edit details changes their name, email, phone and your private note. Record payment writes down what they paid. Reminders sets when the app reminds them, and Copy reminder message gives you text to paste in WhatsApp or SMS. The red Delete at the end removes the customer for good.' },
+    { sec: 'Add customer', pane: 'add', sel: ['#pane-add .card'], t: 'Add a customer', x: 'Type a username and pick a plan. Leave the password blank to make one. Press Create customer, then Copy login message and send it to them.' },
+    { sec: 'Add customer', pane: 'add', sel: ['#trial'], t: 'Free trials and provider movies', x: 'Make a free 2-day trial that costs no credits (your provider limits how many a day). Tick the provider’s movies and TV shows if you want this customer to have them.' },
+    { sec: 'Add customer', pane: 'add', sel: '#imp-card', t: 'Import many customers', x: 'Paste rows from a spreadsheet or choose a CSV, press Preview to check it, then Import (up to 50 at a time). Usernames and passwords are made for you.' },
+    { sec: 'Requests', pane: 'requests', sel: ['#extsec:not([hidden])', '#noreq'], t: 'Renewal requests', x: 'When a customer asks for more time (and maybe says they paid, or uses a coupon or an offer), it shows up here. Pick the plan and Approve to renew them, or Deny with a reason.' },
+    { sec: 'Money', pane: 'money', sel: tourCard('pm-go'), t: 'Record a payment', x: 'Write down what a customer paid, or that they still owe you. This is your own record. Aurora does not take payments.' },
+    { sec: 'Money', pane: 'money', sel: '#mn-owed', t: 'Who owes you', x: 'Amounts still owed. Press Mark paid when the money arrives.' },
+    { sec: 'Money', pane: 'money', sel: tourCard('mn-list'), t: 'Recent payments', x: 'Your latest payments for the last 3 months, and your income for the month.' },
+    { sec: 'Messages', pane: 'messages', sel: tourCard('ms-text'), t: 'Message your customers', x: 'Choose who (everyone, ending soon, a label, or people you tick), write up to 300 characters and send. They see it in their Aurora inbox for 30 days.' },
+    { sec: 'Messages', pane: 'messages', sel: '#ms-later', t: 'Send later', x: 'Pick a date and an hour and Aurora sends it then. Scheduled and sent messages are listed below.' },
+    { sec: 'Support', pane: 'support', sel: '#tk-list', t: 'Support inbox', x: 'Questions from your own customers. Reply here and mark them solved. Your provider can see the thread too, so you both work from the same place.' },
+    { sec: 'Support', pane: 'support', sel: '#prob-card', t: 'Channel problems', x: 'Channels your customers reported in the last 7 days. If many people report the same channel, it is the channel, not their devices.' },
+    { sec: 'Reports', pane: 'reports', sel: tourCard('rp-bars'), t: 'Sales by month', x: 'New customers and renewals for the last 3, 6 or 12 months. Download statement (CSV) gives you a file for your books.' },
+    { sec: 'Reports', pane: 'reports', sel: tourCard('rp-activity'), t: 'Your activity', x: 'Everything you did in this panel, newest first.' },
+    { sec: 'Sales tools', pane: 'sales', sel: '#tl-card', t: 'Your free-trial link', x: 'Turn it on and share the link. People can start one free trial each. Trials are limited per day and per person.' },
+    { sec: 'Sales tools', pane: 'sales', sel: '#pg-card', t: 'Your customer page', x: 'A link that shows your business name, welcome text and contact details on the sign-in and setup pages. Customers can also type your reseller code on the app’s sign-in screen.' },
+    { sec: 'Sales tools', pane: 'sales', sel: '#pr-card', t: 'Your prices', x: 'What you charge for each plan. It is private and powers your income report, coupons and price list.' },
+    { sec: 'Sales tools', pane: 'sales', sel: '#pl-card', t: 'Your price list', x: 'A ready-to-send list of your plans and prices. Copy it into WhatsApp, text or Messenger.' },
+    { sec: 'Sales tools', pane: 'sales', sel: '#bn-card', t: 'Offers for longer plans', x: 'Make an offer such as "12 months" at a better price. Customers pick it when they renew, and you approve it like any request.' },
+    { sec: 'Sales tools', pane: 'sales', sel: '#rf-card', t: 'Referral rewards', x: 'When a customer brings a friend, you see it here and give the reward (free days or a coupon) with one tap, or dismiss it. Nothing is given until you do.' },
+    { sec: 'Sales tools', pane: 'sales', sel: '#cp-card', t: 'Coupons', x: 'Make a code like WELCOME10: percent or money off, with an optional end date and use limit. Customers enter it when they renew.' },
+    { sec: 'Sales tools', pane: 'sales', sel: '#tp-card', t: 'Your messages', x: 'Write the welcome, reminder, ending and expired messages once, then copy them in one tap. You can use {name}, {username}, {password}, {plan}, {date} and {days}.' },
+    { sec: 'Guides', pane: 'guides', sel: '#gd-tabs', t: 'Setup guides', x: 'Pick a customer’s device (Android, Fire TV, iPhone, Windows, browser and more), copy the instructions into a message, or copy a link to the guide page. The help center below it answers common questions.' },
+    { sec: 'Sub-resellers', pane: 'team', when: function () { return me && me.canAddSubs; }, sel: '#pane-team .tools', t: 'Sub-resellers', x: 'Add people who sell for you. They get their own panel and their own customers (private to them and your provider). You send them credits and the credits come out of your balance.' },
+    { sec: 'Settings', pane: 'settings', sel: '#tm-card', t: 'Helpers', x: 'Give someone limited access to help you: see customers, answer support, reset passwords and sign out devices, add free trials. They never see your credits, prices, payments or settings.' },
+    { sec: 'Settings', pane: 'settings', sel: '#br-card', t: 'Your name and welcome text', x: 'Your customers see your business name and welcome on your trial page and their account page.' },
+    { sec: 'Settings', pane: 'settings', sel: '#ot-card', t: 'Optional tools', x: 'Switch off the tools you do not want for your customers. Your provider sets what is on to start with.' },
+    { sec: 'Settings', pane: 'settings', sel: '#th-card', t: 'Keep channels off free trials', x: 'Choose Live TV groups (like pay-per-view) that free trials never see.' },
+    { sec: 'Settings', pane: 'settings', sel: '#rm-card', t: 'Renewal reminders', x: 'Choose how many days before the end your customers get a reminder in the app (like 7, 3 and 1). Each reminder has a Renew button that sends you a request.' },
+    { sec: 'Settings', pane: 'settings', sel: '#pay-card', t: 'How customers pay you', x: 'Write your payment instructions and an optional pay link. Customers see them when they renew and can tick "I have already paid".' },
+    { sec: 'Settings', pane: 'settings', sel: '#notifycard', t: 'Alerts where you already are', x: 'Get a message in Telegram, Discord, ntfy or another web address when a customer asks for more time, when your credits run low, and a daily list of customers ending soon. Press Send a test message to check it works.' },
+    { sec: 'Settings', pane: 'settings', sel: '#noticecard', t: 'Send a notice to your customers', x: 'A banner at the top of the app for your customers only. Pick Information, Heads up or Problem, and how long it shows. Good for maintenance, price changes or new channels.' },
+    { sec: 'Settings', pane: 'settings', sel: '#supportcard', t: 'Your contact details', x: 'The name, phone, WhatsApp and email your customers see under Help and support in the app. Leave a box empty to hide it.' },
+    { t: 'You are ready', x: 'That is every part of your panel. A good daily routine: look at Overview, approve Requests, answer Support, then message customers who are ending soon. Start this tour again any time from the menu (Take the tour).' }
+  ];
+  function tourSteps() { return TOUR.filter(function (s) { return !s.when || s.when(); }); }
+  function tourSeen() { try { return localStorage.getItem(TOUR_KEY) === '1'; } catch (e) { return false; } }
+  function tourMark() { try { localStorage.setItem(TOUR_KEY, '1'); } catch (e) { /* private window */ } }
+  function tourVisible(el) { if (!el) return false; var r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1 && (el.offsetParent !== null || getComputedStyle(el).position === 'fixed'); }
+  function tourFind(sel) {
+    var list = [].concat(sel || []);
+    for (var i = 0; i < list.length; i++) { var el = typeof list[i] === 'function' ? list[i]() : document.querySelector(list[i]); if (tourVisible(el)) return el; }
+    return null;
+  }
+  function tourStart(from) {
+    if (tour || !me || me.staff) return;
+    var back = document.createElement('div'); back.className = 'tour'; back.id = 'tour';
+    back.innerHTML = '<div class="tour-block"></div><div class="tour-spot" id="tourspot"></div><div class="tour-card" id="tourcard" role="dialog" aria-modal="true" aria-labelledby="tourt"><span class="tour-chip" id="tourchip"></span><h3 id="tourt"></h3><p id="tourx"></p><div class="tour-bar"><i id="tourbar"></i></div><div class="tour-row"><button class="tour-btn link" type="button" id="tourskip">Skip tour</button><span class="tour-n" id="tourn"></span><button class="tour-btn line" type="button" id="tourback">Back</button><button class="tour-btn" type="button" id="tournext">Next</button></div></div>';
+    document.body.appendChild(back);
+    tour = { i: -1, steps: tourSteps(), el: null, prev: document.activeElement, timer: null, dir: 1 };
+    $('tournext').onclick = function () { tourGo(1); }; $('tourback').onclick = function () { tourGo(-1); }; $('tourskip').onclick = function () { tourEnd(false); };
+    document.addEventListener('keydown', tourKey, true); window.addEventListener('resize', tourPlace); window.addEventListener('scroll', tourPlace, true);
+    tour.timer = setInterval(tourPlace, 400);
+    tourGo(1, from || 0);
+  }
+  function tourKey(e) {
+    if (!tour) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); tourEnd(false); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); tourGo(1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); tourGo(-1); }
+    else if (e.key === 'Tab') { var f = [].slice.call($('tourcard').querySelectorAll('button')); var i = f.indexOf(document.activeElement); e.preventDefault(); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus(); }
+  }
+  function tourGo(dir, start) {
+    if (!tour) return;
+    var n = tour.steps.length, i = start != null ? start : tour.i + dir;
+    tour.dir = dir;
+    if (tour.busy && start == null && !tour.skipping) return;
+    if (i >= n) return tourEnd(true);
+    if (i < 0) i = 0;
+    tour.busy = true; tour.i = i; var s = tour.steps[i];
+    if (s.pane && s.pane !== pane) setPane(s.pane, true);
+    if (s.before) { try { s.before(); } catch (e) { /* ignore */ } }
+    var tries = 0;
+    (function look() {
+      if (!tour || tour.i !== i) return;
+      var el = s.sel ? tourFind(s.sel) : null;
+      if (s.sel && !el && !s.soft && tries++ < 4) return setTimeout(look, 120);
+      if (s.sel && !el && !s.soft) { tour.skipping = true; tourGo(tour.dir < 0 ? -1 : 1); if (tour) tour.skipping = false; return; } // that part is switched off or empty for this reseller: skip it
+      tour.el = el; tourShow(s, i, n);
+    })();
+  }
+  function tourShow(s, i, n) {
+    $('tourchip').textContent = s.sec || 'Welcome'; $('tourchip').hidden = !s.sec && i !== 0 && i !== n - 1;
+    $('tourt').textContent = s.t; $('tourx').textContent = s.x;
+    $('tourbar').style.width = Math.round((i + 1) / n * 100) + '%'; $('tourn').textContent = 'Step ' + (i + 1) + ' of ' + n;
+    $('tourback').hidden = i === 0; $('tournext').textContent = i === n - 1 ? 'Done' : (i === 0 ? 'Start the tour' : 'Next');
+    $('tourskip').hidden = i === n - 1;
+    if (tour.el) {
+      var r = tour.el.getBoundingClientRect(), small = window.innerWidth < 700, room = small ? Math.max(120, window.innerHeight - $('tourcard').offsetHeight - 40) : window.innerHeight - 80;
+      if (r.top < 70 || r.bottom > room) window.scrollTo(0, Math.max(0, window.pageYOffset + r.top - (small ? 70 : Math.max(70, (window.innerHeight - r.height) / 3))));
+    }
+    tour.busy = false; tourPlace(); $('tournext').focus();
+  }
+  function tourPlace() {
+    if (!tour) return;
+    var spot = $('tourspot'), card = $('tourcard'), vw = window.innerWidth, vh = window.innerHeight, small = vw < 700;
+    if (!tour.el || !document.body.contains(tour.el)) {
+      spot.style.cssText = 'top:' + vh / 2 + 'px;left:' + vw / 2 + 'px;width:0;height:0;box-shadow:0 0 0 9999px rgba(3,6,18,.78)';
+      if (!small) { card.style.top = Math.max(12, (vh - card.offsetHeight) / 2) + 'px'; card.style.left = Math.max(12, (vw - card.offsetWidth) / 2) + 'px'; } else { card.style.top = 'auto'; card.style.bottom = 'calc(12px + env(safe-area-inset-bottom, 0px))'; }
+      return;
+    }
+    var r = tour.el.getBoundingClientRect(), pad = 6;
+    spot.style.cssText = 'top:' + (r.top - pad) + 'px;left:' + (r.left - pad) + 'px;width:' + (r.width + pad * 2) + 'px;height:' + (r.height + pad * 2) + 'px';
+    if (small) {
+      var below = r.top + r.height / 2 > vh / 2; // the pop-up goes to the side of the screen the highlighted part is not on
+      card.style.top = below ? 'calc(12px + env(safe-area-inset-top, 0px))' : 'auto'; card.style.bottom = below ? 'auto' : 'calc(12px + env(safe-area-inset-bottom, 0px))';
+      return;
+    }
+    var cw = card.offsetWidth, ch = card.offsetHeight, top, left = Math.min(Math.max(12, r.left), vw - cw - 12);
+    if (r.bottom + 16 + ch < vh) top = r.bottom + 16; else if (r.top - 16 - ch > 0) top = r.top - 16 - ch;
+    else { top = Math.max(12, Math.min(vh - ch - 12, r.top)); left = r.right + 16 + cw < vw ? r.right + 16 : Math.max(12, r.left - 16 - cw); }
+    card.style.top = top + 'px'; card.style.left = left + 'px';
+  }
+  function tourEnd(finished) {
+    if (!tour) return;
+    clearInterval(tour.timer); document.removeEventListener('keydown', tourKey, true); window.removeEventListener('resize', tourPlace); window.removeEventListener('scroll', tourPlace, true);
+    var prev = tour.prev; tour = null; var b = $('tour'); if (b) b.remove(); tourMark();
+    setPane('overview'); if (prev && prev.focus) try { prev.focus(); } catch (e) { /* ignore */ }
+  }
+  var tourTries = 0;
+  function maybeTour() {
+    if (!me || me.staff || tour || tourSeen() || !me.rules || !me.rules.accepted) return;
+    if ($('newsback') && tourTries++ < 40) return setTimeout(maybeTour, 1500); // the what's-new pop-up comes first
+    setTimeout(function () { if (!tour && !tourSeen() && !$('newsback')) tourStart(); }, 600);
+  }
+  $('menu-tour').addEventListener('click', function () { menuOpen(false); tourStart(); });
+  $('tourbtn').addEventListener('click', function () { tourStart(); });
+  var gdTour = $('gd-tour'); if (gdTour) gdTour.addEventListener('click', function () { tourStart(); });
   function maybeNews() {
     if (!me || me.staff || !me.whatsNew) return;
+    maybeTour();
     $('news-dot').hidden = !me.whatsNew.unseen.length;
     if (!newsShown && me.whatsNew.unseen.length && me.rules && me.rules.accepted) { newsShown = true; showNews(me.whatsNew.unseen, true); }
   }

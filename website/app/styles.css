@@ -2240,3 +2240,22 @@ html.tv.menu-side #page, html.tv.menu-side #announce { margin-left: 92px; }
 .res-status b { display: block; } .res-status span { color: var(--muted); overflow-wrap: anywhere; }
 .res-status.warn { border-color: rgba(255,209,102,.6); background: rgba(255,209,102,.1); } .res-status.warn i { background: #ffd166; }
 .res-status.bad { border-color: rgba(255,120,135,.65); background: rgba(255,120,135,.1); } .res-status.bad i { background: #ff7887; }
+
+/* ---------- Guided tour of the reseller panel: a spotlight and a short pop-up for each part ---------- */
+.tour { position: fixed; inset: 0; z-index: 9500; }
+.tour [hidden] { display: none !important; }
+.tour-block { position: absolute; inset: 0; }
+.tour-spot { position: fixed; border-radius: 14px; box-shadow: 0 0 0 9999px rgba(3,6,18,.78), 0 0 0 3px var(--accent); pointer-events: none; transition: top .22s ease, left .22s ease, width .22s ease, height .22s ease; }
+.tour-card { position: fixed; width: min(380px, calc(100vw - 24px)); padding: 1.1rem 1.25rem 1rem; border-radius: 18px; border: 1px solid var(--line-2); background: linear-gradient(180deg, var(--bg-4), var(--bg-2)); box-shadow: 0 24px 70px rgba(0,0,0,.65); color: #fff; }
+.tour-chip { display: inline-block; margin: 0 0 .5rem; padding: .15rem .65rem; border-radius: 999px; background: rgba(42,212,208,.14); border: 1px solid rgba(42,212,208,.4); color: #9fe8e5; font-size: .72rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.tour-card h3 { margin: 0 0 .4rem; font-size: 1.15rem; line-height: 1.25; }
+.tour-card p { margin: 0 0 .9rem; color: #cfd6f5; font-size: .95rem; line-height: 1.5; }
+.tour-bar { height: 4px; border-radius: 4px; background: var(--bg-3); margin: 0 0 .75rem; overflow: hidden; } .tour-bar i { display: block; height: 100%; background: var(--accent-grad); transition: width .25s; }
+.tour-row { display: flex; align-items: center; gap: .5rem; }
+.tour-row .tour-n { flex: 1; color: var(--muted); font-size: .8rem; }
+.tour-btn { border: 0; border-radius: 10px; padding: .55rem 1rem; font: 700 .92rem var(--font); color: #fff; background: var(--accent-grad); cursor: pointer; }
+.tour-btn.line { background: none; border: 1px solid var(--line-2); color: #e5e5e5; }
+.tour-btn.link { background: none; color: var(--muted); padding: .55rem .4rem; font-weight: 600; }
+.tour-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 699px) { .tour-card { left: 12px !important; right: 12px; width: auto; } }
+@media (prefers-reduced-motion: reduce) { .tour-spot, .tour-bar i { transition: none; } }
