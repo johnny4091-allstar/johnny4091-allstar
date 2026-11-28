@@ -1,3 +1,4 @@
+- New: pick a theme in Settings, Appearance: Aurora, Midnight (black and silver), Ember (dark red and orange) or Emerald (deep green). On Android TV you can also move the menu to a slim bar down the left side; it opens when you move the remote onto it.
 - Fixed: on older Fire TV sticks and TVs (Fire OS 6, Android 7, the Lite app) pressing Update downloaded the update and then started over in a loop. It now installs. Because the old version has the fault, install Aurora Lite once by hand (Downloader: aurora-streaming.org/lite); after that updates work by themselves.
 - New for resellers: the Live TV button on a customer switches Live TV off or on for them (website and app). Needs Aurora Guard 1.62.0.
 - New for administrators: switch Live TV off for one account (Admin, Users, the account's page). That account no longer sees Live TV and can't stream it. Needs Aurora Guard 1.61.0.
