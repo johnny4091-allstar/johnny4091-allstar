@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.63.0';
+const VERSION = '1.64.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -4956,6 +4956,59 @@ async function handle(req, res) {
   if (url.pathname === '/update/rollback' && req.method === 'POST') {
     if (updateRun.busy) return send(res, 409, { error: 'An update is already running.' });
     rollbackUpdate(auditBy); return send(res, 200, { ok: true, ...publicUpdate() });
+  }
+  // The Dangerous tab (guard 1.64.0): restart things, stop things, sign people out. Administrators only (never moderators), each one written to the audit log.
+  if (url.pathname === '/danger' && req.method === 'GET') {
+    return send(res, 200, { version: VERSION, supervised: SUPERVISED_CHILD, uptime: Math.round(process.uptime()), radioEnabled: radioCfg().enabled, radioListening: radioNow.size, dryRun: !!cfg.dryRun });
+  }
+  const dangerMatch = url.pathname.match(/^\/danger\/([a-z-]{3,30})$/);
+  if (dangerMatch && req.method === 'POST') {
+    const what = dangerMatch[1];
+    if (overLimit('danger', 'all', 30, 3600000)) return send(res, 429, { error: 'Slow down: too many of these in an hour.' });
+    const adminIds = async () => new Set((((await emby('GET', '/Users')) || []).filter((u) => u.Policy && u.Policy.IsAdministrator)).map((u) => u.Id));
+    const done = (text, extra) => { recordAudit(auditBy, text); return send(res, 200, { ok: true, message: text, ...(extra || {}) }); };
+    try {
+      if (what === 'restart-guard') {
+        if (!SUPERVISED_CHILD) return send(res, 409, { error: 'This guard was not started by its own watcher, so it cannot bring itself back. Restart the "Aurora Guard" task on the PC instead.' });
+        recordAudit(auditBy, 'Restarted the guard'); restartGuard();
+        return send(res, 200, { ok: true, message: 'Restarting. Admin may not answer for about a minute.' });
+      }
+      if (what === 'restart-emby') { await emby('POST', '/System/Restart'); return done('Restarted Emby'); }
+      if (what === 'scan-libraries') { await emby('POST', '/Library/Refresh'); return done('Started a scan of all libraries'); }
+      if (what === 'save-now') { saveStore(); return done("Saved the guard's data to disk"); }
+      if (what === 'clear-caches') {
+        identityCache.clear(); sessionsCache = { at: 0, data: null, pending: null }; radioCache.clear();
+        return done('Cleared the guard\'s temporary memory');
+      }
+      if (what === 'test-alert') { sendAlert('Aurora Guard: test alert', `A test alert, sent by ${auditBy}.`, false); return done('Sent a test alert'); }
+      if (what === 'radio-off' || what === 'radio-on') {
+        const r = store.radio = store.radio || {}; r.enabled = what === 'radio-on'; if (!r.enabled) radioNow.clear(); saveStore();
+        return done(`Switched Radio ${r.enabled ? 'on' : 'off'} for everyone`);
+      }
+      if (what === 'radio-clear') { store.radioDays = {}; radioNow.clear(); saveStore(); return done('Cleared the radio listening history'); }
+      if (what === 'clear-feed') { const n = (store.actions || []).length; store.actions = []; saveStore(); return done(`Cleared the activity feed (${n} entries)`); }
+      if (what === 'stop-streams' || what === 'sign-out-all') {
+        if (cfg.dryRun) return send(res, 409, { error: 'The guard is in dry-run mode (config.json), so it will not do this.' });
+        const admins = await adminIds();
+        let stopped = 0, out = 0;
+        const sessions = (await emby('GET', '/Sessions')) || [];
+        for (const s of sessions) {
+          if (!s.NowPlayingItem || admins.has(s.UserId)) continue;
+          await emby('POST', `/Sessions/${encodeURIComponent(s.Id)}/Message`, { body: { Header: 'Stopped', Text: 'The server is being worked on. Please try again in a few minutes.', TimeoutMs: 15000 } }).catch(() => {});
+          await emby('POST', `/Sessions/${encodeURIComponent(s.Id)}/Playing/Stop`).catch(() => {}); stopped++;
+        }
+        if (what === 'sign-out-all') {
+          const list = await emby('GET', '/Devices');
+          for (const d of ((list && list.Items) || []).slice(0, 5000)) {
+            if (d.Id === 'aurora-guard' || !d.LastUserId || admins.has(d.LastUserId)) continue;
+            try { await emby('DELETE', '/Devices', { query: { Id: d.Id } }); out++; } catch { /* next */ }
+          }
+          radioNow.clear();
+        }
+        return done(what === 'stop-streams' ? `Stopped ${stopped} streams` : `Signed everyone out (${out} devices) and stopped ${stopped} streams`, { stopped, out });
+      }
+    } catch (e) { return send(res, 502, { error: e.message || 'That failed.' }); }
+    return send(res, 404, { error: 'Unknown action' });
   }
   // Discount codes for the website (admin).
   // Packages (guard 1.41.0): administrators make, change and remove them.
