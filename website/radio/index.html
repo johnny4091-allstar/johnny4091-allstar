@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Aurora Radio</title>
+<meta name="description" content="Aurora Radio: free live radio for Aurora members. Sports talk, news, music and more.">
+<meta name="theme-color" content="#070c1c">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<script src="../config.js"></script>
+<style>
+@font-face { font-family:'Inter'; src:url('../assets/fonts/inter-variable.woff2') format('woff2'); font-weight:100 900; font-display:swap; }
+:root { --bg:#070c1c; --bg-2:#0e1530; --bg-3:#1b2549; --text:#fff; --body:#dfe4f6; --muted:#aab3d6; --line:#232f58; --teal:#2ad4d0; --red:#ff6b81;
+  --grad:linear-gradient(100deg,#18c6d6 0%,#4f7bff 52%,#8a5cff 100%); --font:'Inter','Helvetica Neue',Helvetica,Arial,sans-serif; color-scheme:dark; }
+* { box-sizing:border-box; } [hidden] { display:none !important; }
+html { background:var(--bg); }
+body { margin:0; background:var(--bg); color:var(--body); font:16px/1.5 var(--font); -webkit-font-smoothing:antialiased; min-height:100vh; padding-bottom:110px; }
+body::before { content:''; position:fixed; inset:0 0 auto 0; height:420px; pointer-events:none; background:radial-gradient(50% 70% at 10% 0,rgba(42,212,208,.16),transparent 70%),radial-gradient(50% 70% at 95% 0,rgba(122,92,255,.22),transparent 70%); }
+button, input { font:inherit; color:inherit; }
+button { cursor:pointer; }
+:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+.wrap { position:relative; max-width:1100px; margin:0 auto; padding:0 max(16px, env(safe-area-inset-left)) 0 max(16px, env(safe-area-inset-right)); }
+header { display:flex; align-items:center; gap:1rem; padding:1.2rem 0; }
+.brand { font-weight:800; letter-spacing:.32em; font-size:1.1rem; color:#fff; text-decoration:none; }
+.brand small { letter-spacing:.12em; color:var(--teal); font-weight:700; margin-left:.6rem; }
+header .sp { flex:1; }
+.pill { border:1px solid var(--line); background:var(--bg-2); border-radius:999px; padding:.45rem 1rem; color:var(--body); text-decoration:none; font-size:.9rem; }
+.btn { border:0; border-radius:999px; padding:.65rem 1.3rem; font-weight:700; background:#fff; color:#07102a; }
+.btn.gray { background:var(--bg-3); color:#fff; }
+/* sign in */
+.login { max-width:380px; margin:8vh auto 0; background:var(--bg-2); border:1px solid var(--line); border-radius:22px; padding:1.6rem; }
+.login h1 { margin:0 0 .3rem; font-size:1.6rem; color:#fff; } .login p { margin:0 0 1rem; color:var(--muted); }
+.login input { width:100%; margin-bottom:.7rem; padding:.8rem 1rem; border-radius:12px; border:1px solid var(--line); background:var(--bg); outline:none; }
+.login input:focus { border-color:var(--teal); } .login .btn { width:100%; }
+.err { color:#ffb0bb; min-height:1.4em; margin:.6rem 0 0; font-size:.92rem; }
+/* hero */
+.hero { --h:220; display:flex; gap:1.4rem; align-items:center; padding:1.4rem; border-radius:26px; border:1px solid hsl(var(--h) 50% 40% / .5); background:linear-gradient(120deg, hsl(var(--h) 55% 22%), var(--bg-2) 70%); }
+.hero h2 { margin:.2rem 0; font-size:clamp(1.5rem,3.2vw,2.3rem); color:#fff; line-height:1.1; } .hero p { margin:0 0 .9rem; color:rgba(255,255,255,.8); }
+.kick { font-size:.72rem; font-weight:800; letter-spacing:.12em; color:rgba(255,255,255,.85); }
+.ctl { display:flex; flex-wrap:wrap; gap:.6rem; }
+.logo { --h:220; position:relative; flex:none; display:grid; place-items:center; overflow:hidden; color:#fff; background:linear-gradient(145deg, hsl(var(--h) 60% 44%), hsl(calc(var(--h) + 40) 62% 26%)); }
+.logo b { font-size:clamp(1.4rem,4vw,2.4rem); font-weight:800; text-shadow:0 2px 10px rgba(0,0,0,.35); }
+.logo img { position:absolute; inset:0; width:100%; height:100%; max-width:100%; object-fit:contain; background:#fff; padding:10%; }
+.hero .logo { width:132px; height:132px; border-radius:28px; font-size:2.6rem; }
+/* tools */
+.tools { margin:1.2rem 0 .8rem; }
+.search { display:flex; align-items:center; gap:.6rem; max-width:460px; padding:0 1rem; border-radius:999px; background:var(--bg-2); border:1px solid var(--line); }
+.search:focus-within { border-color:var(--teal); } .search input { flex:1; min-width:0; padding:.7rem 0; background:none; border:0; outline:none; }
+.chips { display:flex; gap:.45rem; overflow-x:auto; padding:.1rem 0 .5rem; scrollbar-width:none; } .chips::-webkit-scrollbar { display:none; }
+.chip { flex:none; border:1px solid var(--line); background:var(--bg-2); border-radius:999px; padding:.5rem .95rem; font-weight:600; }
+.chip.on { background:#fff; color:#07102a; border-color:#fff; }
+h3 { margin:1.2rem 0 .6rem; font-size:1.15rem; color:#fff; }
+.grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(168px,100%),1fr)); gap:1rem; }
+.rail { display:flex; gap:1rem; overflow-x:auto; padding-bottom:.8rem; } .rail .card { flex:0 0 168px; }
+.card { --h:220; position:relative; min-width:0; border-radius:20px; padding:.6rem .6rem .8rem; background:var(--bg-2); border:1px solid var(--line); transition:transform .15s, border-color .15s; }
+.card:hover { transform:translateY(-3px); border-color:hsl(var(--h) 60% 55% / .8); }
+.card.on { border-color:hsl(var(--h) 75% 62%); box-shadow:0 0 0 1px hsl(var(--h) 75% 62%), 0 14px 40px hsl(var(--h) 80% 45% / .35); }
+.play { display:block; width:100%; padding:0; border:0; background:none; text-align:left; border-radius:14px; }
+.art { position:relative; display:block; aspect-ratio:1; border-radius:14px; overflow:hidden; } .art .logo { width:100%; height:100%; }
+.go { position:absolute; right:.55rem; bottom:.55rem; width:40px; height:40px; border-radius:50%; display:grid; place-items:center; background:#fff; color:#0b1230; opacity:0; transform:translateY(8px); transition:.15s; }
+.card:hover .go, .card:focus-within .go, .card.on .go { opacity:1; transform:none; } .card.on .go { background:var(--teal); }
+.badge { position:absolute; left:.5rem; top:.5rem; font-size:.66rem; font-weight:800; letter-spacing:.05em; text-transform:uppercase; padding:.15rem .5rem; border-radius:999px; background:rgba(0,0,0,.55); color:#fff; }
+.tx { display:block; padding:.6rem .25rem 0; min-width:0; } .tx b { display:block; color:#fff; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .tx small { display:block; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.heart { position:absolute; right:.9rem; top:.9rem; width:34px; height:34px; border-radius:50%; border:0; background:rgba(0,0,0,.5); color:#fff; font-size:1.05rem; } .heart[aria-pressed="true"] { color:var(--red); }
+.eq { display:inline-flex; gap:2px; align-items:flex-end; height:14px; } .eq i { width:3px; background:currentColor; border-radius:1px; animation:eq .8s ease-in-out infinite alternate; } .eq i:nth-child(2){animation-delay:.2s} .eq i:nth-child(3){animation-delay:.4s}
+@keyframes eq { from { height:20%; } to { height:100%; } }
+.skel { height:230px; border-radius:20px; background:linear-gradient(90deg,var(--bg-2),var(--bg-3),var(--bg-2)); background-size:200% 100%; animation:sk 1.2s linear infinite; } @keyframes sk { to { background-position:-200% 0; } }
+.empty { text-align:center; color:var(--muted); padding:2.5rem 0; }
+/* bar */
+#bar { position:fixed; left:50%; bottom:max(14px, env(safe-area-inset-bottom)); transform:translateX(-50%); width:min(560px, calc(100% - 24px)); display:flex; align-items:center; gap:.8rem; padding:.55rem .6rem .55rem .7rem; border-radius:22px; background:rgba(14,21,48,.88); backdrop-filter:blur(16px); border:1px solid var(--line); box-shadow:0 14px 40px rgba(0,0,0,.55); }
+#bar .logo { width:44px; height:44px; border-radius:12px; } #bar .logo b { font-size:.95rem; }
+#bar .t { flex:1; min-width:0; } #bar .t b { display:block; color:#fff; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } #bar .t small { color:var(--muted); display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#bar .round { width:44px; height:44px; border-radius:50%; border:0; background:#fff; color:#07102a; font-size:1rem; } #bar .round.x { background:var(--bg-3); color:#fff; }
+@media (max-width:640px) { #who { display:none; } header { gap:.6rem; } .brand { letter-spacing:.2em; } .hero { flex-direction:column; text-align:center; } .ctl { justify-content:center; } .grid { grid-template-columns:repeat(2, minmax(0,1fr)); gap:.7rem; } .rail .card { flex-basis:148px; } }
+@media (prefers-reduced-motion:reduce) { .eq i, .skel { animation:none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><a class="brand" href="../">AURORA<small>RADIO</small></a><span class="sp"></span><span id="who" class="pill" hidden></span><button id="out" class="pill" hidden type="button">Sign out</button></header>
+
+  <section id="login" class="login" hidden>
+    <h1>Aurora Radio</h1><p>Sign in with your Aurora username and password.</p>
+    <form id="lf"><input id="u" placeholder="Username" autocomplete="username" autocapitalize="none" required><input id="p" type="password" placeholder="Password" autocomplete="current-password" required><button class="btn" type="submit">Sign in</button></form>
+    <p class="err" id="lerr" role="alert"></p>
+  </section>
+
+  <main id="main" hidden>
+    <section class="hero" id="hero"></section>
+    <div class="tools"><label class="search"><span aria-hidden="true">⌕</span><input id="q" type="search" placeholder="Search stations" autocomplete="off"></label></div>
+    <div class="chips" id="chips" role="group" aria-label="Genre"></div>
+    <p class="empty" id="note" hidden></p>
+    <div id="rail"></div>
+    <div id="list"></div>
+  </main>
+</div>
+<div id="bar" hidden></div>
+<audio id="au" preload="none"></audio>
+
+<script>
+(() => {
+  const C = window.AURORA_SITE || {};
+  const GUARD = String(C.guardUrl || '').replace(/\/+$/, '');
+  const EMBY = 'https://emby4836.duckdns.org:8920/emby';
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const ls = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }, del: (k) => { try { localStorage.removeItem(k); } catch {} } };
+  const GENRES = [['', '📻 All'], ['__fav', '♥ Favorites'], ['sports', '🏈 Sports'], ['news', '📰 News'], ['talk', '🎙 Talk'], ['pop', '🎵 Pop'], ['rock', '🎸 Rock'], ['country', '🤠 Country'], ['jazz', '🎷 Jazz'], ['latino', '💃 Latino'], ['hip hop', '🎤 Hip hop'], ['classical', '🎻 Classical']];
+  let sess = null; try { sess = JSON.parse(ls.get('aurora.radio.session') || 'null'); } catch {}
+  let favs = []; try { favs = JSON.parse(ls.get('aurora.radio.fav') || '[]'); } catch {}
+  const st = { tag: '', q: '', list: [], rail: [], cur: null, playing: false, loading: false, err: '' };
+  const au = $('#au');
+  const deviceId = ls.get('aurora.radio.dev') || (() => { const d = 'web-radio-' + Math.random().toString(36).slice(2, 12); ls.set('aurora.radio.dev', d); return d; })();
+  const hue = (s) => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; };
+  const ini = (n) => String(n || '?').replace(/[^\p{L}\p{N} ]/gu, '').trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0)).join('').toUpperCase() || '?';
+  const logo = (s, cls = '') => `<span class="logo ${cls}" style="--h:${hue(s.name)}"><b>${esc(ini(s.name))}</b>${s.logo ? `<img src="${esc(s.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</span>`;
+  const isFav = (s) => favs.some((f) => f.id === s.id);
+  const saveFavs = () => ls.set('aurora.radio.fav', JSON.stringify(favs.slice(0, 60)));
+
+  async function guard(path, opts = {}) {
+    const url = new URL(GUARD + path);
+    url.searchParams.set('userId', sess.userId);
+    for (const [k, v] of Object.entries(opts.params || {})) if (v) url.searchParams.set(k, v);
+    const r = await fetch(url, { method: opts.method || 'GET', cache: 'no-store', headers: { 'X-Emby-Token': sess.token, ...(opts.body ? { 'Content-Type': 'application/json' } : {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined });
+    if (r.status === 401) { signOut(); throw new Error('Signed out'); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(j.error || 'Error ' + r.status); e.status = r.status; throw e; }
+    return j;
+  }
+
+  /* ---- sign in ---- */
+  const authHeader = () => `Emby Client="Aurora Radio", Device="Web Radio", DeviceId="${deviceId}", Version="1.0"`;
+  async function signIn(name, pw) {
+    const r = await fetch(EMBY + '/Users/AuthenticateByName', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Emby-Authorization': authHeader(), Accept: 'application/json' }, body: JSON.stringify({ Username: name, Pw: pw }) });
+    if (r.status === 401 || r.status === 400) throw new Error('That username or password is not right.');
+    if (!r.ok) throw new Error('Could not reach Aurora. Try again in a moment.');
+    const j = await r.json();
+    sess = { token: j.AccessToken, userId: j.User.Id, name: j.User.Name };
+    ls.set('aurora.radio.session', JSON.stringify(sess));
+  }
+  function signOut() { stop(); sess = null; ls.del('aurora.radio.session'); show(); }
+  $('#out').onclick = signOut;
+  $('#lf').onsubmit = async (e) => {
+    e.preventDefault(); $('#lerr').textContent = '';
+    const b = $('#lf button'); b.disabled = true;
+    try { await signIn($('#u').value.trim(), $('#p').value); $('#p').value = ''; show(); } catch (er) { $('#lerr').textContent = er.message; }
+    b.disabled = false;
+  };
+
+  /* ---- player ---- */
+  let beat = 0, sleepAt = 0, sleepT = 0;
+  function play(s) {
+    if (!s || !/^https:/i.test(s.url)) { st.err = 'That station cannot play in a browser.'; paint(); return; }
+    st.cur = s; st.err = ''; st.loading = true; ls.set('aurora.radio.last', JSON.stringify(s));
+    au.src = s.url; au.play().catch(() => {});
+    if ('mediaSession' in navigator) { navigator.mediaSession.metadata = new MediaMetadata({ title: s.name, artist: 'Aurora Radio', artwork: s.logo ? [{ src: s.logo }] : [] }); navigator.mediaSession.setActionHandler('play', () => au.play()); navigator.mediaSession.setActionHandler('pause', () => au.pause()); navigator.mediaSession.setActionHandler('stop', stop); }
+    paint();
+  }
+  function stop() { au.pause(); au.removeAttribute('src'); au.load(); const had = st.cur; st.cur = null; st.playing = st.loading = false; clearInterval(beat); beat = 0; clearTimeout(sleepT); sleepAt = 0; if (had && sess) guard('/radio/now', { method: 'POST', body: { stop: true } }).catch(() => {}); paint(); }
+  const toggle = () => { if (!st.cur) return; if (au.paused) au.play().catch(() => {}); else au.pause(); };
+  au.addEventListener('playing', () => { st.playing = true; st.loading = false; st.err = ''; heartbeat(); clearInterval(beat); beat = setInterval(heartbeat, 45000); paint(); });
+  au.addEventListener('pause', () => { if (!st.cur) return; st.playing = false; clearInterval(beat); beat = 0; if (sess) guard('/radio/now', { method: 'POST', body: { stop: true } }).catch(() => {}); paint(); });
+  au.addEventListener('waiting', () => { st.loading = true; paint(); });
+  au.addEventListener('error', () => { if (!st.cur) return; st.playing = st.loading = false; st.err = 'This station is not answering. Try another.'; paint(); });
+  function heartbeat() { if (st.cur && sess) guard('/radio/now', { method: 'POST', body: { id: st.cur.id, name: st.cur.name, device: 'Web radio' } }).catch(() => {}); }
+  function sleepTimer() {
+    const left = sleepAt ? Math.max(1, Math.round((sleepAt - Date.now()) / 60000)) : 0;
+    const v = prompt(left ? `Stops in ${left} min. Enter minutes (0 to cancel):` : 'Stop the radio after how many minutes?', left ? String(left) : '30');
+    if (v === null) return; const m = Math.max(0, Math.min(600, parseInt(v, 10) || 0));
+    clearTimeout(sleepT); sleepAt = 0;
+    if (m) { sleepAt = Date.now() + m * 60000; sleepT = setTimeout(stop, m * 60000); }
+    paint();
+  }
+  const sleepLeft = () => sleepAt ? Math.max(1, Math.round((sleepAt - Date.now()) / 60000)) : 0;
+
+  /* ---- page ---- */
+  const tile = (s, key, i) => {
+    const on = st.cur && st.cur.id === s.id;
+    return `<div class="card${on ? ' on' : ''}" data-sid="${esc(s.id)}" style="--h:${hue(s.name)}"><button class="play" type="button" data-${key}="${i}"><span class="art">${logo(s)}<span class="go">${on && st.playing ? '<span class="eq"><i></i><i></i><i></i></span>' : '▶'}</span>${s.own ? '<span class="badge">Aurora pick</span>' : ''}</span><span class="tx"><b>${esc(s.name)}</b><small>${esc([s.genre, s.bitrate ? s.bitrate + ' kbps' : ''].filter(Boolean).join(' · ') || 'Live radio')}</small></span></button><button class="heart" type="button" data-fav="${key}:${i}" aria-pressed="${isFav(s)}" aria-label="${isFav(s) ? 'Remove from favorites' : 'Add to favorites'}">${isFav(s) ? '♥' : '♡'}</button></div>`;
+  };
+  function paintHero() {
+    const s = st.cur, h = $('#hero');
+    let last = null; if (!s) { try { last = JSON.parse(ls.get('aurora.radio.last') || 'null'); } catch {} }
+    const shown = s || last; h.style.setProperty('--h', shown ? hue(shown.name) : 220);
+    if (s) h.innerHTML = `${logo(s)}<div><span class="kick">${st.playing ? '<span class="eq"><i></i><i></i><i></i></span> NOW PLAYING' : st.loading ? 'CONNECTING' : 'PAUSED'}</span><h2>${esc(s.name)}</h2><p>${esc(st.err || s.genre || 'Live radio')}</p><div class="ctl"><button class="btn" data-a="toggle" type="button">${st.playing || st.loading ? '❚❚ Pause' : '▶ Play'}</button><button class="btn gray" data-a="fav" type="button">${isFav(s) ? '♥ Saved' : '♡ Save'}</button><button class="btn gray" data-a="sleep" type="button">${sleepLeft() ? '☾ ' + sleepLeft() + ' min' : '☾ Sleep timer'}</button></div></div>`;
+    else h.innerHTML = `${last ? logo(last) : '<span class="logo" style="font-size:3rem">📻</span>'}<div><span class="kick">LIVE RADIO</span><h2>${last ? 'Pick up where you left off' : 'Listen live'}</h2><p>${last ? esc(last.name) : 'Free internet radio: sports talk, news, music and more. Choose a station below.'}</p>${last ? '<div class="ctl"><button class="btn" data-a="resume" type="button">▶ Play</button></div>' : ''}</div>`;
+  }
+  function paintBar() {
+    const b = $('#bar'), s = st.cur; b.hidden = !s; if (!s) return;
+    b.innerHTML = `${logo(s)}<div class="t"><b>${esc(s.name)}</b><small>${esc(st.err || (st.playing ? 'Playing live' : st.loading ? 'Connecting…' : 'Paused'))}</small></div><button class="round" data-a="toggle" type="button" aria-label="Play or pause">${st.playing || st.loading ? '❚❚' : '▶'}</button><button class="round x" data-a="stop" type="button" aria-label="Stop">✕</button>`;
+  }
+  function paintList() {
+    const picks = st.list.filter((s) => s.own), rest = st.list.filter((s) => !s.own), plain = st.tag === '__fav' || st.q.trim();
+    const sec = (t, arr) => arr.length ? `<h3>${esc(t)}</h3><div class="grid">${arr.map((s) => tile(s, 'p', st.list.indexOf(s))).join('')}</div>` : '';
+    $('#list').innerHTML = st.list.length ? (plain ? `<h3>${st.tag === '__fav' ? 'Your favorites' : 'Results'}</h3><div class="grid">${st.list.map((s, i) => tile(s, 'p', i)).join('')}</div>` : sec('Aurora picks', picks) + sec(st.tag ? 'Stations' : 'Popular stations', rest)) : '';
+    st.rail = !st.tag && !st.q.trim() ? favs.slice(0, 12) : [];
+    $('#rail').innerHTML = st.rail.length ? `<h3>Your favorites</h3><div class="rail">${st.rail.map((s, i) => tile(s, 'r', i)).join('')}</div>` : '';
+  }
+  function paint() {
+    paintHero(); paintBar();
+    document.querySelectorAll('.card').forEach((c) => { const on = !!st.cur && c.dataset.sid === st.cur.id; c.classList.toggle('on', on); const g = c.querySelector('.go'); if (g) g.innerHTML = on && st.playing ? '<span class="eq"><i></i><i></i><i></i></span>' : '▶'; });
+    document.title = st.playing && st.cur ? st.cur.name + ' · Aurora Radio' : 'Aurora Radio';
+  }
+  let seq = 0;
+  async function load() {
+    const my = ++seq, note = $('#note'); note.hidden = true;
+    if (st.tag === '__fav') { const q = st.q.trim().toLowerCase(); st.list = favs.filter((s) => !q || s.name.toLowerCase().includes(q)); if (!st.list.length) { $('#list').innerHTML = '<p class="empty">No favorites yet. Tap the heart on a station to keep it here.</p>'; $('#rail').innerHTML = ''; return; } paintList(); return; }
+    $('#list').innerHTML = '<div class="grid">' + '<div class="skel"></div>'.repeat(8) + '</div>';
+    try {
+      const r = await guard('/radio/stations', { params: { tag: st.tag, q: st.q.trim() } });
+      if (my !== seq) return;
+      if (!r.enabled) { $('#list').innerHTML = '<p class="empty">Radio is switched off.</p>'; $('#rail').innerHTML = ''; return; }
+      st.list = r.stations || [];
+      if (r.note) { note.textContent = r.note; note.hidden = false; }
+      if (!st.list.length) { $('#list').innerHTML = '<p class="empty">No stations found. Try another genre or search.</p>'; $('#rail').innerHTML = ''; return; }
+      paintList(); paint();
+    } catch (e) {
+      if (my !== seq) return;
+      $('#list').innerHTML = `<p class="empty">${e.status === 403 ? 'Radio is not switched on for this account. Ask your provider.' : e.status === 404 ? 'Radio needs a newer Aurora Guard. Ask your provider to update it.' : esc(e.message || 'Could not load the stations.')}</p>`; $('#rail').innerHTML = '';
+    }
+  }
+  $('#chips').innerHTML = GENRES.map(([k, l]) => `<button type="button" class="chip${k === '' ? ' on' : ''}" data-tag="${esc(k)}">${l}</button>`).join('');
+  $('#chips').onclick = (e) => { const c = e.target.closest('[data-tag]'); if (!c) return; st.tag = c.dataset.tag; document.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === c)); load(); };
+  let qt = 0; $('#q').oninput = (e) => { st.q = e.target.value; clearTimeout(qt); qt = setTimeout(load, 350); };
+  function toggleFav(s) { if (!s) return; const i = favs.findIndex((f) => f.id === s.id); if (i >= 0) favs.splice(i, 1); else favs.unshift({ id: s.id, name: s.name, url: s.url, logo: s.logo, genre: s.genre, bitrate: s.bitrate, own: s.own }); saveFavs(); if (st.tag === '__fav') load(); else { paintList(); paint(); } }
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-a]');
+    if (a) { const k = a.dataset.a; if (k === 'toggle') toggle(); else if (k === 'stop') stop(); else if (k === 'fav') toggleFav(st.cur); else if (k === 'sleep') sleepTimer(); else if (k === 'resume') { try { play(JSON.parse(ls.get('aurora.radio.last'))); } catch {} } return; }
+    const f = e.target.closest('[data-fav]'); if (f) { const [k, i] = f.dataset.fav.split(':'); toggleFav((k === 'r' ? st.rail : st.list)[Number(i)]); return; }
+    const p = e.target.closest('[data-p],[data-r]'); if (p) { const s = p.dataset.p != null ? st.list[Number(p.dataset.p)] : st.rail[Number(p.dataset.r)]; if (s) { if (st.cur && st.cur.id === s.id) toggle(); else play(s); } }
+  });
+  function show() {
+    const on = !!sess;
+    $('#login').hidden = on; $('#main').hidden = !on; $('#out').hidden = !on; $('#who').hidden = !on; $('#bar').hidden = !on || !st.cur;
+    if (on) { $('#who').textContent = sess.name; paintHero(); load(); } else $('#u').focus();
+  }
+  show();
+})();
+</script>
+</body>
+</html>
