@@ -402,6 +402,10 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.64.0
+
+A restart button and a **Dangerous** tab in Admin (Server group). Admin, Server health has a **Restart the guard** card (the guard stops and its watcher starts it again; Admin waits and tells you when it is back; it needs the guard to be started with `node aurora-guard.js`, which is how the Aurora Guard task runs it). The Dangerous tab adds: go back to the previous guard version, save the data now, clear the temporary memory, send a test alert, restart Emby, scan all libraries, stop every stream, sign everyone out (administrators are never touched), close everything for customers with maintenance mode (and open it again), switch Radio off or on for everyone, clear the radio listening history, and clear the activity feed. Each asks to confirm, the hard-to-undo ones ask you to type a word, and each is written to the Audit log. New endpoints (administrators only, never moderators): `GET /danger`, `POST /danger/<action>`.
+
 ## 1.63.0
 
 Radio: a **Radio** tab next to Sports in the apps, with free internet stations. Stations come from your own list first, then from the free community directory at radio-browser.info, which the Guard asks (once an hour per search) so the apps never talk to it themselves. Only direct https streams are offered. Admin, Radio: switch Radio off for everyone, choose the directory's country, add your own stations (name, https stream link, picture, genre, and team names so a game on the Sports tab gets a **Listen on radio** button), and show stations you hid. Hide a directory station with the Hide button on the Radio tab (administrators see it). Radio can also be switched off for one account (Admin, Users, the account's page: **Radio**) and by a reseller for their own customers (the **Radio** button on a customer); the administrator's switch wins.

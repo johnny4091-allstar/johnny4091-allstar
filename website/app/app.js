@@ -6639,7 +6639,7 @@
     });
   }
 
-  const ADMIN_TABS = [['overview', 'Overview'], ['channels', 'Channels'], ['problems', 'Playback problems'], ['feedback', 'Feedback'], ['livetv', 'Live TV'], ['requests', 'Requests'], ['users', 'Users'], ['plans', 'Plans'], ['reports', 'Channel reports'], ['playback', 'Playback'], ['updates', 'Updates'], ['activity', 'Activity'], ['devices', 'Devices & users'], ['logs', 'Server logs'], ['applog', 'App log'], ['usage', 'Usage'], ['sharing', 'Sharing'], ['server', 'Server health'], ['audit', 'Audit log'], ['sports', 'Sports'], ['radioov', 'Radio overview'], ['radio', 'Radio setup'], ['resellers', 'Resellers'], ['inbox', 'Inbox'], ['announce', 'Announcements'], ['support', 'Support'], ['maintenance', 'Maintenance mode']];
+  const ADMIN_TABS = [['overview', 'Overview'], ['channels', 'Channels'], ['problems', 'Playback problems'], ['feedback', 'Feedback'], ['livetv', 'Live TV'], ['requests', 'Requests'], ['users', 'Users'], ['plans', 'Plans'], ['reports', 'Channel reports'], ['playback', 'Playback'], ['updates', 'Updates'], ['activity', 'Activity'], ['devices', 'Devices & users'], ['logs', 'Server logs'], ['applog', 'App log'], ['usage', 'Usage'], ['sharing', 'Sharing'], ['server', 'Server health'], ['audit', 'Audit log'], ['sports', 'Sports'], ['radioov', 'Radio overview'], ['radio', 'Radio setup'], ['danger', 'Dangerous'], ['resellers', 'Resellers'], ['inbox', 'Inbox'], ['announce', 'Announcements'], ['support', 'Support'], ['maintenance', 'Maintenance mode']];
   const DAY = 86400000;
 
   function timeAgo(date) {
@@ -6680,7 +6680,7 @@
       </div>`;
     const body = $('[data-admin-body]', page);
     $('[data-admin-refresh]', page).addEventListener('click', () => route());
-    ({ overview: adminOverview, channels: adminChannels, livetv: adminLiveTv, requests: adminRequests, activity: adminActivity, devices: adminDevices, logs: adminLogs, applog: adminAppLog, feedback: adminFeedback, updates: adminUpdates, users: adminUsers, plans: adminPlans, playback: adminPlayback, reports: adminReports, problems: adminProblems, usage: adminUsage, sharing: adminSharing, server: adminServer, audit: adminAudit, sports: adminSports, radioov: adminRadioOverview, radio: adminRadio, resellers: adminResellers, inbox: adminInbox, announce: adminAnnounce, support: adminSupport, maintenance: adminMaintenance })[tab](body, isCurrent);
+    ({ overview: adminOverview, channels: adminChannels, livetv: adminLiveTv, requests: adminRequests, activity: adminActivity, devices: adminDevices, logs: adminLogs, applog: adminAppLog, feedback: adminFeedback, updates: adminUpdates, users: adminUsers, plans: adminPlans, playback: adminPlayback, reports: adminReports, problems: adminProblems, usage: adminUsage, sharing: adminSharing, server: adminServer, audit: adminAudit, sports: adminSports, radioov: adminRadioOverview, radio: adminRadio, danger: adminDanger, resellers: adminResellers, inbox: adminInbox, announce: adminAnnounce, support: adminSupport, maintenance: adminMaintenance })[tab](body, isCurrent);
     bindAdminMenu(page);
     autoFocus($('[data-admin-menu]', page));
   }
@@ -6690,7 +6690,7 @@
     ['Dashboard', ['inbox', 'overview', 'support', 'problems', 'feedback']],
     ['Customers', ['users', 'plans', 'resellers', 'announce', 'devices', 'usage', 'sharing']],
     ['Live TV & Requests', ['livetv', 'channels', 'sports', 'radioov', 'radio', 'requests', 'reports']],
-    ['Server', ['maintenance', 'server', 'playback', 'updates', 'activity', 'logs', 'applog', 'audit']],
+    ['Server', ['maintenance', 'server', 'playback', 'updates', 'activity', 'logs', 'applog', 'audit', 'danger']],
   ];
   function adminMenuHtml(tab) {
     const label = (ADMIN_TABS.find(([id]) => id === tab) || ADMIN_TABS[0])[1];
@@ -11821,13 +11821,131 @@
     });
   }
 
+  // ---------- The Dangerous tab (Aurora Guard 1.64.0): restarts, stops and sign-outs, each behind a confirmation ----------
+  async function waitForGuardBack() {
+    await new Promise((r) => setTimeout(r, 3000));
+    for (let i = 0; i < 45; i++) {
+      try { const r = await fetch(guardUrl.replace(/\/+$/, '') + '/health', { cache: 'no-store', signal: timeoutSignal(4000) }); if (r.ok) { const j = await r.json().catch(() => ({})); return j.version || true; } } catch { /* not yet */ }
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    return false;
+  }
+  // Type a word to confirm: for the actions that are hard to undo.
+  function typedConfirm(title, text, word, okLabel) {
+    return new Promise((resolve) => {
+      const modal = $('#modal'), content = $('#modal-content');
+      if (confirmResolve) confirmResolve(false);
+      confirmResolve = resolve; modalToken++;
+      if (modal.classList.contains('hidden')) rememberFocus('modal');
+      content.innerHTML = `<div class="m-body notice-body"><h2>${esc(title)}</h2><p class="overview">${esc(text)}</p>
+        <label class="admin-field"><span>Type <b>${esc(word)}</b> to continue</span><input type="text" class="st-note-input" data-typed autocomplete="off" autocapitalize="characters" placeholder="${esc(word)}"></label>
+        <div class="m-actions"><button class="btn btn-red" data-act="yes" disabled>${esc(okLabel)}</button><button class="btn btn-gray" data-act="no">Cancel</button></div></div>`;
+      modal.classList.remove('hidden');
+      const done = (v) => { const r = confirmResolve; confirmResolve = null; closeModal(); r?.(v); };
+      const inp = $('[data-typed]', content), yes = $('[data-act="yes"]', content);
+      inp.addEventListener('input', () => { yes.disabled = inp.value.trim().toUpperCase() !== word.toUpperCase(); });
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !yes.disabled) done(true); });
+      yes.addEventListener('click', () => done(true));
+      $('[data-act="no"]', content).addEventListener('click', () => done(false));
+      autoFocus(inp);
+    });
+  }
+  const guardRestartNow = async (out) => {
+    const say = (t, cls = '') => { if (out) { out.className = 'live-result ' + cls; out.textContent = t; } };
+    say('Restarting the guard…');
+    try { await guard('/danger/restart-guard', { method: 'POST' }); } catch (e) { say(e.message, 'bad'); return false; }
+    const back = await waitForGuardBack();
+    say(back ? `The guard is back${typeof back === 'string' ? ' (version ' + back + ')' : ''}.` : 'The guard has not answered after 90 seconds. Check the PC: the "Aurora Guard" task may need to be started.', back ? 'good' : 'bad');
+    return !!back;
+  };
+  // A small card for Admin → Server: restart the guard.
+  function guardRestartCard(box, isCurrent) {
+    box.innerHTML = `<section class="admin-card"><h2>Restart the guard <small>Brings Aurora Guard back up by itself in about a minute</small></h2>
+      <p class="muted">Customers stay signed in and anything playing keeps playing. Use it if the guard seems stuck. More tools are in the <a href="#/admin?tab=danger">Dangerous</a> tab.</p>
+      <div class="m-actions"><button class="btn btn-red" data-gr>Restart the guard</button></div><div class="live-result" data-gr-out></div></section>`;
+    $('[data-gr]', box).addEventListener('click', async (ev) => {
+      const b = ev.currentTarget;
+      if (!(await confirmAction('Restart the guard?', 'It stops and starts again by itself. Admin may not answer for about a minute.', 'Restart'))) return;
+      b.disabled = true; await guardRestartNow($('[data-gr-out]', box)); b.disabled = false;
+    });
+  }
+  async function adminDanger(body, isCurrent) {
+    if (!guardEnabled) return needGuard(body, 'Dangerous');
+    let info = {};
+    try { info = await guard('/danger'); } catch (e) {
+      if (isCurrent()) body.innerHTML = `<section class="admin-card"><h2>Dangerous</h2><p class="live-result bad">${e.status === 404 ? 'This needs Aurora Guard 1.64.0 or newer. Update the guard in Admin, Server health.' : esc(e.message)}</p></section>`;
+      return;
+    }
+    if (!isCurrent()) return;
+    const up = info.uptime >= 3600 ? Math.round(info.uptime / 3600) + ' hours' : (Math.max(1, Math.round(info.uptime / 60)) === 1 ? '1 minute' : Math.max(1, Math.round(info.uptime / 60)) + ' minutes');
+    // [id, title, text, severity (0 = fine, 1 = confirm, 2 = type a word), button, word]
+    const GROUPS = [
+      ['The guard', [
+        ['restart-guard', 'Restart the guard', 'Stops and starts Aurora Guard by itself. Everyone stays signed in.', 1, 'Restart'],
+        ['rollback', 'Go back to the previous guard version', 'Puts the kept copy of the last version back and restarts. Only works after an update from Admin, Server health.', 1, 'Go back'],
+        ['save-now', 'Save the guard\'s data now', 'Writes everything the guard remembers to disk right away. Safe.', 0, 'Save now'],
+        ['clear-caches', 'Clear the guard\'s temporary memory', 'Forgets who is signed in (re-checked on the next tap), the live sessions list and the radio directory. Safe: it fills up again.', 0, 'Clear'],
+        ['test-alert', 'Send a test alert', 'Sends a test message to your alerts channel to prove it works.', 0, 'Send'],
+      ]],
+      ['Emby', [
+        ['restart-emby', 'Restart Emby', 'Stops everything playing for about a minute while Emby restarts.', 2, 'Restart Emby', 'RESTART'],
+        ['scan-libraries', 'Scan all libraries', 'Looks for new and removed movies and shows. Can slow the server while it runs.', 1, 'Scan'],
+      ]],
+      ['People', [
+        ['stop-streams', 'Stop every stream now', 'Stops everything customers are playing and shows them a short message. Administrators are not touched.', 2, 'Stop all streams', 'STOP'],
+        ['sign-out-all', 'Sign everyone out', 'Signs every customer out of every device and stops their streams. They have to sign in again. Administrators are not touched.', 2, 'Sign everyone out', 'SIGN OUT'],
+      ]],
+      ['Customers see a message instead', [
+        ['close-all', 'Close everything for customers', 'Switches on maintenance mode for every section. You can still open everything. Undo it with Open everything.', 2, 'Close everything', 'CLOSE'],
+        ['open-all', 'Open everything', 'Switches maintenance mode off for every section.', 1, 'Open everything'],
+      ]],
+      ['Radio', [
+        ['radio-off', 'Switch Radio off for everyone', 'Hides Radio and stops it for everyone right away.', 1, 'Radio off'],
+        ['radio-on', 'Switch Radio on for everyone', 'Turns Radio back on (accounts switched off one by one stay off).', 1, 'Radio on'],
+        ['radio-clear', 'Clear the radio listening history', 'Empties Admin, Radio overview: the listeners per day and top stations. Cannot be undone.', 2, 'Clear history', 'CLEAR'],
+      ]],
+      ['Records', [
+        ['clear-feed', 'Clear the activity feed', 'Empties Admin, Activity (sign-ins, sign-outs, limits). The audit log is not touched. Cannot be undone.', 2, 'Clear feed', 'CLEAR'],
+      ]],
+    ];
+    body.innerHTML = `<section class="admin-card dng-warn"><h2>⚠ Dangerous <small>Careful: these act right away</small></h2>
+      <p class="muted">Every button asks you to confirm, and the worst ones ask you to type a word. Each one is written to the Audit log with your name. Guard ${esc(info.version)}, running for ${esc(up)}${info.supervised ? '' : '. <b>This guard was not started by its own watcher</b>, so Restart the guard will ask you to restart the task on the PC instead'}.</p></section>
+      ${GROUPS.map(([name, rows]) => `<section class="admin-card"><h2>${esc(name)}</h2><div class="admin-list">${rows.map(([id, title, text, sev, label]) => `<div class="admin-row dng-row"><div class="admin-row-main"><strong>${esc(title)}</strong><div class="muted">${esc(text)}</div></div><button class="btn ${sev ? 'btn-red' : 'btn-gray'}" data-dng="${id}">${esc(label)}</button></div>`).join('')}</div></section>`).join('')}
+      <div class="live-result" data-dng-out aria-live="polite"></div>`;
+    const out = $('[data-dng-out]', body);
+    const run = async (row) => {
+      const [id, title, text, sev, label, word] = row;
+      if (sev === 2) { if (!(await typedConfirm(title + '?', text, word, label))) return false; }
+      else if (sev === 1) { if (!(await confirmAction(title + '?', text, label))) return false; }
+      out.className = 'live-result'; out.innerHTML = '<div class="spinner"></div>';
+      try {
+        if (id === 'restart-guard') return await guardRestartNow(out);
+        if (id === 'rollback') { const r = await guard('/update/rollback', { method: 'POST' }); out.className = 'live-result good'; out.textContent = (r.run?.error) || 'Going back and restarting. Admin may not answer for about a minute.'; return true; }
+        if (id === 'close-all' || id === 'open-all') {
+          const cur = await guard('/maintenance', { params: { userId: state.userId } }).catch(() => ({}));
+          const tabs = {}; if (id === 'close-all') for (const [k] of MAINT_TABS) tabs[k] = true;
+          await guard('/maintenance', { method: 'PUT', body: { tabs, message: cur.message || '', back: cur.back || '' } });
+          refreshMaintenance(); out.className = 'live-result good'; out.textContent = id === 'close-all' ? 'Everything is closed for customers.' : 'Everything is open.'; return true;
+        }
+        const r = await guard('/danger/' + id, { method: 'POST' });
+        out.className = 'live-result good'; out.textContent = r.message || 'Done.'; return true;
+      } catch (e) { out.className = 'live-result bad'; out.textContent = e.message; return false; }
+    };
+    body.addEventListener('click', async (ev) => {
+      const b = ev.target.closest('[data-dng]'); if (!b) return;
+      const row = GROUPS.flatMap(([, r]) => r).find((r) => r[0] === b.dataset.dng); if (!row) return;
+      b.disabled = true; await run(row); b.disabled = false;
+    });
+  }
+
   async function adminServer(body, isCurrent) {
     if (!guardEnabled) return needGuard(body, 'Server health');
     // The message customers see at the top of Settings → Status. Kept apart from the numbers below, which redraw every 15 s.
-    const noteBox = document.createElement('div'), updBox = document.createElement('div'), sumBox = document.createElement('div'), main = document.createElement('div');
+    const noteBox = document.createElement('div'), updBox = document.createElement('div'), rstBox = document.createElement('div'), sumBox = document.createElement('div'), main = document.createElement('div');
     const toolsHead = document.createElement('h3'); toolsHead.className = 'srv-tools-head'; toolsHead.textContent = 'Settings and tools';
-    body.replaceChildren(main, toolsHead, noteBox, updBox, sumBox); // replaceChildren also clears the page's loading spinner
+    body.replaceChildren(main, toolsHead, noteBox, updBox, rstBox, sumBox); // replaceChildren also clears the page's loading spinner
     guardUpdateCard(updBox, isCurrent);
+    guardRestartCard(rstBox, isCurrent);
     dailySummaryCard(sumBox, isCurrent);
     (async () => {
       let current = '';

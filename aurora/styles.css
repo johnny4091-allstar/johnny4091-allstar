@@ -2356,3 +2356,12 @@ html.tv .rd-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } html.tv .
 .rd-day { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: .25rem; height: 100%; } .rd-dn { font-size: .8rem; font-weight: 700; }
 .rd-col { width: 100%; max-width: 44px; flex: 1; display: flex; align-items: flex-end; } .rd-col i { display: block; width: 100%; border-radius: 6px 6px 2px 2px; background: var(--accent-grad); }
 .rd-day small { color: var(--muted); }
+
+/* ---------- Admin, Dangerous ---------- */
+.dng-warn { border-color: #b3283e; background: linear-gradient(120deg, rgba(179,40,62,.22), var(--bg-2) 70%); }
+.dng-warn h2 { color: #ff9aa9; }
+.dng-row { display: flex; align-items: center; gap: 1rem; }
+.dng-row .admin-row-main { flex: 1; min-width: 0; }
+.dng-row .btn { flex: none; white-space: nowrap; }
+@media (max-width: 640px) { .dng-row { flex-direction: column; align-items: stretch; } }
+.dng-row .btn-red, .dng-warn ~ section .btn-red { background: #d6354d; color: #fff; } .dng-row .btn-red:hover { background: #ee4a62; }
