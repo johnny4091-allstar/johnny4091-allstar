@@ -1393,6 +1393,42 @@ async function radioDirectory(tag, q, country) {
   return list;
 }
 
+
+// Who is listening (guard 1.63.0): the apps say "still listening" every 45 seconds while a station plays. The list of people listening now is
+// kept in memory for two minutes after the last word; the day's totals (listeners and time per station) are kept for two weeks.
+const radioNow = new Map();
+let radioDirty = false;
+function radioNoteDay(day, id, name, userId, secs) {
+  const days = store.radioDays = store.radioDays || {};
+  const d = days[day] = days[day] || {};
+  const s = d[id] = d[id] || { name, secs: 0, users: [] };
+  s.name = name; s.secs += secs;
+  if (!s.users.includes(userId) && s.users.length < 500) s.users.push(userId);
+  const keys = Object.keys(days).sort();
+  while (keys.length > 14) delete days[keys.shift()];
+  radioDirty = true;
+}
+setInterval(() => { if (radioDirty) { radioDirty = false; try { saveStore(); } catch { /* next time */ } } }, 60000).unref();
+function radioListening() {
+  const now = Date.now();
+  for (const [k, v] of radioNow) if (now - v.last > 120000) radioNow.delete(k);
+  const days = store.radioDays || {}, out = [], agg = new Map();
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(); d.setDate(d.getDate() - i);
+    const key = localDay(d), day = days[key] || {}, users = new Set();
+    let secs = 0;
+    for (const [id, s] of Object.entries(day)) {
+      s.users.forEach((u) => users.add(u)); secs += s.secs;
+      const a = agg.get(id) || { id, name: s.name, secs: 0, users: new Set() };
+      a.name = s.name; a.secs += s.secs; s.users.forEach((u) => a.users.add(u)); agg.set(id, a);
+    }
+    out.push({ day: key, listeners: users.size, secs });
+  }
+  const top = [...agg.values()].map((a) => ({ id: a.id, name: a.name, listeners: a.users.size, secs: a.secs })).sort((a, b) => b.secs - a.secs).slice(0, 10);
+  return { now: [...radioNow.values()].sort((a, b) => a.since - b.since).map((v) => ({ userId: v.userId, name: v.name, stationId: v.id, station: v.station, device: v.device, since: v.since })),
+    today: out[out.length - 1], days: out, top };
+}
+
 // ---------- Maintenance mode (guard 1.12.0) ----------
 // The admin can put parts of Aurora in maintenance: customers get a friendly "taking a short break" page there instead. The admin still
 // has full access. (This is the app's doing: another Emby app that talks to the server directly is not stopped by it.)
@@ -4797,6 +4833,24 @@ async function handle(req, res) {
     const ownUrls = new Set(own.map((s) => s.url));
     return send(res, 200, { enabled: true, country: c.country, stations: [...own.map((s) => radioPublic(s, true)), ...dir.filter((s) => !ownUrls.has(s.url)).map((s) => radioPublic(s, false))], note });
   }
+
+  // The app says "still listening" while a station plays (guard 1.63.0). { id, name, device }, or { stop: true } when it stops.
+  if (url.pathname === '/radio/now' && req.method === 'POST') {
+    const me = await userOfToken(token, url.searchParams.get('userId'));
+    if (!me) return send(res, 401, { error: 'Not signed in' });
+    let body;
+    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    if (body.stop) { radioNow.delete(me.Id); return send(res, 200, { ok: true }); }
+    if (!me.Policy?.IsAdministrator && !radioAllowed(store.users[me.Id])) return send(res, 403, { error: 'Radio is not switched on for this account.' });
+    if (overLimit('radio-now', me.Id, 300, 3600000)) return send(res, 429, { error: 'Slow down.' });
+    const id = cleanText(body.id, 50), name = cleanText(body.name, 60);
+    if (!id || !name) return send(res, 400, { error: 'id and name are required' });
+    const now = Date.now(), prev = radioNow.get(me.Id), same = prev && prev.id === id && now - prev.last < 120000;
+    const secs = same ? Math.min(90, Math.round((now - prev.last) / 1000)) : 0;
+    radioNow.set(me.Id, { userId: me.Id, name: me.Name, id, station: name, device: cleanText(body.device, 40), since: same ? prev.since : now, last: now });
+    radioNoteDay(localDay(new Date()), id, name, me.Id, secs);
+    return send(res, 200, { ok: true });
+  }
   // The administrator's own stations with team names, for the Listen button on a game (guard 1.63.0).
   if (url.pathname === '/radio/teams' && req.method === 'GET') {
     const me = await userOfToken(token, url.searchParams.get('userId'));
@@ -5301,6 +5355,8 @@ async function handle(req, res) {
 
 
   // ----- Radio (administrator, guard 1.63.0) -----
+
+  if (url.pathname === '/radio/listening' && req.method === 'GET') return send(res, 200, radioListening());
   if (url.pathname === '/radio/admin' && req.method === 'GET') {
     const c = radioCfg();
     return send(res, 200, { enabled: c.enabled, country: c.country, stations: c.stations.map((s) => radioPublic(s, true)), hidden: c.hidden });

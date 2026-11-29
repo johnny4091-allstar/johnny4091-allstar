@@ -2302,3 +2302,10 @@ html.tv.menu-side #page, html.tv.menu-side #announce { margin-left: 92px; }
 html.tv .rd-list { grid-template-columns: repeat(3, 1fr); } html.tv #radio-mini { bottom: 20px; }
 html.tv .rd-play:focus, html.tv .rd-heart:focus { outline-offset: 2px; }
 .kbd-nav .rd-play:focus, .kbd-nav .rd-heart:focus, .kbd-nav .rd-hide:focus, .kbd-nav .rd-mini-btn:focus, .kbd-nav .rd-mini-main:focus, .kbd-nav .rd-chips .chip:focus, .kbd-nav .rd-full-card button:focus, .kbd-nav .rd-full-card select:focus { outline: 3px solid #fff; outline-offset: 2px; }
+
+/* ---------- Admin, Radio overview ---------- */
+.rd-bar { height: 7px; border-radius: 4px; background: var(--bg-3); overflow: hidden; margin-top: .35rem; } .rd-bar i { display: block; height: 100%; background: var(--accent-grad); }
+.rd-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: .5rem; align-items: end; height: 150px; margin: .4rem 0 .8rem; }
+.rd-day { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: .25rem; height: 100%; } .rd-dn { font-size: .8rem; font-weight: 700; }
+.rd-col { width: 100%; max-width: 44px; flex: 1; display: flex; align-items: flex-end; } .rd-col i { display: block; width: 100%; border-radius: 6px 6px 2px 2px; background: var(--accent-grad); }
+.rd-day small { color: var(--muted); }

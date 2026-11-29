@@ -4036,6 +4036,23 @@
   const radioInitials = (n) => String(n || '?').replace(/[^\p{L}\p{N} ]/gu, '').trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0)).join('').toUpperCase() || '?';
   const radioLogo = (st, cls = '') => `<span class="rd-logo ${cls}" style="background:${radioColor(st.name)}"><b>${esc(radioInitials(st.name))}</b>${st.logo ? `<img class="rd-img" src="${esc(st.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</span>`;
   document.addEventListener('error', (e) => { const i = e.target; if (i instanceof HTMLImageElement && i.classList.contains('rd-img')) i.remove(); }, true);
+
+  // Tell Aurora Guard that someone is listening (Admin, Radio overview): every 45 seconds while a station plays, and once more when it stops.
+  let radioBeatTimer = 0, radioBeatId = '';
+  function radioBeat() {
+    if (!radio.st || !guardEnabled) return;
+    radioBeatId = radio.st.id;
+    guard('/radio/now', { method: 'POST', params: { userId: state.userId }, body: { id: radio.st.id, name: radio.st.name, device: deviceLabel() }, quick: true }).catch(() => { /* an older Guard: not counted */ });
+  }
+  function radioBeatSync() {
+    if (radio.st && radio.playing && guardEnabled) {
+      if (!radioBeatTimer) radioBeatTimer = setInterval(radioBeat, 45000);
+      if (radioBeatId !== radio.st.id || !radioBeatId) radioBeat();
+    } else if (radioBeatTimer) {
+      clearInterval(radioBeatTimer); radioBeatTimer = 0; radioBeatId = '';
+      guard('/radio/now', { method: 'POST', params: { userId: state.userId }, body: { stop: true }, quick: true }).catch(() => { /* ignore */ });
+    }
+  }
   const radioStatus = () => radio.error ? radio.error : radio.loading ? 'Connecting…' : radio.playing ? (radio.title || 'Playing live') : 'Paused';
   // The Android app tells the page what the radio is doing when it comes back to the front (the page was asleep).
   window.auroraRadioSync = () => {
@@ -4109,6 +4126,7 @@
 
   // The small player at the bottom of every page.
   function paintRadio() {
+    radioBeatSync();
     let mini = $('#radio-mini');
     if (!radio.st || kidsOn()) { mini?.remove(); $('#radio-full')?.remove(); $$('.rd-row.on').forEach((r) => r.classList.remove('on')); return; }
     if (!mini) {
@@ -6558,7 +6576,7 @@
     });
   }
 
-  const ADMIN_TABS = [['overview', 'Overview'], ['channels', 'Channels'], ['problems', 'Playback problems'], ['feedback', 'Feedback'], ['livetv', 'Live TV'], ['requests', 'Requests'], ['users', 'Users'], ['plans', 'Plans'], ['reports', 'Channel reports'], ['playback', 'Playback'], ['updates', 'Updates'], ['activity', 'Activity'], ['devices', 'Devices & users'], ['logs', 'Server logs'], ['applog', 'App log'], ['usage', 'Usage'], ['sharing', 'Sharing'], ['server', 'Server health'], ['audit', 'Audit log'], ['sports', 'Sports'], ['radio', 'Radio'], ['resellers', 'Resellers'], ['inbox', 'Inbox'], ['announce', 'Announcements'], ['support', 'Support'], ['maintenance', 'Maintenance mode']];
+  const ADMIN_TABS = [['overview', 'Overview'], ['channels', 'Channels'], ['problems', 'Playback problems'], ['feedback', 'Feedback'], ['livetv', 'Live TV'], ['requests', 'Requests'], ['users', 'Users'], ['plans', 'Plans'], ['reports', 'Channel reports'], ['playback', 'Playback'], ['updates', 'Updates'], ['activity', 'Activity'], ['devices', 'Devices & users'], ['logs', 'Server logs'], ['applog', 'App log'], ['usage', 'Usage'], ['sharing', 'Sharing'], ['server', 'Server health'], ['audit', 'Audit log'], ['sports', 'Sports'], ['radioov', 'Radio overview'], ['radio', 'Radio setup'], ['resellers', 'Resellers'], ['inbox', 'Inbox'], ['announce', 'Announcements'], ['support', 'Support'], ['maintenance', 'Maintenance mode']];
   const DAY = 86400000;
 
   function timeAgo(date) {
@@ -6599,7 +6617,7 @@
       </div>`;
     const body = $('[data-admin-body]', page);
     $('[data-admin-refresh]', page).addEventListener('click', () => route());
-    ({ overview: adminOverview, channels: adminChannels, livetv: adminLiveTv, requests: adminRequests, activity: adminActivity, devices: adminDevices, logs: adminLogs, applog: adminAppLog, feedback: adminFeedback, updates: adminUpdates, users: adminUsers, plans: adminPlans, playback: adminPlayback, reports: adminReports, problems: adminProblems, usage: adminUsage, sharing: adminSharing, server: adminServer, audit: adminAudit, sports: adminSports, radio: adminRadio, resellers: adminResellers, inbox: adminInbox, announce: adminAnnounce, support: adminSupport, maintenance: adminMaintenance })[tab](body, isCurrent);
+    ({ overview: adminOverview, channels: adminChannels, livetv: adminLiveTv, requests: adminRequests, activity: adminActivity, devices: adminDevices, logs: adminLogs, applog: adminAppLog, feedback: adminFeedback, updates: adminUpdates, users: adminUsers, plans: adminPlans, playback: adminPlayback, reports: adminReports, problems: adminProblems, usage: adminUsage, sharing: adminSharing, server: adminServer, audit: adminAudit, sports: adminSports, radioov: adminRadioOverview, radio: adminRadio, resellers: adminResellers, inbox: adminInbox, announce: adminAnnounce, support: adminSupport, maintenance: adminMaintenance })[tab](body, isCurrent);
     bindAdminMenu(page);
     autoFocus($('[data-admin-menu]', page));
   }
@@ -6608,7 +6626,7 @@
   const ADMIN_GROUPS = [
     ['Dashboard', ['inbox', 'overview', 'support', 'problems', 'feedback']],
     ['Customers', ['users', 'plans', 'resellers', 'announce', 'devices', 'usage', 'sharing']],
-    ['Live TV & Requests', ['livetv', 'channels', 'sports', 'radio', 'requests', 'reports']],
+    ['Live TV & Requests', ['livetv', 'channels', 'sports', 'radioov', 'radio', 'requests', 'reports']],
     ['Server', ['maintenance', 'server', 'playback', 'updates', 'activity', 'logs', 'applog', 'audit']],
   ];
   function adminMenuHtml(tab) {
@@ -7015,12 +7033,14 @@
     // Waiting extension requests (Aurora Guard 1.4.0+), up top where the admin looks first.
     let waiting = 0;
     if (guardEnabled) { try { waiting = (await guard('/extensions', { quick: true })).pending.filter((x) => x.needsAdmin !== false).length; } catch { /* older or unreachable guard */ } }
+    let radioN = 0;
+    if (guardEnabled) { try { radioN = (await guard('/radio/listening', { quick: true })).now.length; } catch { /* older guard: no radio */ } }
     if (!isCurrent()) return;
     body.innerHTML = `
       ${waiting ? `<a class="admin-card ext-banner" href="#/admin?tab=users"><strong>${waiting} extension ${waiting === 1 ? 'request' : 'requests'} waiting</strong> <span class="muted">Tap to review and approve</span></a>` : ''}
       <div class="stat-grid">
-        ${statTile('Watching now', active.length + live.now.length, active.length + live.now.length
-          ? `${live.now.length} live TV · ${transcoding} converting (transcode), ${active.length - transcoding} direct` : 'Nobody is watching')}
+        ${statTile('Watching now', active.length + live.now.length + radioN, active.length + live.now.length + radioN
+          ? `${live.now.length} live TV${radioN ? ` · ${radioN} radio` : ''} · ${transcoding} converting (transcode), ${active.length - transcoding} direct` : 'Nobody is watching')}
         ${statTile('Online now', recent.length, 'Active in the last 10 minutes')}
         ${statTile('Plays (14 days)', plays.length, plays.length ? `About ${Math.round(plays.length / 14 * 10) / 10} a day` : '')}
         ${statTile('Users', list(users).length, `${list(users).filter((u) => Date.now() - new Date(u.LastActivityDate).getTime() < 7 * DAY).length} active this week`)}
@@ -8537,7 +8557,38 @@
   }
 
   // ----- Admin → Maintenance mode -----
-  // ----- Radio (Admin → Radio, Aurora Guard 1.63.0) -----
+  // ----- Radio overview (Admin → Radio overview, Aurora Guard 1.63.0): who is listening, and the stations people like -----
+  async function adminRadioOverview(body, isCurrent) {
+    if (!guardEnabled) return needGuard(body, 'Radio');
+    const hm = (s) => { const m = Math.round(s / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
+    const since = (t) => hm(Math.max(60, (Date.now() - t) / 1000));
+    const initials = (n) => String(n || '?').replace(/[^\p{L}\p{N} ]/gu, '').trim().slice(0, 2).toUpperCase() || '?';
+    const paint = async () => {
+      let d;
+      try { d = await guard('/radio/listening', { params: { userId: state.userId } }); } catch (e) { if (isCurrent() && body.isConnected) body.innerHTML = `<section class="admin-card"><h2>Radio overview</h2><p class="live-result bad">${e.status === 404 ? 'Update Aurora Guard to 1.63.0 first.' : esc(e.message)}</p></section>`; return false; }
+      if (!isCurrent() || !body.isConnected) return false;
+      const maxDay = Math.max(1, ...d.days.map((x) => x.listeners)), maxTop = Math.max(1, ...d.top.map((x) => x.secs));
+      body.innerHTML = `
+        <div class="stat-grid">
+          ${statTile('Listening now', d.now.length, d.now.length ? `${new Set(d.now.map((x) => x.stationId)).size} station${new Set(d.now.map((x) => x.stationId)).size === 1 ? '' : 's'}` : 'Nobody is listening')}
+          ${statTile('Listeners today', d.today.listeners, `${hm(d.today.secs)} of radio`)}
+          ${statTile('Listeners (7 days)', Math.max(...d.days.map((x) => x.listeners)), 'Most in one day')}
+          ${statTile('Radio time (7 days)', hm(d.days.reduce((n, x) => n + x.secs, 0)), '')}
+        </div>
+        <section class="admin-card"><h2>Listening to radio now <small>${d.now.length ? `${d.now.length} listening · ` : ''}updates every 30 seconds</small></h2>
+          ${d.now.length ? `<div class="admin-list">${d.now.map((x) => `<div class="admin-row"><div class="admin-row-main"><strong>${esc(x.name)}</strong><div class="muted">${esc(x.station)} · ${esc(x.device || 'Unknown device')}</div></div><div class="admin-row-time">${esc(since(x.since))}</div></div>`).join('')}</div>` : '<p class="muted">Nobody is listening to the radio right now. People show here while a station plays, and leave about two minutes after they stop.</p>'}</section>
+        <section class="admin-card"><h2>Top stations <small>last 7 days</small></h2>
+          ${d.top.length ? `<div class="admin-list">${d.top.map((x) => `<div class="admin-row" style="display:block"><div style="display:flex;justify-content:space-between;gap:.6rem"><strong>${esc(x.name)}</strong><span class="muted">${x.listeners} listener${x.listeners === 1 ? '' : 's'} · ${esc(hm(x.secs))}</span></div><div class="rd-bar"><i style="width:${Math.max(3, Math.round(x.secs / maxTop * 100))}%"></i></div></div>`).join('')}</div>` : '<p class="muted">No listening yet. It builds up as people use the Radio tab (needs the app update on their devices).</p>'}</section>
+        <section class="admin-card"><h2>Listeners per day</h2>
+          <div class="rd-days" role="img" aria-label="Listeners per day, last 7 days">${d.days.map((x) => `<div class="rd-day"><span class="rd-dn">${x.listeners}</span><div class="rd-col"><i style="height:${Math.max(2, Math.round(x.listeners / maxDay * 100))}%"></i></div><small>${esc(new Date(x.day + 'T12:00:00').toLocaleDateString([], { weekday: 'short' }))}</small></div>`).join('')}</div>
+          <p class="muted">Each person counts once a day, however many stations they played. People who listen on an app that has not been updated yet are not counted.</p></section>`;
+      return true;
+    };
+    if (!(await paint())) return;
+    const timer = routeInterval(async () => { if (!(await paint())) clearInterval(timer); }, 30000);
+  }
+
+  // ----- Radio (Admin → Radio setup, Aurora Guard 1.63.0) -----
   async function adminRadio(body, isCurrent) {
     if (!guardEnabled) return needGuard(body, 'Radio');
     let d;

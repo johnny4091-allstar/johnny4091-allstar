@@ -410,6 +410,7 @@ Radio: a **Radio** tab next to Sports in the apps, with free internet stations. 
 - `GET /radio/admin`, `PUT /radio/config` `{ enabled, country }`, `POST /radio/stations`, `DELETE /radio/stations/:id`, `POST /radio/hide` `{ id, name, hide }` (administrators).
 - `PUT /limits/:id/radio` `{ on }` (administrator), `POST /reseller/customers/:id/radio` `{ on }` (reseller).
 - `/account` says `radio: true | false`.
+- Who is listening: the apps send `POST /radio/now` `{ id, name, device }` every 45 seconds while a station plays (and `{ stop: true }` when it stops). Admin, **Radio overview** (`GET /radio/listening`, administrators) shows who is listening now (kept for two minutes after the last word), listeners and radio time per day for a week, and the top stations. The Admin Overview's Watching now tile counts radio listeners too. The day totals are kept for two weeks.
 
 The Android apps play radio in a service so it carries on with the screen off, with a notification to pause or stop it and song titles from the stream. Other apps (web, Windows, iPhone) play it while the app is open.
 
