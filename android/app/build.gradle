@@ -33,7 +33,10 @@ def hasReleaseSigning = releaseStoreFile && releaseStorePassword && rootProject.
 
 // A release build with no key must fail loudly, never fall back to some other key.
 gradle.taskGraph.whenReady { graph ->
-    if (!hasReleaseSigning && graph.allTasks.any { it.project == project && it.name.toLowerCase().contains('release') }) {
+    // Only tasks that make or sign the app need the key. Android's checker (lintRelease, used to look for calls too new for Android 7 in the
+    // Lite build) also has "release" in its task names, and used to stop here, so that check never ran.
+    def needsKey = { String n -> def l = n.toLowerCase(); l.startsWith('assemble') || l.startsWith('bundle') || l.startsWith('package') || l.startsWith('sign') || l.startsWith('validatesign') }
+    if (!hasReleaseSigning && graph.allTasks.any { it.project == project && it.name.toLowerCase().contains('release') && needsKey(it.name) }) {
         throw new GradleException('No release signing key. Set AURORA_KEYSTORE_FILE and AURORA_KEYSTORE_PASSWORD, or create android/keystore.properties. See android/SIGNING.md.')
     }
 }
