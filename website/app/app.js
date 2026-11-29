@@ -4032,9 +4032,8 @@
     store.set('ef.radioFav', JSON.stringify(f));
     return f.some((x) => x.id === st.id);
   }
-  const radioColor = (s) => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) % 360; return `hsl(${h} 55% 38%)`; };
   const radioInitials = (n) => String(n || '?').replace(/[^\p{L}\p{N} ]/gu, '').trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0)).join('').toUpperCase() || '?';
-  const radioLogo = (st, cls = '') => `<span class="rd-logo ${cls}" style="background:${radioColor(st.name)}"><b>${esc(radioInitials(st.name))}</b>${st.logo ? `<img class="rd-img" src="${esc(st.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</span>`;
+  const radioLogo = (st, cls = '') => `<span class="rd-logo ${cls}" style="--h:${radioHue(st.name)}"><b>${esc(radioInitials(st.name))}</b>${st.logo ? `<img class="rd-img" src="${esc(st.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</span>`;
   document.addEventListener('error', (e) => { const i = e.target; if (i instanceof HTMLImageElement && i.classList.contains('rd-img')) i.remove(); }, true);
 
   // Tell Aurora Guard that someone is listening (Admin, Radio overview): every 45 seconds while a station plays, and once more when it stops.
@@ -4124,11 +4123,19 @@
   }
   const sleepLeft = () => (radio.sleepAt ? Math.max(1, Math.round((radio.sleepAt - Date.now()) / 60000)) : 0);
 
+  // Which tiles are playing: a light touch so a remote's focus stays where it is.
+  function radioMarkTiles() {
+    $$('.rd-row').forEach((r) => {
+      const on = !!radio.st && r.dataset.sid === radio.st.id;
+      r.classList.toggle('on', on);
+      const go = $('.rd-go', r); if (go) go.innerHTML = on && radio.playing ? '<span class="rd-eq"><i></i><i></i><i></i></span>' : '▶';
+    });
+  }
   // The small player at the bottom of every page.
   function paintRadio() {
     radioBeatSync();
     let mini = $('#radio-mini');
-    if (!radio.st || kidsOn()) { mini?.remove(); $('#radio-full')?.remove(); $$('.rd-row.on').forEach((r) => r.classList.remove('on')); return; }
+    if (!radio.st || kidsOn()) { mini?.remove(); $('#radio-full')?.remove(); radioMarkTiles(); paintRadioHero(); return; }
     if (!mini) {
       mini = document.createElement('div'); mini.id = 'radio-mini'; mini.setAttribute('role', 'region'); mini.setAttribute('aria-label', 'Radio');
       document.body.appendChild(mini);
@@ -4142,7 +4149,7 @@
     mini.innerHTML = `<button class="rd-mini-main" type="button" aria-label="Open the radio player">${radioLogo(st, 'sm')}<span class="rd-mini-tx"><b>${esc(st.name)}</b><small class="${radio.error ? 'bad' : ''}">${esc(radioStatus())}${sleepLeft() ? ' · sleep in ' + sleepLeft() + ' min' : ''}</small></span>${radio.playing ? '<span class="rd-eq" aria-hidden="true"><i></i><i></i><i></i></span>' : ''}</button>
       <button class="rd-mini-btn" type="button" data-r="toggle" aria-label="${radio.playing || radio.loading ? 'Pause' : 'Play'}">${radio.playing || radio.loading ? '❚❚' : '▶'}</button>
       <button class="rd-mini-btn" type="button" data-r="stop" aria-label="Stop the radio">✕</button>`;
-    $$('.rd-row').forEach((r) => r.classList.toggle('on', r.dataset.sid === st.id));
+    radioMarkTiles(); paintRadioHero();
     if ($('#radio-full')) paintRadioSheet();
   }
   function openRadioSheet() {
@@ -4162,6 +4169,7 @@
   function closeRadioSheet() { $('#radio-full')?.remove(); }
   function paintRadioSheet() {
     const back = $('#radio-full'); if (!back || !radio.st) return;
+    back.style.setProperty('--h', radioHue(radio.st.name));
     const st = radio.st, fav = isRadioFav(st), had = back.contains(document.activeElement) ? document.activeElement.dataset.r : '';
     back.innerHTML = `<div class="rd-full-card">
       <button class="rd-x" type="button" data-r="close" aria-label="Close">&times;</button>
@@ -4175,63 +4183,118 @@
     if (had) { const f = $(`[data-r="${had}"]`, back); if (f) focusEl(f); }
   }
 
-  // The Radio tab: the stations to pick from.
+  // The Radio tab: a "now playing" banner, your favorites, and the stations as artwork tiles.
   let paintRadioList = () => {};
-  function radioStationList(list) {
-    return list.map((s, i) => `<div class="rd-row${radio.st && radio.st.id === s.id ? ' on' : ''}" data-sid="${esc(s.id)}">
-      <button class="rd-play" type="button" data-rd-play="${i}">${radioLogo(s)}<span class="rd-tx"><b>${esc(s.name)}</b><small>${esc([s.genre, s.bitrate ? s.bitrate + ' kbps' : '', s.own ? 'Aurora pick' : ''].filter(Boolean).join(' · '))}</small></span></button>
-      <button class="rd-heart" type="button" data-rd-fav="${i}" aria-pressed="${isRadioFav(s)}" aria-label="${isRadioFav(s) ? 'Remove from favorites' : 'Add to favorites'}">${isRadioFav(s) ? '♥' : '♡'}</button>
-      ${isAdmin() && !s.own && s.id.startsWith('rb:') ? `<button class="rd-hide" type="button" data-rd-hide="${i}" title="Hide this station from everyone">Hide</button>` : ''}</div>`).join('');
-  }
+  let paintRadioHero = () => {};
+  const radioHue = (s) => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; };
+  const radioTile = (s, key, idx) => {
+    const on = radio.st && radio.st.id === s.id, h = radioHue(s.name), fav = isRadioFav(s);
+    return `<div class="rd-row rd-card${on ? ' on' : ''}" data-sid="${esc(s.id)}" style="--h:${h}">
+      <button class="rd-play" type="button" ${key}="${idx}">
+        <span class="rd-art">${radioLogo(s, 'art')}<span class="rd-go" aria-hidden="true">${on && radio.playing ? '<span class="rd-eq"><i></i><i></i><i></i></span>' : '▶'}</span>${s.own ? '<span class="rd-badge">Aurora pick</span>' : ''}</span>
+        <span class="rd-tx"><b>${esc(s.name)}</b><small>${esc([s.genre, s.bitrate ? s.bitrate + ' kbps' : ''].filter(Boolean).join(' · ') || 'Live radio')}</small></span>
+      </button>
+      <button class="rd-heart" type="button" data-rd-fav="${key === 'data-rd-rp' ? 'r' + idx : idx}" aria-pressed="${fav}" aria-label="${fav ? 'Remove from favorites' : 'Add to favorites'}">${fav ? '♥' : '♡'}</button>
+      ${isAdmin() && !s.own && String(s.id).startsWith('rb:') ? `<button class="rd-hide" type="button" data-rd-hide="${idx}" title="Hide this station from everyone">Hide</button>` : ''}</div>`;
+  };
+  const radioStationList = (list, key = 'data-rd-play') => list.map((s, i) => radioTile(s, key, i)).join('');
+  const RADIO_ICONS = { '': '📻', __fav: '♥', sports: '🏈', news: '📰', talk: '🎙', pop: '🎵', rock: '🎸', country: '🤠', jazz: '🎷', latino: '💃', 'hip hop': '🎤', classical: '🎻' };
+  const radioSkeleton = () => `<div class="rd-grid">${'<div class="rd-skel"><i></i><b></b><b></b></div>'.repeat(8)}</div>`;
   async function renderRadio(body, isCurrent) {
     body.innerHTML = `<div class="rd-page">
-      <div class="rd-tools"><input type="search" data-rd-q placeholder="Search stations" autocomplete="off" value="${esc(radio.q)}"></div>
-      <div class="rd-chips" role="group" aria-label="Genre">${RADIO_GENRES.map(([k, l]) => `<button type="button" class="chip${radio.tag === k ? ' on' : ''}" data-rd-tag="${esc(k)}">${esc(l)}</button>`).join('')}</div>
+      <section class="rd-hero" data-rd-hero></section>
+      <div class="rd-tools"><label class="rd-search"><span aria-hidden="true">⌕</span><input type="search" data-rd-q placeholder="Search stations" autocomplete="off" value="${esc(radio.q)}"></label></div>
+      <div class="rd-chips" role="group" aria-label="Genre">${RADIO_GENRES.map(([k, l]) => `<button type="button" class="chip${radio.tag === k ? ' on' : ''}" data-rd-tag="${esc(k)}"><span aria-hidden="true">${RADIO_ICONS[k] || '📻'}</span> ${esc(l)}</button>`).join('')}</div>
       <p class="muted rd-note" data-rd-note hidden></p>
-      <div class="rd-list" data-rd-list><div class="spinner"></div></div></div>`;
-    const listEl = $('[data-rd-list]', body), note = $('[data-rd-note]', body);
-    let seq = 0;
-    paintRadioList = () => { if (listEl.isConnected) listEl.innerHTML = radioStationList(radio.list) || '<p class="empty-msg">No stations found.</p>'; };
+      <div data-rd-rail></div>
+      <div data-rd-list>${radioSkeleton()}</div></div>`;
+    const listEl = $('[data-rd-list]', body), railEl = $('[data-rd-rail]', body), note = $('[data-rd-note]', body), heroEl = $('[data-rd-hero]', body);
+    let seq = 0, rail = [];
+    // The banner at the top: what is playing, or an invitation to pick something.
+    paintRadioHero = () => {
+      if (!heroEl.isConnected) return;
+      const st = radio.st, last = !st ? (() => { try { return JSON.parse(store.get('ef.radioLast') || 'null'); } catch { return null; } })() : null, shown = st || last;
+      const h = shown ? radioHue(shown.name) : 220;
+      heroEl.style.setProperty('--h', h);
+      heroEl.className = 'rd-hero' + (st && radio.playing ? ' live' : '');
+      if (st) {
+        heroEl.innerHTML = `<div class="rd-hero-art">${radioLogo(st, 'hero')}</div>
+          <div class="rd-hero-tx"><span class="rd-kick">${radio.playing ? '<span class="rd-eq"><i></i><i></i><i></i></span> NOW PLAYING' : radio.loading ? 'CONNECTING' : 'PAUSED'}</span>
+            <h2>${esc(st.name)}</h2><p class="${radio.error ? 'bad' : ''}">${esc(radio.error || (radio.playing ? (radio.title || 'Live radio' + (st.genre ? ' · ' + st.genre : '')) : st.genre || 'Live radio'))}</p>
+            <div class="rd-hero-ctl"><button class="btn btn-white" type="button" data-r="toggle">${radio.playing || radio.loading ? '❚❚ Pause' : '▶ Play'}</button><button class="btn btn-gray" type="button" data-r="fav" aria-pressed="${isRadioFav(st)}">${isRadioFav(st) ? '♥ Saved' : '♡ Save'}</button><button class="btn btn-gray" type="button" data-r="open">${sleepLeft() ? '☾ ' + sleepLeft() + ' min' : '☾ Sleep timer'}</button></div></div>`;
+      } else {
+        heroEl.innerHTML = `<div class="rd-hero-art">${last ? radioLogo(last, 'hero') : '<span class="rd-hero-icon" aria-hidden="true">📻</span>'}</div>
+          <div class="rd-hero-tx"><span class="rd-kick">LIVE RADIO</span><h2>${last ? 'Pick up where you left off' : 'Listen live'}</h2><p>${last ? esc(last.name) : 'Free internet radio: sports talk, news, music and more. Choose a station below.'}</p>
+            ${last ? '<div class="rd-hero-ctl"><button class="btn btn-white" type="button" data-r="resume">▶ Play</button></div>' : ''}</div>`;
+      }
+    };
+    paintRadioList = () => {
+      if (!listEl.isConnected) return;
+      const picks = radio.list.filter((s) => s.own), rest = radio.list.filter((s) => !s.own);
+      const sec = (title, arr, off) => arr.length ? `<h3 class="rd-sec">${esc(title)}</h3><div class="rd-grid">${arr.map((s) => radioTile(s, 'data-rd-play', radio.list.indexOf(s))).join('')}</div>` : '';
+      const plain = radio.tag === '__fav' || radio.q.trim();
+      listEl.innerHTML = radio.list.length ? (plain ? `<h3 class="rd-sec">${radio.tag === '__fav' ? 'Your favorites' : 'Results'}</h3><div class="rd-grid">${radioStationList(radio.list)}</div>` : sec('Aurora picks', picks) + sec(radio.tag ? 'Stations' : 'Popular stations', rest)) : '<p class="empty-msg">No stations found.</p>';
+      const favs = radioFavs();
+      rail = radio.tag === '' && !radio.q.trim() ? favs.slice(0, 12) : [];
+      railEl.innerHTML = rail.length ? `<h3 class="rd-sec">Your favorites</h3><div class="rd-rail">${rail.map((s, i) => radioTile(s, 'data-rd-rp', i)).join('')}</div>` : '';
+      paintRadioHero();
+    };
     const load = async () => {
       const my = ++seq; note.hidden = true;
       const tag = radio.tag, q = radio.q.trim();
       if (tag === '__fav') {
         radio.list = radioFavs().filter((s) => !q || s.name.toLowerCase().includes(q.toLowerCase()));
-        listEl.innerHTML = radio.list.length ? radioStationList(radio.list) : '<p class="empty-msg">No favorites yet. Tap the heart on a station to keep it here.</p>'; return;
+        if (!radio.list.length) { listEl.innerHTML = '<div class="rd-empty"><span aria-hidden="true">♡</span><p>No favorites yet. Tap the heart on a station to keep it here.</p></div>'; railEl.innerHTML = ''; paintRadioHero(); return; }
+        paintRadioList(); return;
       }
-      listEl.innerHTML = '<div class="spinner"></div>';
+      listEl.innerHTML = radioSkeleton();
       try {
         const r = await guard('/radio/stations', { params: { userId: state.userId, tag, q } });
         if (my !== seq || !isCurrent()) return;
         if (!r.enabled) { listEl.innerHTML = '<p class="empty-msg">Radio is switched off.</p>'; return; }
         radio.list = r.stations || [];
         if (r.note) { note.textContent = r.note; note.hidden = false; }
-        listEl.innerHTML = radio.list.length ? radioStationList(radio.list) : '<p class="empty-msg">No stations found. Try another genre or search.</p>';
-        if (nav.on && !body.contains(document.activeElement)) { const f = $('.rd-play', body); if (f) focusEl(f); }
+        if (!radio.list.length) { listEl.innerHTML = '<div class="rd-empty"><span aria-hidden="true">📻</span><p>No stations found. Try another genre or search.</p></div>'; railEl.innerHTML = ''; paintRadioHero(); return; }
+        paintRadioList();
+        if (nav.on && !body.contains(document.activeElement)) { const f = $('.rd-play', listEl); if (f) focusEl(f); }
       } catch (e) {
         if (my !== seq || !isCurrent()) return;
         listEl.innerHTML = e.status === 403 ? '<p class="empty-msg">Radio is not switched on for this account.</p>'
           : e.status === 404 ? '<p class="empty-msg">Radio needs a newer Aurora Guard. Ask your provider to update it.</p>'
-          : `<p class="empty-msg">Couldn't load the stations. <button class="btn btn-gray" type="button" data-rd-retry>Try again</button></p>`;
+          : `<div class="rd-empty"><span aria-hidden="true">⚠</span><p>Couldn't load the stations.</p><button class="btn btn-gray" type="button" data-rd-retry>Try again</button></div>`;
       }
     };
     body.addEventListener('click', async (e) => {
       const t = e.target.closest('[data-rd-tag]');
       if (t) { radio.tag = t.dataset.rdTag; $$('[data-rd-tag]', body).forEach((c) => c.classList.toggle('on', c === t)); load(); return; }
       if (e.target.closest('[data-rd-retry]')) { load(); return; }
+      const rp = e.target.closest('[data-rd-rp]');
+      if (rp) { const s = rail[Number(rp.dataset.rdRp)]; if (s) { if (radio.st && radio.st.id === s.id && (radio.playing || radio.loading)) openRadioSheet(); else radioPlay(s); } return; }
       const p = e.target.closest('[data-rd-play]');
       if (p) { const s = radio.list[Number(p.dataset.rdPlay)]; if (s) { if (radio.st && radio.st.id === s.id && (radio.playing || radio.loading)) openRadioSheet(); else radioPlay(s); } return; }
+      const r = e.target.closest('[data-r]');
+      if (r) {
+        const k = r.dataset.r;
+        if (k === 'toggle') radioToggle(); else if (k === 'fav') { toggleRadioFav(radio.st); paintRadioList(); } else if (k === 'open') openRadioSheet();
+        else if (k === 'resume') { try { const l = JSON.parse(store.get('ef.radioLast') || 'null'); if (l) radioPlay(l); } catch { /* none */ } }
+        return;
+      }
       const f = e.target.closest('[data-rd-fav]');
-      if (f) { const s = radio.list[Number(f.dataset.rdFav)]; if (s) { toggleRadioFav(s); if (radio.tag === '__fav') load(); else { paintRadioList(); const b = $(`[data-rd-fav="${f.dataset.rdFav}"]`, body); if (nav.on && b) focusEl(b); } } return; }
+      if (f) {
+        const key = f.dataset.rdFav, s = key.startsWith('r') ? rail[Number(key.slice(1))] : radio.list[Number(key)];
+        if (s) { toggleRadioFav(s); if (radio.tag === '__fav') load(); else { paintRadioList(); const b = $(`[data-rd-fav="${CSS.escape(key)}"]`, body); if (nav.on && b) focusEl(b); } }
+        return;
+      }
       const h = e.target.closest('[data-rd-hide]');
       if (h) {
         const s = radio.list[Number(h.dataset.rdHide)]; if (!s) return;
-        if (!(await confirmAction(`Hide ${s.name}?`, 'It disappears from the Radio tab for everyone. You can show it again in Admin, Radio.', 'Hide'))) return;
+        if (!(await confirmAction(`Hide ${s.name}?`, 'It disappears from the Radio tab for everyone. You can show it again in Admin, Radio setup.', 'Hide'))) return;
         try { await guard('/radio/hide', { method: 'POST', body: { id: s.id, name: s.name } }); radio.list = radio.list.filter((x) => x.id !== s.id); paintRadioList(); toast('Hidden', 2000); } catch (er) { toast(er.message, 4000); }
       }
     });
     let timer = 0;
     $('[data-rd-q]', body).addEventListener('input', (e) => { radio.q = e.target.value; clearTimeout(timer); timer = setTimeout(load, 350); });
+    paintRadioHero();
     load();
   }
   // Radio on its own (an account with Radio but no Live TV).
