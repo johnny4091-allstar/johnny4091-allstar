@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.62.0';
+const VERSION = '1.63.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -599,6 +599,8 @@ const RESELLER_RULES_DATE = '2026-11-26';
 // What is new in the reseller panel (guard 1.57.0). Newest first. A reseller sees a pop-up once for the releases they have not seen yet (up to 3),
 // and can open the recent list again from the menu. Add a new entry on top (a new id, in date order) with every release that changes the panel.
 const RESELLER_NEWS = [
+  { id: '2026-11-29', date: '2026-11-29', title: 'Radio for your customers', items: [
+    { title: 'Radio tab', text: 'Customers get a Radio tab next to Sports. Open a customer and use the Radio button to switch Radio off or on for them. If your provider switched it off for a customer, you will see that and can ask them to switch it on.' } ] },
   { id: '2026-11-28', date: '2026-11-28', title: 'Live TV on or off for a customer', items: [
     { title: 'Live TV switch', text: 'Open a customer and use the Live TV button to switch Live TV off or on for them. They keep their movies and shows. If your provider switched it off for a customer, you will see that and can ask them to switch it on.' } ] },
   { id: '2026-11-27c', date: '2026-11-27', title: 'Your own customer page', items: [
@@ -868,7 +870,7 @@ function supportOfReseller(id) {
 function publicCustomer(id, rec, devices) {
   const c = rec.contact || {};
   return { id, name: rec.name, full: c.full || '', email: c.email || '', phone: c.phone || '', note: c.note || '', planId: rec.plan?.id || null, planName: rec.plan ? (rec.trial ? 'Free trial' : rec.plan.name) : '',
-    trial: !!rec.trial, vod: !!rec.vod, live: !(rec.noLive || rec.noLiveRes), liveLocked: !!rec.noLive, adult: !!rec.adult, cats: Array.isArray(rec.categories) ? rec.categories.length : null, catsCustom: !!rec.catsCustom, packs: Array.isArray(rec.packs) ? rec.packs : [], hold: !!rec.hold, expires: rec.expires || null, daysLeft: rec.expires ? daysUntil(rec.expires) : null, expired: isExpired(rec), devices: devices ? devices.size : 0, created: rec.created || null,
+    trial: !!rec.trial, vod: !!rec.vod, live: !(rec.noLive || rec.noLiveRes), liveLocked: !!rec.noLive, radio: !(rec.noRadio || rec.noRadioRes), radioLocked: !!rec.noRadio, adult: !!rec.adult, cats: Array.isArray(rec.categories) ? rec.categories.length : null, catsCustom: !!rec.catsCustom, packs: Array.isArray(rec.packs) ? rec.packs : [], hold: !!rec.hold, expires: rec.expires || null, daysLeft: rec.expires ? daysUntil(rec.expires) : null, expired: isExpired(rec), devices: devices ? devices.size : 0, created: rec.created || null,
     labels: cleanLabels(rec.labels), remind: cleanDays(rec.remind), remindDefault: remindDefault(),
     discount: rec.discount && !rec.discount.usedAt ? `${rec.discount.code} (${discountLabel(rec.discount)})` : '' };
 }
@@ -1332,6 +1334,100 @@ async function embyLoginFor(req, ip) {
 // so without this many requests sent at once would all pass the checks.
 let signupChain = Promise.resolve();
 const serialSignup = (fn) => { const run = signupChain.then(fn, fn); signupChain = run.catch(() => {}); return run; };
+
+
+// ---------- Radio (guard 1.63.0) ----------
+// A Radio tab beside Sports. Stations come from the administrator's own list first, then from the free community directory at
+// radio-browser.info (asked for here, once an hour per search, so the apps never talk to it directly). Only direct https streams are
+// offered (what a browser or app can play without a converter). The administrator can add stations, hide ones from the directory and tag a
+// station with team names so a game on the Sports tab gets a Listen button. Radio can be switched off for everyone, for one account, or by a
+// reseller for their own customers.
+const RADIO_HOSTS = ['de1.api.radio-browser.info', 'nl1.api.radio-browser.info', 'at1.api.radio-browser.info'];
+const radioCache = new Map();
+const radioCfg = () => {
+  const r = store.radio || {};
+  return { enabled: r.enabled !== false, country: /^[A-Za-z]{2}$/.test(String(r.country || '')) ? String(r.country).toUpperCase() : 'US',
+    stations: Array.isArray(r.stations) ? r.stations : [], hidden: Array.isArray(r.hidden) ? r.hidden : [] };
+};
+const radioAllowed = (rec) => !(rec && (rec.noRadio || rec.noRadioRes));
+const radioUrlOk = (u) => /^https:\/\/[^\s]{4,300}$/i.test(String(u || ''));
+const radioPublic = (s, own) => ({ id: s.id, name: s.name, url: s.url, logo: s.logo || '', genre: s.genre || '', teams: s.teams || [], bitrate: s.bitrate || 0, country: s.country || '', own: !!own });
+function radioGet(host, pathAndQuery) {
+  return new Promise((resolve, reject) => {
+    const base = process.env.AURORA_RADIO_API; // for tests: a pretend directory on this machine
+    const mod = base && base.startsWith('http:') ? http : https;
+    const target = base ? new URL(pathAndQuery, base) : new URL(`https://${host}${pathAndQuery}`);
+    const req = mod.get(target, { headers: { 'User-Agent': 'Aurora/' + VERSION, Accept: 'application/json' }, timeout: 8000 }, (r) => {
+      if (r.statusCode !== 200) { r.resume(); return reject(new Error('HTTP ' + r.statusCode)); }
+      let data = ''; r.setEncoding('utf8');
+      r.on('data', (c) => { data += c; if (data.length > 2000000) { req.destroy(); reject(new Error('too big')); } });
+      r.on('end', () => { try { resolve(JSON.parse(data)); } catch (e) { reject(e); } });
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', reject);
+  });
+}
+async function radioDirectory(tag, q, country) {
+  const key = [tag, q, country].join('|').toLowerCase();
+  const hit = radioCache.get(key);
+  if (hit && Date.now() - hit.at < 3600000) return hit.list;
+  const qs = new URLSearchParams({ limit: '120', hidebroken: 'true', order: 'clickcount', reverse: 'true' });
+  if (country) qs.set('countrycode', country);
+  if (tag) { qs.set('tag', tag); qs.set('tagExact', 'false'); }
+  if (q) qs.set('name', q);
+  let rows = null, lastErr = null;
+  for (const host of RADIO_HOSTS) {
+    try { rows = await radioGet(host, '/json/stations/search?' + qs.toString()); break; } catch (e) { lastErr = e; if (process.env.AURORA_RADIO_API) break; }
+  }
+  if (!Array.isArray(rows)) { if (hit) return hit.list; throw lastErr || new Error('no answer'); }
+  const list = [];
+  for (const r of rows) {
+    const url = String(r.url_resolved || r.url || '');
+    if (!radioUrlOk(url) || Number(r.hls) === 1 || !r.stationuuid) continue;
+    list.push({ id: 'rb:' + String(r.stationuuid).slice(0, 40), name: cleanText(r.name, 60) || 'Station', url, logo: radioUrlOk(r.favicon) ? String(r.favicon).slice(0, 300) : '', genre: cleanText(String(r.tags || '').split(',')[0], 24),
+      bitrate: Number(r.bitrate) || 0, country: cleanText(r.countrycode, 2), teams: [] });
+    if (list.length >= 80) break;
+  }
+  radioCache.set(key, { at: Date.now(), list });
+  if (radioCache.size > 300) radioCache.delete(radioCache.keys().next().value);
+  return list;
+}
+
+
+// Who is listening (guard 1.63.0): the apps say "still listening" every 45 seconds while a station plays. The list of people listening now is
+// kept in memory for two minutes after the last word; the day's totals (listeners and time per station) are kept for two weeks.
+const radioNow = new Map();
+let radioDirty = false;
+function radioNoteDay(day, id, name, userId, secs) {
+  const days = store.radioDays = store.radioDays || {};
+  const d = days[day] = days[day] || {};
+  const s = d[id] = d[id] || { name, secs: 0, users: [] };
+  s.name = name; s.secs += secs;
+  if (!s.users.includes(userId) && s.users.length < 500) s.users.push(userId);
+  const keys = Object.keys(days).sort();
+  while (keys.length > 14) delete days[keys.shift()];
+  radioDirty = true;
+}
+setInterval(() => { if (radioDirty) { radioDirty = false; try { saveStore(); } catch { /* next time */ } } }, 60000).unref();
+function radioListening() {
+  const now = Date.now();
+  for (const [k, v] of radioNow) if (now - v.last > 120000) radioNow.delete(k);
+  const days = store.radioDays || {}, out = [], agg = new Map();
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(); d.setDate(d.getDate() - i);
+    const key = localDay(d), day = days[key] || {}, users = new Set();
+    let secs = 0;
+    for (const [id, s] of Object.entries(day)) {
+      s.users.forEach((u) => users.add(u)); secs += s.secs;
+      const a = agg.get(id) || { id, name: s.name, secs: 0, users: new Set() };
+      a.name = s.name; a.secs += s.secs; s.users.forEach((u) => a.users.add(u)); agg.set(id, a);
+    }
+    out.push({ day: key, listeners: users.size, secs });
+  }
+  const top = [...agg.values()].map((a) => ({ id: a.id, name: a.name, listeners: a.users.size, secs: a.secs })).sort((a, b) => b.secs - a.secs).slice(0, 10);
+  return { now: [...radioNow.values()].sort((a, b) => a.since - b.since).map((v) => ({ userId: v.userId, name: v.name, stationId: v.id, station: v.station, device: v.device, since: v.since })),
+    today: out[out.length - 1], days: out, top };
+}
 
 // ---------- Maintenance mode (guard 1.12.0) ----------
 // The admin can put parts of Aurora in maintenance: customers get a friendly "taking a short break" page there instead. The admin still
@@ -3273,7 +3369,7 @@ async function handle(req, res) {
   if (url.pathname === '/account' && req.method === 'GET') {
     const me = await userOfToken(token, url.searchParams.get('userId'));
     if (!me) return send(res, 401, { error: 'Not signed in' });
-    if (me.Policy?.IsAdministrator) return send(res, 200, { admin: true, name: me.Name }); // an administrator always sees their own library; the provider's titles are for customers
+    if (me.Policy?.IsAdministrator) return send(res, 200, { admin: true, name: me.Name, radio: radioCfg().enabled }); // an administrator always sees their own library; the provider's titles are for customers
     const rec = store.users[me.Id];
     const devices = activeByUser(await sessionsShared()).get(me.Id);
     const mine = (store.extensions || []).filter((x) => x.userId === me.Id);
@@ -3286,6 +3382,7 @@ async function handle(req, res) {
       categories: rec?.categories || null, // the Live TV categories this account may see (null: all of them)
       vod: !!rec?.vod || !!resellerOfUser(me.Id), // the provider's movies and TV shows (resellers always have it)
       live: !(rec?.noLive || rec?.noLiveRes), // Live TV is on unless the administrator, or the customer's reseller, switched it off (guard 1.61.0, 1.62.0)
+      radio: radioCfg().enabled && !(rec?.noRadio || rec?.noRadioRes), // Radio likewise (guard 1.63.0)
       mod: !!rec?.mod && !me.Policy?.IsAdministrator, // a moderator (guard 1.27.0)
       support: rec && rec.reseller ? supportOfReseller(rec.reseller) : null, // the reseller's contact details for Help (guard 1.33.0)
       pay: rec && rec.reseller ? payOf(resellerList()[rec.reseller]) : null, // how to pay the reseller (guard 1.54.0)
@@ -4476,7 +4573,7 @@ async function handle(req, res) {
         recordAudit(by, `${t.on ? 'Switched on' : 'Switched off'} their free-trial link${body.regenerate === true ? ' (new code)' : ''}`); saveStore();
         return send(res, 200, { ok: true, trialLink: trialLinkState(r) });
       }
-      const cm = url.pathname.match(/^\/reseller\/customers\/([\w-]{1,64})(?:\/(renew|password|signout|hold|vod|live|adult|remind|quality|devices|device-remove|details))?$/);
+      const cm = url.pathname.match(/^\/reseller\/customers\/([\w-]{1,64})(?:\/(renew|password|signout|hold|vod|live|radio|adult|remind|quality|devices|device-remove|details))?$/);
       if (cm) {
         const id = cm[1], act = cm[2];
         if (!owns(id)) return send(res, 404, { error: 'No such customer.' });
@@ -4521,6 +4618,14 @@ async function handle(req, res) {
           rec.updated = Date.now();
           recordAudit(by, `${rec.noLiveRes ? 'Switched off' : 'Switched on'} Live TV for ${rec.name}`); saveStore();
           return send(res, 200, { ok: true, live: !(rec.noLive || rec.noLiveRes) });
+        }
+        // Radio on or off for one of this reseller's customers (guard 1.63.0). If the administrator switched it off, the reseller can't switch it back on.
+        if (act === 'radio' && req.method === 'POST') {
+          if (rec.noRadio) return send(res, 403, { error: 'Your provider switched Radio off for this customer. Ask them to switch it on.' });
+          if (body.on === true) delete rec.noRadioRes; else rec.noRadioRes = true;
+          rec.updated = Date.now();
+          recordAudit(by, `${rec.noRadioRes ? 'Switched off' : 'Switched on'} Radio for ${rec.name}`); saveStore();
+          return send(res, 200, { ok: true, radio: !(rec.noRadio || rec.noRadioRes) });
         }
         if (act === 'vod' && req.method === 'POST') {
           rec.vod = body.on === true; rec.updated = Date.now();
@@ -4710,6 +4815,49 @@ async function handle(req, res) {
     const me = await userOfToken(token, url.searchParams.get('userId'));
     if (!me) return send(res, 401, { error: 'Not signed in' });
     return send(res, 200, chanPublic(false));
+  }
+
+
+  // Radio stations for the Radio tab (guard 1.63.0): any signed-in account that has Radio switched on.
+  if (url.pathname === '/radio/stations' && req.method === 'GET') {
+    const me = await userOfToken(token, url.searchParams.get('userId'));
+    if (!me) return send(res, 401, { error: 'Not signed in' });
+    if (!me.Policy?.IsAdministrator && !radioAllowed(store.users[me.Id])) return send(res, 403, { error: 'Radio is not switched on for this account.' });
+    const c = radioCfg();
+    if (!c.enabled) return send(res, 200, { enabled: false, stations: [], note: '' });
+    const tag = cleanText(url.searchParams.get('tag'), 30).toLowerCase(), q = cleanText(url.searchParams.get('q'), 40).toLowerCase();
+    const hidden = new Set(c.hidden.map((h) => h.id));
+    const own = c.stations.filter((s) => (!tag || (s.genre || '').toLowerCase().includes(tag)) && (!q || s.name.toLowerCase().includes(q)));
+    let dir = [], note = '';
+    try { dir = (await radioDirectory(tag, q, c.country)).filter((s) => !hidden.has(s.id)); } catch (e) { note = 'The station directory did not answer. Your own stations are shown.'; }
+    const ownUrls = new Set(own.map((s) => s.url));
+    return send(res, 200, { enabled: true, country: c.country, stations: [...own.map((s) => radioPublic(s, true)), ...dir.filter((s) => !ownUrls.has(s.url)).map((s) => radioPublic(s, false))], note });
+  }
+
+  // The app says "still listening" while a station plays (guard 1.63.0). { id, name, device }, or { stop: true } when it stops.
+  if (url.pathname === '/radio/now' && req.method === 'POST') {
+    const me = await userOfToken(token, url.searchParams.get('userId'));
+    if (!me) return send(res, 401, { error: 'Not signed in' });
+    let body;
+    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    if (body.stop) { radioNow.delete(me.Id); return send(res, 200, { ok: true }); }
+    if (!me.Policy?.IsAdministrator && !radioAllowed(store.users[me.Id])) return send(res, 403, { error: 'Radio is not switched on for this account.' });
+    if (overLimit('radio-now', me.Id, 300, 3600000)) return send(res, 429, { error: 'Slow down.' });
+    const id = cleanText(body.id, 50), name = cleanText(body.name, 60);
+    if (!id || !name) return send(res, 400, { error: 'id and name are required' });
+    const now = Date.now(), prev = radioNow.get(me.Id), same = prev && prev.id === id && now - prev.last < 120000;
+    const secs = same ? Math.min(90, Math.round((now - prev.last) / 1000)) : 0;
+    radioNow.set(me.Id, { userId: me.Id, name: me.Name, id, station: name, device: cleanText(body.device, 40), since: same ? prev.since : now, last: now });
+    radioNoteDay(localDay(new Date()), id, name, me.Id, secs);
+    return send(res, 200, { ok: true });
+  }
+  // The administrator's own stations with team names, for the Listen button on a game (guard 1.63.0).
+  if (url.pathname === '/radio/teams' && req.method === 'GET') {
+    const me = await userOfToken(token, url.searchParams.get('userId'));
+    if (!me) return send(res, 401, { error: 'Not signed in' });
+    if (!me.Policy?.IsAdministrator && !radioAllowed(store.users[me.Id])) return send(res, 200, { enabled: false, stations: [] });
+    const c = radioCfg();
+    return send(res, 200, { enabled: c.enabled, stations: c.enabled ? c.stations.filter((s) => (s.teams || []).length).map((s) => radioPublic(s, true)) : [] });
   }
 
   // Everything else: Emby administrators only.
@@ -5203,6 +5351,73 @@ async function handle(req, res) {
     if (body.reward && typeof body.reward === 'object') d.reward = cleanReward(body.reward);
     recordAudit(auditBy, 'Changed what is on for every reseller (reminders, payment instructions, bundles, referral rewards)'); saveStore();
     return send(res, 200, resDefaults());
+  }
+
+
+  // ----- Radio (administrator, guard 1.63.0) -----
+
+  if (url.pathname === '/radio/listening' && req.method === 'GET') return send(res, 200, radioListening());
+  if (url.pathname === '/radio/admin' && req.method === 'GET') {
+    const c = radioCfg();
+    return send(res, 200, { enabled: c.enabled, country: c.country, stations: c.stations.map((s) => radioPublic(s, true)), hidden: c.hidden });
+  }
+  if (url.pathname === '/radio/config' && req.method === 'PUT') {
+    let body;
+    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    const r = store.radio = store.radio || {};
+    if (typeof body.enabled === 'boolean') r.enabled = body.enabled;
+    if (body.country !== undefined) { if (!/^[A-Za-z]{2}$/.test(String(body.country))) return send(res, 400, { error: 'Use a two-letter country code, like US.' }); r.country = String(body.country).toUpperCase(); radioCache.clear(); }
+    recordAudit(auditBy, `Radio is ${r.enabled === false ? 'off' : 'on'} for everyone, directory country ${radioCfg().country}`); saveStore();
+    return send(res, 200, { ok: true, enabled: radioCfg().enabled, country: radioCfg().country });
+  }
+  if (url.pathname === '/radio/stations' && req.method === 'POST') {
+    let body;
+    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    const name = cleanText(body.name, 60), link = String(body.url || '').trim(), logo = String(body.logo || '').trim();
+    if (!name) return send(res, 400, { error: 'Give the station a name.' });
+    if (!radioUrlOk(link)) return send(res, 400, { error: 'The stream link must start with https:// (a direct audio stream, not a web page).' });
+    if (logo && !radioUrlOk(logo)) return send(res, 400, { error: 'The picture link must start with https://' });
+    const teams = [...new Set(String(body.teams || '').split(',').map((t) => cleanText(t, 40)).filter(Boolean))].slice(0, 6);
+    const r = store.radio = store.radio || {};
+    r.stations = Array.isArray(r.stations) ? r.stations : [];
+    if (r.stations.length >= 60) return send(res, 400, { error: 'You can keep up to 60 stations of your own.' });
+    const st = { id: 'own:' + crypto.randomBytes(5).toString('hex'), name, url: link, logo, genre: cleanText(body.genre, 24), teams, at: Date.now() };
+    r.stations.push(st);
+    recordAudit(auditBy, `Added the radio station ${name}`); saveStore();
+    return send(res, 200, { ok: true, station: radioPublic(st, true) });
+  }
+  { const rm = url.pathname.match(/^\/radio\/stations\/(own:[0-9a-f]{10})$/);
+    if (rm && req.method === 'DELETE') {
+      const r = store.radio || {}; const st = (r.stations || []).find((s) => s.id === rm[1]);
+      if (!st) return send(res, 404, { error: 'No such station.' });
+      r.stations = r.stations.filter((s) => s.id !== st.id);
+      recordAudit(auditBy, `Removed the radio station ${st.name}`); saveStore();
+      return send(res, 200, { ok: true });
+    } }
+  if (url.pathname === '/radio/hide' && req.method === 'POST') {
+    let body;
+    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    const id = String(body.id || ''), r = store.radio = store.radio || {};
+    if (!/^rb:[\w-]{4,40}$/.test(id)) return send(res, 400, { error: 'Only stations from the directory can be hidden.' });
+    r.hidden = (Array.isArray(r.hidden) ? r.hidden : []).filter((h) => h.id !== id);
+    if (body.hide !== false) r.hidden.push({ id, name: cleanText(body.name, 60) });
+    r.hidden = r.hidden.slice(-300);
+    recordAudit(auditBy, `${body.hide !== false ? 'Hid' : 'Showed'} the radio station ${cleanText(body.name, 60) || id}`); saveStore();
+    return send(res, 200, { ok: true, hidden: r.hidden });
+  }
+  // Radio for one account (guard 1.63.0): on unless the administrator switches it off for that account.
+  const rdm = url.pathname.match(/^\/limits\/([\w-]{1,64})\/radio$/);
+  if (rdm && req.method === 'PUT') {
+    let body;
+    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    let user;
+    try { user = await emby('GET', `/Users/${rdm[1]}`); } catch (e) { return send(res, e.status === 404 ? 404 : 502, { error: e.status === 404 ? 'No such user' : e.message }); }
+    if (user.Policy?.IsAdministrator) return send(res, 400, { error: 'Administrators always have Radio.' });
+    const rec = store.users[rdm[1]] || (store.users[rdm[1]] = { limit: cfg.defaultLimit, expires: null, name: user.Name, updated: Date.now() });
+    if (body.on === true) delete rec.noRadio; else rec.noRadio = true;
+    rec.updated = Date.now();
+    recordAudit(auditBy, `${rec.noRadio ? 'Switched off' : 'Switched on'} Radio for ${user.Name}`); saveStore();
+    return send(res, 200, { ok: true, radio: !rec.noRadio });
   }
 
   if (url.pathname === '/maintenance' && req.method === 'PUT') {
