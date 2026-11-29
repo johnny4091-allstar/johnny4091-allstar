@@ -9,6 +9,9 @@
     <!-- Game reminders: a notification before a game starts, and again after a restart. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Radio keeps playing with the screen off: a foreground service of type media playback. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <!-- One APK for phones, tablets and Android TV. -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
@@ -53,6 +56,8 @@
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
+
+        <service android:name=".RadioService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
 
         <receiver android:name=".Reminders$ReminderReceiver" android:exported="false" />
         <receiver android:name=".Reminders$BootReceiver" android:exported="true">

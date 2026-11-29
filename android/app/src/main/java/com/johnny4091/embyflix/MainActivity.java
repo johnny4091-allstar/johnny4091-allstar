@@ -679,7 +679,9 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        listenToRadio();
         webView.onResume();
+        webView.evaluateJavascript("window.auroraRadioSync && window.auroraRadioSync()", null);
         webView.evaluateJavascript("window.auroraPreviewEvent && window.auroraPreviewEvent('resumed')", null);
         // Opened from a reminder notification: the page picks the target up (it also looks when it comes to the front).
         if (pendingHash != null) webView.evaluateJavascript("window.auroraTakeLaunch && window.auroraTakeLaunch()", null);
@@ -862,6 +864,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        RadioService.listener = null;
         if (installReceiver != null) {
             try { unregisterReceiver(installReceiver); } catch (Exception ignored) { /* not registered */ }
         }
@@ -879,6 +882,25 @@ public class MainActivity extends Activity {
     private int[] previewRect(double x, double y, double w, double h, double viewW) {
         double scale = viewW > 0 && webView.getWidth() > 0 ? webView.getWidth() / viewW : getResources().getDisplayMetrics().density;
         return new int[] { (int) Math.round(x * scale) + webView.getLeft(), (int) Math.round(y * scale) + webView.getTop(), (int) Math.round(w * scale), (int) Math.round(h * scale) };
+    }
+
+    /** Pause or stop the radio service (only if it is running: this never starts it). */
+    private void radioCommand(String action) {
+        if ("stopped".equals(RadioService.lastState)) return;
+        runOnUiThread(() -> {
+            try { startService(new Intent(this, RadioService.class).setAction(action)); } catch (Exception ignored) { /* not allowed to start from here */ }
+        });
+    }
+
+    /** Passes the radio service's news (playing, paused, a new song title...) on to the page. */
+    private void listenToRadio() {
+        RadioService.listener = (state, title) -> {
+            if (webView == null) return;
+            try {
+                String js = "window.auroraRadioEvent && window.auroraRadioEvent(" + new JSONObject().put("state", state).put("title", title == null ? "" : title) + ")";
+                runOnUiThread(() -> { if (webView != null) webView.evaluateJavascript(js, null); });
+            } catch (Exception ignored) { /* nothing useful to report */ }
+        };
     }
 
     /** Frees the guide's small live picture. Tells the page, which carries on when the app comes back. */
@@ -1015,6 +1037,34 @@ public class MainActivity extends Activity {
                 intent.putExtra(LivePlayerActivity.EXTRA_REPORT, reportJson);
                 startActivityForResult(intent, REQUEST_LIVE);
             });
+        }
+
+        // ----- Radio (Aurora Guard 1.63.0): plays in a service so it carries on with the screen off -----
+        @JavascriptInterface
+        public void radioPlay(String url, String name, String logo) {
+            if (url == null || !url.startsWith("https://") || url.length() > 400) return;
+            runOnUiThread(() -> {
+                Intent i = new Intent(MainActivity.this, RadioService.class).setAction(RadioService.ACTION_PLAY)
+                        .putExtra(RadioService.EXTRA_URL, url).putExtra(RadioService.EXTRA_NAME, name == null ? "Radio" : name);
+                try {
+                    if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+                } catch (Exception e) {
+                    pageLog("Radio could not start: " + e.getMessage());
+                    webView.evaluateJavascript("window.auroraRadioEvent && window.auroraRadioEvent({state:'error'})", null);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void radioPause() { radioCommand(RadioService.ACTION_PAUSE); }
+
+        @JavascriptInterface
+        public void radioStop() { radioCommand(RadioService.ACTION_STOP); }
+
+        /** What the radio is doing now, for the page when it comes back to the front: {state, title}. */
+        @JavascriptInterface
+        public String radioState() {
+            try { return new JSONObject().put("state", RadioService.lastState).put("title", RadioService.lastTitle).toString(); } catch (Exception e) { return "{}"; }
         }
 
         // ----- The small live picture in the Live TV guide (x, y, w, h in screen pixels of the page) -----

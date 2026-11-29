@@ -266,6 +266,7 @@
     document.documentElement.classList.toggle('kids', on);
     rowCache.clear(); // rows kept from before were not filtered
     resetIptvCaches(); $$('[data-route="livetv"]').forEach((a) => a.classList.toggle('hidden', !showLiveLink()));
+    if (on) radioStop();
     const st = $('#profile-dropdown [data-action="settings"]');
     if (st) st.textContent = on ? 'Leave Kids mode' : 'Settings';
     $('#profile-dropdown [data-action="admin"]')?.classList.toggle('hidden', on || !isStaff());
@@ -1146,7 +1147,9 @@
       case 'tv': return renderBrowse(page, { type: 'Series', title: 'TV Shows', isCurrent });
       case 'mylist': case 'favorites': return renderMyList(page, isCurrent);
       case 'search': return renderSearch(page, params.get('q') || '', isCurrent, params.get('person') || '', params.get('name') || '');
-      case 'livetv': return iptvOn() ? renderIptvLive(page, params.get('tab') || 'channels', isCurrent) : renderLiveTv(page, params.get('tab') || 'guide', isCurrent);
+      case 'livetv':
+        if (radioOn() && !iptvOn() && !hasLiveTv()) return renderRadioOnly(page, isCurrent); // Radio is all this account has
+        return iptvOn() ? renderIptvLive(page, params.get('tab') || 'channels', isCurrent) : renderLiveTv(page, params.get('tab') || 'guide', isCurrent);
       case 'settings': return renderSettings(page, isCurrent);
       case 'status': return renderStatus(page, isCurrent);
       case 'reseller': return renderReseller(page, isCurrent);
@@ -2204,7 +2207,25 @@
     if (on && /^#\/(livetv|mylist)/.test(location.hash)) location.hash = '#/home';
   }
   const iptvOn = (cfg = iptv.config) => !isLiveBlocked() && !!cfg && ((cfg.type === 'm3u' && cfg.m3uUrl) || (cfg.type === 'xtream' && cfg.server && cfg.username));
-  const showLiveLink = () => (kidsOn() ? iptvOn() : hasLiveTv() || iptvOn());
+  // Radio (Aurora Guard 1.63.0): the Radio tab is there when the Guard says this account has it. Kept on the device so the tab is
+  // already there the next time the app opens. An older Guard says nothing, and then there is no Radio tab.
+  const radioFlags = {};
+  const radioKey = () => 'ef.radio.' + state.userId;
+  const isRadioAllowed = () => (state.userId in radioFlags ? radioFlags[state.userId] : store.get(radioKey()) === '1');
+  const radioOn = () => guardEnabled && !kidsOn() && isRadioAllowed();
+  function setRadioAllowed(on) {
+    const was = isRadioAllowed();
+    radioFlags[state.userId] = !!on;
+    try { store.set(radioKey(), on ? '1' : '0'); } catch { /* ignore */ }
+    if (was === !!on) return;
+    $$('[data-route="livetv"]').forEach((a) => a.classList.toggle('hidden', !showLiveLink()));
+    if (!on) { radioStop(); if (/^#\/livetv\?tab=radio/.test(location.hash) || (/^#\/livetv/.test(location.hash) && !iptvOn() && !hasLiveTv())) location.hash = '#/home'; }
+  }
+  const showLiveLink = () => {
+    const only = radioOn() && !iptvOn() && !hasLiveTv();
+    $$('[data-route="livetv"]').forEach((a) => { const t = $('.nav-txt', a) || a; const want = only ? 'Radio' : 'Live TV'; if (t.textContent.trim() !== want && !t.children.length) t.textContent = want; });
+    return kidsOn() ? iptvOn() : hasLiveTv() || iptvOn() || radioOn();
+  };
 
   function iptvLocalKey() { return 'ef.iptv.' + state.userId; }
   function loadIptvConfigLocal() {
@@ -2573,6 +2594,7 @@
       applyPlanCategories(a.admin ? null : a.categories); applyAdultFlag(a);
       setProviderAllowed(!a.admin && !!a.vod);
       setLiveBlocked(!a.admin && a.live === false);
+      setRadioAllowed(a.radio === true);
     } catch { /* keep what is known */ }
   }
 
@@ -2962,6 +2984,7 @@
   function startIptv(list, index, groupName) {
     const ch = list[index];
     if (!ch) return;
+    radioPause();
     rememberChannel(ch);
     if (!nativeApp?.playLive) { if (guardEnabled) startIptvWeb(list, index); else toast('Live TV channels play in the Aurora app for Android and Android TV.'); return; }
     // Keep the hand-over a sensible size for very long lists.
@@ -3705,6 +3728,7 @@
   function renderIptvLive(page, tab, isCurrent) {
     store.set('ef.iptv.used', String(Date.now()));
     const tabs = [['channels', 'Channels'], ['guide', 'Guide'], ['sports', 'Sports']];
+    if (radioOn()) tabs.push(['radio', 'Radio']);
     if (!tabs.some(([id]) => id === tab)) tab = 'channels';
     page.innerHTML = `
       <div class="page-pad live-page iptv-page${tab === 'guide' ? ' guide-tab' : ''}">
@@ -3718,6 +3742,7 @@
     const body = $('[data-live-body]', page);
     if (tab === 'guide') { renderIptvGuide(body, isCurrent); return; }
     if (tab === 'sports') { renderIptvSports(body, isCurrent); return; }
+    if (tab === 'radio') { renderRadio(body, isCurrent); return; }
     renderIptvChannels(page, body, isCurrent);
     // Logos and what's on fill in when the guide arrives.
     loadIptvGuide().then(() => { if (isCurrent()) repaintTiles(); }).catch(() => {});
@@ -3992,8 +4017,227 @@
       else if (el.classList.contains('sp2-lgimg')) el.remove();
     }, true);
   }
+  // ---------- Radio (Aurora Guard 1.63.0) ----------
+  // A Radio tab beside Sports. Stations come from Aurora Guard (the administrator's own list, then a free directory of internet stations).
+  // Only one thing plays at a time: starting a video pauses the radio. A small player stays at the bottom of every page while a station is on.
+  const RADIO_GENRES = [['', 'All'], ['__fav', 'Favorites'], ['sports', 'Sports'], ['news', 'News'], ['talk', 'Talk'], ['pop', 'Pop'], ['rock', 'Rock'], ['country', 'Country'], ['jazz', 'Jazz'], ['latino', 'Latino'], ['hip hop', 'Hip hop'], ['classical', 'Classical']];
+  const radio = { title: '', audio: null, st: null, playing: false, loading: false, error: '', tag: '', q: '', list: [], sleepAt: 0, sleepTimer: 0, teams: null, teamsAt: 0, lastTag: null };
+  const radioFavs = () => { try { const v = JSON.parse(store.get('ef.radioFav') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+  const isRadioFav = (st) => !!st && radioFavs().some((f) => f.id === st.id);
+  function toggleRadioFav(st) {
+    if (!st) return false;
+    let f = radioFavs();
+    if (f.some((x) => x.id === st.id)) f = f.filter((x) => x.id !== st.id);
+    else f = [{ id: st.id, name: st.name, url: st.url, logo: st.logo || '', genre: st.genre || '', teams: st.teams || [], own: !!st.own }, ...f].slice(0, 200);
+    store.set('ef.radioFav', JSON.stringify(f));
+    return f.some((x) => x.id === st.id);
+  }
+  const radioColor = (s) => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) % 360; return `hsl(${h} 55% 38%)`; };
+  const radioInitials = (n) => String(n || '?').replace(/[^\p{L}\p{N} ]/gu, '').trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0)).join('').toUpperCase() || '?';
+  const radioLogo = (st, cls = '') => `<span class="rd-logo ${cls}" style="background:${radioColor(st.name)}"><b>${esc(radioInitials(st.name))}</b>${st.logo ? `<img class="rd-img" src="${esc(st.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</span>`;
+  document.addEventListener('error', (e) => { const i = e.target; if (i instanceof HTMLImageElement && i.classList.contains('rd-img')) i.remove(); }, true);
+  const radioStatus = () => radio.error ? radio.error : radio.loading ? 'Connecting…' : radio.playing ? (radio.title || 'Playing live') : 'Paused';
+  // The Android app tells the page what the radio is doing when it comes back to the front (the page was asleep).
+  window.auroraRadioSync = () => {
+    if (!radio.st || !nativeApp?.radioState) return;
+    try { const s = JSON.parse(nativeApp.radioState()); if (s.state === 'stopped') radioStop(true); else window.auroraRadioEvent({ state: s.state, title: s.title }); } catch { /* keep what is shown */ }
+  };
+
+  function radioMediaSession(st) {
+    try {
+      if (!('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return;
+      navigator.mediaSession.metadata = new MediaMetadata({ title: st.name, artist: 'Aurora Radio', artwork: st.logo ? [{ src: st.logo }] : [] });
+      navigator.mediaSession.setActionHandler('play', () => radioToggle());
+      navigator.mediaSession.setActionHandler('pause', () => radioPause());
+      navigator.mediaSession.setActionHandler('stop', () => radioStop());
+    } catch { /* not supported here */ }
+  }
+  function radioEl() {
+    if (radio.audio) return radio.audio;
+    const a = new Audio(); a.preload = 'none';
+    a.addEventListener('playing', () => { radio.loading = false; radio.playing = true; radio.error = ''; paintRadio(); });
+    a.addEventListener('waiting', () => { if (radio.st && !a.paused) { radio.loading = true; paintRadio(); } });
+    a.addEventListener('pause', () => { radio.playing = false; radio.loading = false; paintRadio(); });
+    a.addEventListener('error', () => { if (!radio.st) return; radio.loading = false; radio.playing = false; radio.error = "This station isn't playing right now. Try another one."; paintRadio(); });
+    radio.audio = a; return a;
+  }
+  // The Android app plays radio itself (so it carries on with the screen off) and reports back here.
+  window.auroraRadioEvent = (e) => {
+    if (!radio.st) return;
+    if (e.title !== undefined && e.state !== 'meta') radio.title = e.title || radio.title;
+    if (e.state === 'playing') { radio.loading = false; radio.playing = true; radio.error = ''; }
+    else if (e.state === 'loading') { radio.loading = true; }
+    else if (e.state === 'paused') { radio.playing = false; radio.loading = false; }
+    else if (e.state === 'meta') { radio.title = e.title || ''; paintRadio(); return; }
+    else if (e.state === 'error') { radio.loading = false; radio.playing = false; radio.error = "This station isn't playing right now. Try another one."; }
+    else if (e.state === 'stopped') { radio.playing = false; radio.loading = false; radioStop(true); return; }
+    paintRadio();
+  };
+  async function radioPlay(st) {
+    if (!st || !st.url) return;
+    if (isPlayerOpen?.()) closePlayer?.();
+    radio.st = st; radio.error = ''; radio.loading = true; radio.playing = false; radio.title = '';
+    store.set('ef.radioLast', JSON.stringify(st));
+    if (nativeApp?.radioPlay) {
+      try { nativeApp.radioPlay(st.url, st.name, st.logo || ''); } catch { radio.loading = false; radio.error = "This station isn't playing right now. Try another one."; }
+    } else {
+      const a = radioEl();
+      a.src = st.url;
+      try { await a.play(); } catch (e) { if (e && e.name !== 'AbortError' && radio.st === st) { radio.loading = false; radio.playing = false; radio.error = "This station isn't playing right now. Try another one."; } }
+    }
+    radioMediaSession(st); paintRadio();
+  }
+  function radioPause() {
+    if (!radio.st) return;
+    if (nativeApp?.radioPause) { try { nativeApp.radioPause(); } catch { /* ignore */ } } else radio.audio?.pause();
+    radio.playing = false; radio.loading = false; paintRadio();
+  }
+  function radioToggle() { if (!radio.st) return; if (radio.playing || radio.loading) radioPause(); else radioPlay(radio.st); }
+  function radioStop(fromNative) {
+    if (!fromNative && nativeApp?.radioStop) { try { nativeApp.radioStop(); } catch { /* ignore */ } }
+    if (radio.audio) { try { radio.audio.pause(); radio.audio.removeAttribute('src'); radio.audio.load(); } catch { /* ignore */ } }
+    clearTimeout(radio.sleepTimer); radio.sleepTimer = 0; radio.sleepAt = 0;
+    radio.st = null; radio.playing = false; radio.loading = false; radio.error = '';
+    paintRadio();
+  }
+  function radioSleep(min) {
+    clearTimeout(radio.sleepTimer); radio.sleepTimer = 0; radio.sleepAt = 0;
+    if (min > 0) { radio.sleepAt = Date.now() + min * 60000; radio.sleepTimer = setTimeout(() => { radioStop(); toast('Radio stopped by the sleep timer', 4000); }, min * 60000); }
+    paintRadio();
+  }
+  const sleepLeft = () => (radio.sleepAt ? Math.max(1, Math.round((radio.sleepAt - Date.now()) / 60000)) : 0);
+
+  // The small player at the bottom of every page.
+  function paintRadio() {
+    let mini = $('#radio-mini');
+    if (!radio.st || kidsOn()) { mini?.remove(); $('#radio-full')?.remove(); $$('.rd-row.on').forEach((r) => r.classList.remove('on')); return; }
+    if (!mini) {
+      mini = document.createElement('div'); mini.id = 'radio-mini'; mini.setAttribute('role', 'region'); mini.setAttribute('aria-label', 'Radio');
+      document.body.appendChild(mini);
+      mini.addEventListener('click', (e) => {
+        if (e.target.closest('[data-r="toggle"]')) { radioToggle(); return; }
+        if (e.target.closest('[data-r="stop"]')) { radioStop(); return; }
+        openRadioSheet();
+      });
+    }
+    const st = radio.st;
+    mini.innerHTML = `<button class="rd-mini-main" type="button" aria-label="Open the radio player">${radioLogo(st, 'sm')}<span class="rd-mini-tx"><b>${esc(st.name)}</b><small class="${radio.error ? 'bad' : ''}">${esc(radioStatus())}${sleepLeft() ? ' · sleep in ' + sleepLeft() + ' min' : ''}</small></span>${radio.playing ? '<span class="rd-eq" aria-hidden="true"><i></i><i></i><i></i></span>' : ''}</button>
+      <button class="rd-mini-btn" type="button" data-r="toggle" aria-label="${radio.playing || radio.loading ? 'Pause' : 'Play'}">${radio.playing || radio.loading ? '❚❚' : '▶'}</button>
+      <button class="rd-mini-btn" type="button" data-r="stop" aria-label="Stop the radio">✕</button>`;
+    $$('.rd-row').forEach((r) => r.classList.toggle('on', r.dataset.sid === st.id));
+    if ($('#radio-full')) paintRadioSheet();
+  }
+  function openRadioSheet() {
+    if (!radio.st || $('#radio-full')) return;
+    const back = document.createElement('div'); back.id = 'radio-full'; back.className = 'rd-full'; back.setAttribute('role', 'dialog'); back.setAttribute('aria-modal', 'true'); back.setAttribute('aria-label', 'Radio player');
+    document.body.appendChild(back);
+    back.addEventListener('click', (e) => {
+      if (e.target === back || e.target.closest('[data-r="close"]')) { closeRadioSheet(); return; }
+      if (e.target.closest('[data-r="toggle"]')) { radioToggle(); return; }
+      if (e.target.closest('[data-r="stop"]')) { radioStop(); return; }
+      if (e.target.closest('[data-r="fav"]')) { toggleRadioFav(radio.st); paintRadioSheet(); paintRadioList(); return; }
+    });
+    back.addEventListener('change', (e) => { const s = e.target.closest('[data-r="sleep"]'); if (s) radioSleep(Number(s.value)); });
+    paintRadioSheet();
+    const t = $('[data-r="toggle"]', back); if (t) focusEl(t);
+  }
+  function closeRadioSheet() { $('#radio-full')?.remove(); }
+  function paintRadioSheet() {
+    const back = $('#radio-full'); if (!back || !radio.st) return;
+    const st = radio.st, fav = isRadioFav(st), had = back.contains(document.activeElement) ? document.activeElement.dataset.r : '';
+    back.innerHTML = `<div class="rd-full-card">
+      <button class="rd-x" type="button" data-r="close" aria-label="Close">&times;</button>
+      ${radioLogo(st, 'big')}
+      <h2>${esc(st.name)}</h2>
+      <p class="muted">${esc(st.genre || 'Radio')}${radio.error ? '' : ' · live'}</p>
+      <p class="rd-state${radio.error ? ' bad' : ''}">${radio.playing ? '<span class="rd-eq" aria-hidden="true"><i></i><i></i><i></i></span> ' : ''}${esc(radioStatus())}</p>
+      <div class="rd-ctl"><button class="btn btn-white" type="button" data-r="toggle">${radio.playing || radio.loading ? '❚❚ Pause' : '▶ Play'}</button><button class="btn btn-gray" type="button" data-r="fav" aria-pressed="${fav}">${fav ? '♥ Favorite' : '♡ Favorite'}</button></div>
+      <label class="rd-sleep"><span>☾ Sleep timer</span><select data-r="sleep">${[[0, 'Off'], [15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [90, '90 minutes']].map(([m, l]) => `<option value="${m}"${(sleepLeft() ? [15, 30, 60, 90].find((x) => x >= sleepLeft()) || 90 : 0) === m ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <button class="btn btn-gray rd-stop" type="button" data-r="stop">Stop the radio</button></div>`;
+    if (had) { const f = $(`[data-r="${had}"]`, back); if (f) focusEl(f); }
+  }
+
+  // The Radio tab: the stations to pick from.
+  let paintRadioList = () => {};
+  function radioStationList(list) {
+    return list.map((s, i) => `<div class="rd-row${radio.st && radio.st.id === s.id ? ' on' : ''}" data-sid="${esc(s.id)}">
+      <button class="rd-play" type="button" data-rd-play="${i}">${radioLogo(s)}<span class="rd-tx"><b>${esc(s.name)}</b><small>${esc([s.genre, s.bitrate ? s.bitrate + ' kbps' : '', s.own ? 'Aurora pick' : ''].filter(Boolean).join(' · '))}</small></span></button>
+      <button class="rd-heart" type="button" data-rd-fav="${i}" aria-pressed="${isRadioFav(s)}" aria-label="${isRadioFav(s) ? 'Remove from favorites' : 'Add to favorites'}">${isRadioFav(s) ? '♥' : '♡'}</button>
+      ${isAdmin() && !s.own && s.id.startsWith('rb:') ? `<button class="rd-hide" type="button" data-rd-hide="${i}" title="Hide this station from everyone">Hide</button>` : ''}</div>`).join('');
+  }
+  async function renderRadio(body, isCurrent) {
+    body.innerHTML = `<div class="rd-page">
+      <div class="rd-tools"><input type="search" data-rd-q placeholder="Search stations" autocomplete="off" value="${esc(radio.q)}"></div>
+      <div class="rd-chips" role="group" aria-label="Genre">${RADIO_GENRES.map(([k, l]) => `<button type="button" class="chip${radio.tag === k ? ' on' : ''}" data-rd-tag="${esc(k)}">${esc(l)}</button>`).join('')}</div>
+      <p class="muted rd-note" data-rd-note hidden></p>
+      <div class="rd-list" data-rd-list><div class="spinner"></div></div></div>`;
+    const listEl = $('[data-rd-list]', body), note = $('[data-rd-note]', body);
+    let seq = 0;
+    paintRadioList = () => { if (listEl.isConnected) listEl.innerHTML = radioStationList(radio.list) || '<p class="empty-msg">No stations found.</p>'; };
+    const load = async () => {
+      const my = ++seq; note.hidden = true;
+      const tag = radio.tag, q = radio.q.trim();
+      if (tag === '__fav') {
+        radio.list = radioFavs().filter((s) => !q || s.name.toLowerCase().includes(q.toLowerCase()));
+        listEl.innerHTML = radio.list.length ? radioStationList(radio.list) : '<p class="empty-msg">No favorites yet. Tap the heart on a station to keep it here.</p>'; return;
+      }
+      listEl.innerHTML = '<div class="spinner"></div>';
+      try {
+        const r = await guard('/radio/stations', { params: { userId: state.userId, tag, q } });
+        if (my !== seq || !isCurrent()) return;
+        if (!r.enabled) { listEl.innerHTML = '<p class="empty-msg">Radio is switched off.</p>'; return; }
+        radio.list = r.stations || [];
+        if (r.note) { note.textContent = r.note; note.hidden = false; }
+        listEl.innerHTML = radio.list.length ? radioStationList(radio.list) : '<p class="empty-msg">No stations found. Try another genre or search.</p>';
+        if (nav.on && !body.contains(document.activeElement)) { const f = $('.rd-play', body); if (f) focusEl(f); }
+      } catch (e) {
+        if (my !== seq || !isCurrent()) return;
+        listEl.innerHTML = e.status === 403 ? '<p class="empty-msg">Radio is not switched on for this account.</p>'
+          : e.status === 404 ? '<p class="empty-msg">Radio needs a newer Aurora Guard. Ask your provider to update it.</p>'
+          : `<p class="empty-msg">Couldn't load the stations. <button class="btn btn-gray" type="button" data-rd-retry>Try again</button></p>`;
+      }
+    };
+    body.addEventListener('click', async (e) => {
+      const t = e.target.closest('[data-rd-tag]');
+      if (t) { radio.tag = t.dataset.rdTag; $$('[data-rd-tag]', body).forEach((c) => c.classList.toggle('on', c === t)); load(); return; }
+      if (e.target.closest('[data-rd-retry]')) { load(); return; }
+      const p = e.target.closest('[data-rd-play]');
+      if (p) { const s = radio.list[Number(p.dataset.rdPlay)]; if (s) { if (radio.st && radio.st.id === s.id && (radio.playing || radio.loading)) openRadioSheet(); else radioPlay(s); } return; }
+      const f = e.target.closest('[data-rd-fav]');
+      if (f) { const s = radio.list[Number(f.dataset.rdFav)]; if (s) { toggleRadioFav(s); if (radio.tag === '__fav') load(); else { paintRadioList(); const b = $(`[data-rd-fav="${f.dataset.rdFav}"]`, body); if (nav.on && b) focusEl(b); } } return; }
+      const h = e.target.closest('[data-rd-hide]');
+      if (h) {
+        const s = radio.list[Number(h.dataset.rdHide)]; if (!s) return;
+        if (!(await confirmAction(`Hide ${s.name}?`, 'It disappears from the Radio tab for everyone. You can show it again in Admin, Radio.', 'Hide'))) return;
+        try { await guard('/radio/hide', { method: 'POST', body: { id: s.id, name: s.name } }); radio.list = radio.list.filter((x) => x.id !== s.id); paintRadioList(); toast('Hidden', 2000); } catch (er) { toast(er.message, 4000); }
+      }
+    });
+    let timer = 0;
+    $('[data-rd-q]', body).addEventListener('input', (e) => { radio.q = e.target.value; clearTimeout(timer); timer = setTimeout(load, 350); });
+    load();
+  }
+  // Radio on its own (an account with Radio but no Live TV).
+  function renderRadioOnly(page, isCurrent) {
+    page.innerHTML = '<div class="page-pad live-page iptv-page"><div class="page-head"><h1>Radio</h1></div><div data-live-body></div></div>';
+    renderRadio($('[data-live-body]', page), isCurrent);
+  }
+  // Which of the administrator's stations carries a game (they are tagged with team names in Admin, Radio).
+  async function radioTeams() {
+    if (!radioOn()) return [];
+    if (radio.teams && Date.now() - radio.teamsAt < 600000) return radio.teams;
+    try { const r = await guard('/radio/teams', { params: { userId: state.userId }, quick: true }); radio.teams = r.stations || []; } catch { radio.teams = radio.teams || []; }
+    radio.teamsAt = Date.now(); return radio.teams;
+  }
+  function radioForGame(g) {
+    if (!g || !radio.teams?.length) return null;
+    const names = [g.home?.name, g.home?.short, g.away?.name, g.away?.short].filter(Boolean).map((n) => String(n).toLowerCase());
+    return radio.teams.find((s) => (s.teams || []).some((t) => { const x = String(t).toLowerCase(); return names.some((n) => n.includes(x) || x.includes(n)); })) || null;
+  }
+
   async function renderIptvSports(body, isCurrent) {
     watchSportsLogos();
+    let redrawSports = null;
+    radioTeams().then(() => { if (redrawSports) redrawSports(); }).catch(() => { /* no radio calls */ });
     body.innerHTML = '<div class="spinner"></div>';
     let S;
     try {
@@ -4057,11 +4301,12 @@
         const scoreCard = two ? `<div class="sp2-score"><div class="sp2-sr">${sportsLogo(g.away, 'big')}${mid}${sportsLogo(g.home, 'big')}</div><div class="sp2-sn"><span>${esc(g.away.name)}</span><span>${esc(g.home.name)}</span></div>${c.state === 'in' && !spoilTxt(c) && g.detail ? `<div class="sp2-sd">${esc(g.detail)}</div>` : ''}</div>` : '';
         const ghost = two && g.home.logo ? `<span class="sp2-ghost" aria-hidden="true">${sportsLogo(g.home, 'huge')}</span>` : '';
         const watchBtns = main ? `<button class="sp2-watch" data-watch="${ci}">▶ Watch on ${esc(main.name)}</button>${c.chans.length > 1 ? `<button class="sp2-btn" data-sheet="${ci}" data-tab="channels">${c.chans.length - 1} more</button>` : ''}` : '<span class="sp-none">Not on your channels</span>';
+        const rst = radioForGame(g), listen = rst ? `<button class="sp2-btn" data-listen="${ci}">\u{1F4FB} Listen on radio</button>` : '';
         const bell = c.state === 'pre' ? `<button class="sp2-btn${hasReminder(c.key) ? ' on' : ''}" data-bell="${ci}" aria-pressed="${hasReminder(c.key)}">${hasReminder(c.key) ? '\u{1F514} Reminding' : '\u{1F514} Remind me'}</button>` : '';
         return `${ghost}<div class="sp2-hl"><div class="sp2-crumb">${esc(SPORT_NAME[sportOf(c)] || 'SPORT')} · ${esc(lgNameOf(c))}</div>
           <div class="sp2-pills">${pill}<span class="sp2-pill lg">${lgl ? `<img class="sp2-lgimg" src="${esc(lgl)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}${esc(lgNameOf(c))}</span>${isMine(c) ? '<span class="sp2-pill star">★ your team</span>' : ''}</div>
           <h2 class="sp2-title">${esc(title)}</h2><div class="sp2-sub">${esc(sub)}</div>
-          <div class="sp2-hw">${watchBtns}${bell}</div></div>${scoreCard}
+          <div class="sp2-hw">${watchBtns}${listen}${bell}</div></div>${scoreCard}
           <button class="sp2-mc" data-sheet="${ci}" data-tab="stats">▾ MATCH CENTER<small>Stats · Plays · Standings</small></button>`;
       };
       heroRender = heroInner;
@@ -4263,6 +4508,8 @@
       }
       const bell = e.target.closest('[data-bell]');
       if (bell) { const ci = Number(bell.dataset.bell); toggleReminder(cards[ci]); draw(); const b = $(`[data-bell="${ci}"]`, body); if (nav.on && b) focusEl(b); return; }
+      const lis = e.target.closest('[data-listen]');
+      if (lis) { const st = radioForGame(cards[Number(lis.dataset.listen)]?.feed); if (st) radioPlay(st); return; }
       const w = e.target.closest('[data-watch]');
       if (w) { watch(Number(w.dataset.watch)); return; }
       const sh = e.target.closest('[data-sheet]');
@@ -4271,6 +4518,8 @@
       if (card) openSheet(Number(card.dataset.game));
     });
     draw();
+    redrawSports = () => { if (body.isConnected && isCurrent()) draw(); };
+    if (radio.teams?.length) redrawSports();
     // The big game at the top follows the game the remote (or the mouse) is on, without redrawing the page.
     const pointHero = (e) => {
       const fx = e.target.closest && e.target.closest('.sp2-fx');
@@ -4453,6 +4702,7 @@
 
   function renderLiveTv(page, tab, isCurrent) {
     const tabs = [['guide', 'Guide'], ['channels', 'Channels']];
+    if (radioOn()) tabs.push(['radio', 'Radio']);
     if (!tabs.some(([id]) => id === tab)) tab = 'guide';
     page.innerHTML = `
       <div class="page-pad live-page">
@@ -4466,6 +4716,7 @@
       </div>`;
     const body = $('[data-live-body]', page);
     if (tab === 'channels') renderChannels(body, isCurrent);
+    else if (tab === 'radio') renderRadio(body, isCurrent);
     else renderGuide(body, isCurrent);
     autoFocus($('.tab.active', page));
   }
@@ -5721,6 +5972,7 @@
       applyPlanCategories(a.admin ? null : a.categories); applyAdultFlag(a);
       setProviderAllowed(!a.admin && !!a.vod);
       setLiveBlocked(!a.admin && a.live === false);
+      setRadioAllowed(a.radio === true);
       if (a.admin) { box.innerHTML = settingRow('Account', 'Administrator: no device limit and no end date.', '<span class="setting-value">Administrator</span>'); return; }
       const n = a.limit, devWord = n === 1 ? 'device' : 'devices';
       const soon = a.daysLeft != null && a.daysLeft <= 7;
@@ -6306,7 +6558,7 @@
     });
   }
 
-  const ADMIN_TABS = [['overview', 'Overview'], ['channels', 'Channels'], ['problems', 'Playback problems'], ['feedback', 'Feedback'], ['livetv', 'Live TV'], ['requests', 'Requests'], ['users', 'Users'], ['plans', 'Plans'], ['reports', 'Channel reports'], ['playback', 'Playback'], ['updates', 'Updates'], ['activity', 'Activity'], ['devices', 'Devices & users'], ['logs', 'Server logs'], ['applog', 'App log'], ['usage', 'Usage'], ['sharing', 'Sharing'], ['server', 'Server health'], ['audit', 'Audit log'], ['sports', 'Sports'], ['resellers', 'Resellers'], ['inbox', 'Inbox'], ['announce', 'Announcements'], ['support', 'Support'], ['maintenance', 'Maintenance mode']];
+  const ADMIN_TABS = [['overview', 'Overview'], ['channels', 'Channels'], ['problems', 'Playback problems'], ['feedback', 'Feedback'], ['livetv', 'Live TV'], ['requests', 'Requests'], ['users', 'Users'], ['plans', 'Plans'], ['reports', 'Channel reports'], ['playback', 'Playback'], ['updates', 'Updates'], ['activity', 'Activity'], ['devices', 'Devices & users'], ['logs', 'Server logs'], ['applog', 'App log'], ['usage', 'Usage'], ['sharing', 'Sharing'], ['server', 'Server health'], ['audit', 'Audit log'], ['sports', 'Sports'], ['radio', 'Radio'], ['resellers', 'Resellers'], ['inbox', 'Inbox'], ['announce', 'Announcements'], ['support', 'Support'], ['maintenance', 'Maintenance mode']];
   const DAY = 86400000;
 
   function timeAgo(date) {
@@ -6347,7 +6599,7 @@
       </div>`;
     const body = $('[data-admin-body]', page);
     $('[data-admin-refresh]', page).addEventListener('click', () => route());
-    ({ overview: adminOverview, channels: adminChannels, livetv: adminLiveTv, requests: adminRequests, activity: adminActivity, devices: adminDevices, logs: adminLogs, applog: adminAppLog, feedback: adminFeedback, updates: adminUpdates, users: adminUsers, plans: adminPlans, playback: adminPlayback, reports: adminReports, problems: adminProblems, usage: adminUsage, sharing: adminSharing, server: adminServer, audit: adminAudit, sports: adminSports, resellers: adminResellers, inbox: adminInbox, announce: adminAnnounce, support: adminSupport, maintenance: adminMaintenance })[tab](body, isCurrent);
+    ({ overview: adminOverview, channels: adminChannels, livetv: adminLiveTv, requests: adminRequests, activity: adminActivity, devices: adminDevices, logs: adminLogs, applog: adminAppLog, feedback: adminFeedback, updates: adminUpdates, users: adminUsers, plans: adminPlans, playback: adminPlayback, reports: adminReports, problems: adminProblems, usage: adminUsage, sharing: adminSharing, server: adminServer, audit: adminAudit, sports: adminSports, radio: adminRadio, resellers: adminResellers, inbox: adminInbox, announce: adminAnnounce, support: adminSupport, maintenance: adminMaintenance })[tab](body, isCurrent);
     bindAdminMenu(page);
     autoFocus($('[data-admin-menu]', page));
   }
@@ -6356,7 +6608,7 @@
   const ADMIN_GROUPS = [
     ['Dashboard', ['inbox', 'overview', 'support', 'problems', 'feedback']],
     ['Customers', ['users', 'plans', 'resellers', 'announce', 'devices', 'usage', 'sharing']],
-    ['Live TV & Requests', ['livetv', 'channels', 'sports', 'requests', 'reports']],
+    ['Live TV & Requests', ['livetv', 'channels', 'sports', 'radio', 'requests', 'reports']],
     ['Server', ['maintenance', 'server', 'playback', 'updates', 'activity', 'logs', 'applog', 'audit']],
   ];
   function adminMenuHtml(tab) {
@@ -8285,6 +8537,47 @@
   }
 
   // ----- Admin → Maintenance mode -----
+  // ----- Radio (Admin → Radio, Aurora Guard 1.63.0) -----
+  async function adminRadio(body, isCurrent) {
+    if (!guardEnabled) return needGuard(body, 'Radio');
+    let d;
+    try { d = await guard('/radio/admin', { params: { userId: state.userId } }); } catch (e) { if (isCurrent()) body.innerHTML = `<section class="admin-card"><h2>Radio</h2><p class="live-result bad">${e.status === 404 ? 'Update Aurora Guard to 1.63.0 first.' : esc(e.message)}</p></section>`; return; }
+    if (!isCurrent()) return;
+    const say = (sel, text, cls = '') => { const r = $(sel, body); if (r) { r.className = 'live-result' + (cls ? ' ' + cls : ''); r.textContent = text; } };
+    body.innerHTML = `
+      <section class="admin-card"><h2>Radio <small>A Radio tab next to Sports</small></h2>
+        <p class="muted">Customers get a Radio tab with free internet stations, your own stations first. Switch it off here for everyone, or for one account in Users.</p>
+        <label class="admin-check"><input type="checkbox" data-rd-on${d.enabled ? ' checked' : ''}> Radio is on for everyone</label>
+        <label class="admin-field"><span>Directory country (two letters, like US)</span><input type="text" class="st-note-input" data-rd-country maxlength="2" value="${esc(d.country)}"></label>
+        <div class="m-actions"><button class="btn btn-white" data-rd-save>Save</button></div><div class="live-result" data-rd-result></div></section>
+      <section class="admin-card"><h2>Your own stations</h2>
+        <p class="muted">They show first on the Radio tab. The link must be a direct https audio stream (MP3 or AAC). Add team names (comma separated) and a game on the Sports tab for that team gets a Listen button.</p>
+        <div class="admin-list" data-rd-own>${d.stations.map((s) => `<div class="admin-row" data-id="${esc(s.id)}"><div class="admin-row-main"><strong>${esc(s.name)}</strong> <span class="muted">${esc([s.genre, (s.teams || []).join(', ')].filter(Boolean).join(' · '))}</span><div class="muted">${esc(s.url)}</div></div><button class="btn btn-gray" data-rd-del>Remove</button></div>`).join('') || '<p class="muted">No stations of your own yet.</p>'}</div>
+        <h3 class="users-sub">Add a station</h3>
+        <div class="plan-grid"><label class="admin-field"><span>Name</span><input type="text" class="st-note-input" data-rd-f="name" maxlength="60" placeholder="e.g. Falcons Radio"></label>
+          <label class="admin-field"><span>Genre</span><input type="text" class="st-note-input" data-rd-f="genre" maxlength="24" placeholder="e.g. Sports talk"></label></div>
+        <label class="admin-field"><span>Stream link (https)</span><input type="url" class="st-note-input" data-rd-f="url" maxlength="300" placeholder="https://stream.example.com/station"></label>
+        <label class="admin-field"><span>Picture link (optional)</span><input type="url" class="st-note-input" data-rd-f="logo" maxlength="300" placeholder="https://example.com/logo.png"></label>
+        <label class="admin-field"><span>Team names (optional)</span><input type="text" class="st-note-input" data-rd-f="teams" maxlength="200" placeholder="e.g. Falcons, Atlanta Falcons"></label>
+        <div class="m-actions"><button class="btn btn-white" data-rd-add>Add station</button></div><div class="live-result" data-rd-addres></div></section>
+      <section class="admin-card"><h2>Hidden stations</h2>
+        <p class="muted">Hide a directory station with the Hide button on the Radio tab (you see it there as an administrator).</p>
+        <div class="admin-list" data-rd-hidden>${d.hidden.map((h) => `<div class="admin-row" data-id="${esc(h.id)}"><div class="admin-row-main"><strong>${esc(h.name || h.id)}</strong></div><button class="btn btn-gray" data-rd-show>Show again</button></div>`).join('') || '<p class="muted">Nothing hidden.</p>'}</div></section>`;
+    $('[data-rd-save]', body).addEventListener('click', async () => {
+      try { await guard('/radio/config', { method: 'PUT', body: { enabled: $('[data-rd-on]', body).checked, country: $('[data-rd-country]', body).value.trim() } }); say('[data-rd-result]', 'Saved.', 'good'); } catch (e) { say('[data-rd-result]', e.message, 'bad'); }
+    });
+    $('[data-rd-add]', body).addEventListener('click', async () => {
+      const f = (k) => $(`[data-rd-f="${k}"]`, body).value.trim();
+      try { await guard('/radio/stations', { method: 'POST', body: { name: f('name'), url: f('url'), logo: f('logo'), genre: f('genre'), teams: f('teams') } }); toast('Station added', 2500); adminRadio(body, isCurrent); } catch (e) { say('[data-rd-addres]', e.message, 'bad'); }
+    });
+    body.addEventListener('click', async (e) => {
+      const del = e.target.closest('[data-rd-del]');
+      if (del) { const id = del.closest('[data-id]').dataset.id; if (!(await confirmAction('Remove this station?', 'It disappears from the Radio tab.', 'Remove'))) return; try { await guard('/radio/stations/' + encodeURIComponent(id), { method: 'DELETE' }); adminRadio(body, isCurrent); } catch (er) { toast(er.message, 4000); } return; }
+      const show = e.target.closest('[data-rd-show]');
+      if (show) { const id = show.closest('[data-id]').dataset.id; try { await guard('/radio/hide', { method: 'POST', body: { id, hide: false } }); adminRadio(body, isCurrent); } catch (er) { toast(er.message, 4000); } }
+    });
+  }
+
   async function adminMaintenance(body, isCurrent) {
     if (!guardEnabled) return needGuard(body, 'Maintenance mode');
     let d;
@@ -8911,7 +9204,7 @@
         </div>
         <label class="admin-field"><span>Note</span><input type="text" data-f="note" maxlength="300" value="${esc(c.note)}"></label>
         <div class="m-actions"><button class="btn btn-red" data-save>Save</button><button class="btn btn-gray" data-pw>Reset password</button><button class="btn btn-gray" data-out>Sign out devices</button><button class="btn btn-gray" data-hold>${c.hold ? 'Release hold' : 'Put on hold'}</button><button class="btn btn-gray" data-cancel>Close</button></div>
-        <div class="m-actions"><button class="btn btn-gray" data-live-sw title="${c.liveLocked ? 'Your provider switched Live TV off for this customer' : 'Live TV on or off for this customer'}">Live TV: ${c.live === false ? 'Off' : 'On'}${c.liveLocked ? ' (by your provider)' : ''}</button><button class="btn btn-gray" data-pq>Playback quality</button><button class="btn btn-gray" data-dev>Devices</button><button class="btn btn-gray" data-cg>Channels: ${c.cats == null ? 'all' : c.cats}</button></div><div class="res-extra hidden" data-extra></div>
+        <div class="m-actions"><button class="btn btn-gray" data-live-sw title="${c.liveLocked ? 'Your provider switched Live TV off for this customer' : 'Live TV on or off for this customer'}">Live TV: ${c.live === false ? 'Off' : 'On'}${c.liveLocked ? ' (by your provider)' : ''}</button><button class="btn btn-gray" data-radio-sw title="${c.radioLocked ? 'Your provider switched Radio off for this customer' : 'Radio on or off for this customer'}">Radio: ${c.radio === false ? 'Off' : 'On'}${c.radioLocked ? ' (by your provider)' : ''}</button><button class="btn btn-gray" data-pq>Playback quality</button><button class="btn btn-gray" data-dev>Devices</button><button class="btn btn-gray" data-cg>Channels: ${c.cats == null ? 'all' : c.cats}</button></div><div class="res-extra hidden" data-extra></div>
         <div class="m-actions"><button class="btn btn-gray" data-lb>Labels${(c.labels || []).length ? ': ' + esc(c.labels.join(', ')) : ''}</button><button class="btn btn-gray" data-pzx>Pause until...</button><button class="btn btn-gray" data-srx>Renew on a date</button><button class="btn btn-gray" data-pmt>Record payment</button><button class="btn btn-gray" data-tlx>Timeline</button></div>
         <div class="m-actions res-danger"><button class="btn btn-gray" data-del>Delete this customer</button></div><div class="live-result" data-result></div>`;
       $('[data-cancel]', form).addEventListener('click', closeForm);
@@ -9057,6 +9350,11 @@
         const next = c.live === false;
         if (!next && !(await confirmAction(`Switch Live TV off for ${c.full || c.name}?`, 'The Live TV menu and rows disappear for them and their Live TV streams stop. Movies and shows keep working.', 'Switch off'))) return;
         try { await guard(path('/live'), { method: 'POST', params: { userId: state.userId }, body: { on: next } }); toast(next ? 'Live TV is on' : 'Live TV is off', 2500); reload(); } catch (e) { say(e.status === 404 ? 'Update Aurora Guard to 1.62.0 first.' : esc(e.message), 'bad'); }
+      });
+      $('[data-radio-sw]', form).addEventListener('click', async () => {
+        if (c.radioLocked) { say('Your provider switched Radio off for this customer. Ask them to switch it on.', 'bad'); return; }
+        const next = c.radio === false;
+        try { await guard(path('/radio'), { method: 'POST', params: { userId: state.userId }, body: { on: next } }); toast(next ? 'Radio is on' : 'Radio is off', 2500); reload(); } catch (e) { say(e.status === 404 ? 'Update Aurora Guard to 1.63.0 first.' : esc(e.message), 'bad'); }
       });
       $('[data-del]', form).addEventListener('click', async () => {
         if (!(await confirmAction(`Delete ${c.full || c.name} for good?`, `The account ${c.name} and their watch history are removed. Credits are not refunded. This can't be undone.`, 'Delete customer'))) return;
@@ -10451,6 +10749,12 @@
         <p class="muted">When this is off, the Live TV menu and rows are gone for this account, and Aurora Guard refuses their Live TV streams. Movies and shows are not affected. Saved straight away.${lim?.noLiveRes ? ' Their reseller has also switched Live TV off for them.' : ''}</p>
         <div class="live-result" data-live-result></div>
       </section>` : ''}
+      ${guardEnabled && !guardError && !exempt ? `<section class="admin-card">
+        <h2>Radio</h2>
+        <label class="admin-check"><input type="checkbox" data-radio${lim?.noRadio ? '' : ' checked'}> Let ${esc(user.Name)} listen to Radio</label>
+        <p class="muted">When this is off, the Radio tab is gone for this account. Saved straight away.${lim?.noRadioRes ? ' Their reseller has also switched Radio off for them.' : ''}</p>
+        <div class="live-result" data-radio-result></div>
+      </section>` : ''}
       ${guardEnabled && !guardError && !exempt && iptvOn() && iptv.config?.type === 'xtream' ? `<section class="admin-card">
         <h2>Provider movies and TV</h2>
         <label class="admin-check"><input type="checkbox" data-vod${lim?.vod ? ' checked' : ''}> Let ${esc(user.Name)} watch the provider's movies and TV shows</label>
@@ -10579,6 +10883,12 @@
       const t = $('[data-remind-text]', body).value;
       if (await copyText(t)) say('[data-remind-result]', 'Copied. Paste it into your message.', 'good');
       else say('[data-remind-result]', 'Could not copy here. Select the text above and copy it.', 'bad');
+    });
+    $('[data-radio]', body)?.addEventListener('change', async (ev) => {
+      const on = ev.target.checked; ev.target.disabled = true;
+      try { await guard(`/limits/${userId}/radio`, { method: 'PUT', body: { on } }); say('[data-radio-result]', on ? 'Radio is on for this account.' : 'Radio is off for this account.', 'good'); }
+      catch (e) { ev.target.checked = !on; say('[data-radio-result]', e.status === 404 ? 'Update Aurora Guard to 1.63.0 first.' : esc(e.message), 'bad'); }
+      ev.target.disabled = false;
     });
     $('[data-live]', body)?.addEventListener('change', async (ev) => {
       const on = ev.target.checked; ev.target.disabled = true;
@@ -12078,6 +12388,7 @@
   }
 
   async function startPlayItem(rawItem, { startTicks, audioIndex, subtitleIndex, forceTranscode = false, auto = false, noCap = false } = {}) {
+    radioPause(); // one thing at a time: a video pauses the radio
     if (!auto) noteInput();
     const isReload = player.item && rawItem.Id === player.item.Id;
     if (!isReload && $('#player').classList.contains('hidden')) rememberFocus('player');
@@ -13454,6 +13765,7 @@
     if (trailerOpen()) { closeTrailerWindow(); return true; }
     if ($('#page .tm-guide')?.__closeGroups?.()) return true;
     if (adminMenuOpen()) { setAdminMenu(false); focusEl($('[data-admin-menu]')); return true; }
+    if ($('#radio-full')) { closeRadioSheet(); return true; } // the radio player closes on Back (the radio carries on)
     if ($('.res-news')) return true; // the What's new pop-up closes itself on Back
     if (window.__resTourEnd) { window.__resTourEnd(); return true; } // the reseller panel tour closes on Back
     const resMenu = $('[data-rtabs].open'); if (resMenu) { $('[data-rmenu]', resMenu).click(); focusEl($('[data-rmenu]', resMenu)); return true; } // the reseller sections menu

@@ -402,6 +402,17 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.63.0
+
+Radio: a **Radio** tab next to Sports in the apps, with free internet stations. Stations come from your own list first, then from the free community directory at radio-browser.info, which the Guard asks (once an hour per search) so the apps never talk to it themselves. Only direct https streams are offered. Admin, Radio: switch Radio off for everyone, choose the directory's country, add your own stations (name, https stream link, picture, genre, and team names so a game on the Sports tab gets a **Listen on radio** button), and show stations you hid. Hide a directory station with the Hide button on the Radio tab (administrators see it). Radio can also be switched off for one account (Admin, Users, the account's page: **Radio**) and by a reseller for their own customers (the **Radio** button on a customer); the administrator's switch wins.
+
+- `GET /radio/stations?tag=&q=` (any signed-in account that has Radio), `GET /radio/teams` (stations with team names).
+- `GET /radio/admin`, `PUT /radio/config` `{ enabled, country }`, `POST /radio/stations`, `DELETE /radio/stations/:id`, `POST /radio/hide` `{ id, name, hide }` (administrators).
+- `PUT /limits/:id/radio` `{ on }` (administrator), `POST /reseller/customers/:id/radio` `{ on }` (reseller).
+- `/account` says `radio: true | false`.
+
+The Android apps play radio in a service so it carries on with the screen off, with a notification to pause or stop it and song titles from the stream. Other apps (web, Windows, iPhone) play it while the app is open.
+
 ## 1.62.0
 
 Resellers can switch Live TV off or on for their own customers: the **Live TV** button on a customer, on the reseller website and in the app. It uses its own switch next to the administrator's: Live TV is on only when neither has switched it off. If the administrator switched it off, the reseller sees "(by your provider)" and cannot switch it back on. `GET /reseller/me` customers now carry `live` and `liveLocked`. The reseller "What's new" pop-up announces it.
