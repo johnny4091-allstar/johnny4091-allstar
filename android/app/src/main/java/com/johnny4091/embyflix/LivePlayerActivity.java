@@ -471,10 +471,19 @@ public class LivePlayerActivity extends Activity {
             }
 
             @Override
+            public void onIsPlayingChanged(boolean isPlaying) { if (isPlaying && playingSince == 0) playingSince = System.currentTimeMillis(); }
+
+            @Override
             public void onRenderedFirstFrame() { frameShown = true; }
 
             @Override
             public void onPlayerError(PlaybackException error) {
+                // The device's video decoder refused or failed on this channel: let the software video decoder have a go, then reconnect.
+                if (softwareVideoOff && error instanceof androidx.media3.exoplayer.ExoPlaybackException) {
+                    androidx.media3.exoplayer.ExoPlaybackException ee = (androidx.media3.exoplayer.ExoPlaybackException) error;
+                    androidx.media3.common.Format f = ee.rendererFormat;
+                    if (ee.type == androidx.media3.exoplayer.ExoPlaybackException.TYPE_RENDERER && f != null && androidx.media3.common.MimeTypes.isVideo(f.sampleMimeType)) useSoftwareVideoNow("video decoder error " + error.getErrorCodeName());
+                }
                 retryAfterError(error);
             }
         });
@@ -537,6 +546,8 @@ public class LivePlayerActivity extends Activity {
         wasReady = false; // a new channel loading isn't a stall
         droppedFrames = 0;
         frameShown = false;
+        playingSince = 0;
+        lastRendered = -1;
         loadStartedAt = System.currentTimeMillis();
         tunedAt = android.os.SystemClock.elapsedRealtime();
         awaitingStart = true;
@@ -605,7 +616,34 @@ public class LivePlayerActivity extends Activity {
     /** A channel that has a backup waits this long without a picture before switching to it (instead of the full stall time). */
     private static final long BACKUP_STALL_MS = 8000;
     private static final long NO_PICTURE_MS = 12000;
+    /** Sound has been playing this long and there is still no picture: the device's own video decoder can't show this channel. */
+    private static final long SOFT_VIDEO_AFTER_MS = 5000;
+    private long playingSince = 0;
     private boolean stallSwitch = false, frameShown = false;
+    /** The device's decoder gave no picture (or said it can't): let the slower software video decoder try. Only once per player. */
+    /** The picture stopped for this long while the sound carries on: the device's decoder is stuck, so the software one gets a go. */
+    private static final long FROZEN_VIDEO_MS = 4000;
+    private long lastRendered = -1, renderedChangedAt = 0;
+    /** A picture that showed once and then stands still (seen on Fire OS 7 sticks): the frames the screen got stopped growing. */
+    private void checkVideoMoving() {
+        if (player == null || !player.isPlaying() || !frameShown) { lastRendered = -1; return; }
+        androidx.media3.exoplayer.DecoderCounters dc = player.getVideoDecoderCounters();
+        if (dc == null) return;
+        dc.ensureUpdated();
+        long now = System.currentTimeMillis(), n = dc.renderedOutputBufferCount;
+        if (lastRendered < 0 || n != lastRendered) { lastRendered = n; renderedChangedAt = now; return; }
+        if (now - renderedChangedAt > FROZEN_VIDEO_MS) {
+            if (softwareVideoOff) useSoftwareVideoNow("picture stopped moving for 4 s");
+            renderedChangedAt = now; // wait another stretch before looking again
+        }
+    }
+    private void useSoftwareVideoNow(String why) {
+        if (!softwareVideoOff || player == null) return;
+        softwareVideoOff = false;
+        softwareVideoUsed = true;
+        android.util.Log.i("AuroraLive", "Software video decoder allowed: " + why);
+        Decoders.allowSoftwareVideo(player, videoSelector);
+    }
     private long loadStartedAt = 0;
     private long stallMs = 25000; // the page can set it (Admin → Playback)
     private long stallLimit() {
@@ -618,6 +656,9 @@ public class LivePlayerActivity extends Activity {
             if (player == null) return;
             Channel wc = channels.isEmpty() ? null : channels.get(index);
             boolean backupLeft = wc != null && wc.altUsed < wc.alts.size();
+            checkVideoMoving();
+            // Sound but no picture: the stick's own decoder can't show this channel (or is stuck), so try the software one.
+            if (softwareVideoOff && !frameShown && playingSince > 0 && System.currentTimeMillis() - playingSince > SOFT_VIDEO_AFTER_MS) useSoftwareVideoNow("sound for 5 s and no picture");
             if (player.getPlayWhenReady() && player.getPlaybackState() == Player.STATE_BUFFERING
                     && bufferingSince > 0 && System.currentTimeMillis() - bufferingSince > stallLimit()) {
                 stallSwitch = backupLeft; // no picture for 8 s and a backup waiting: switch now, no second try of the dead main address

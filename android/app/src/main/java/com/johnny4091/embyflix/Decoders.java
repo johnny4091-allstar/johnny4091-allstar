@@ -56,6 +56,7 @@ final class Decoders {
         }
     }
 
+    @OptIn(markerClass = UnstableApi.class)
     static DefaultRenderersFactory factory(Context context, boolean software) {
         DefaultRenderersFactory factory = null;
         if (software) {

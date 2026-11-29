@@ -11,11 +11,13 @@ import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
 
+import androidx.annotation.OptIn;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
@@ -27,6 +29,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
  * notification that pauses or stops it. The web page asks for it through MainActivity (radioPlay, radioPause, radioStop) and hears back
  * through window.auroraRadioEvent. A stream that sends song titles (most internet radio does) shows the title in the notification and in the app.
  */
+@OptIn(markerClass = UnstableApi.class)
 public class RadioService extends Service {
     static final String ACTION_PLAY = "com.johnny4091.embyflix.RADIO_PLAY", ACTION_PAUSE = "com.johnny4091.embyflix.RADIO_PAUSE",
             ACTION_RESUME = "com.johnny4091.embyflix.RADIO_RESUME", ACTION_STOP = "com.johnny4091.embyflix.RADIO_STOP";
@@ -60,17 +63,32 @@ public class RadioService extends Service {
             name = intent.getStringExtra(EXTRA_NAME);
             if (name == null || name.isEmpty()) name = "Radio";
             title = "";
-            if (url == null || !url.startsWith("https://")) { tell("error", ""); stopSelf(); return START_NOT_STICKY; }
+            if (url == null || !url.startsWith("https://")) {
+                // Started with startForegroundService, so Android wants startForeground within a few seconds even when there is nothing to play.
+                showNotification(true);
+                try { stopForeground(true); } catch (Exception ignored) { /* not in the foreground */ }
+                tell("error", "");
+                stopSelf();
+                return START_NOT_STICKY;
+            }
             showNotification(false);
             play(url);
         } else if (ACTION_PAUSE.equals(action)) {
-            if (player != null) player.pause();
+            if (player != null) player.pause(); else idleOut();
         } else if (ACTION_RESUME.equals(action)) {
-            if (player != null) { player.play(); }
+            if (player != null) player.play(); else idleOut();
         } else if (ACTION_STOP.equals(action)) {
-            stopRadio();
+            if (player == null) idleOut(); else stopRadio();
         }
         return START_NOT_STICKY;
+    }
+
+    /** A notification button pressed after Android had stopped the service: nothing to pause or resume. Answer the foreground start, then go. */
+    private void idleOut() {
+        showNotification(true);
+        try { stopForeground(true); } catch (Exception ignored) { /* not in the foreground */ }
+        tell("stopped", "");
+        stopSelf();
     }
 
     private void play(String url) {

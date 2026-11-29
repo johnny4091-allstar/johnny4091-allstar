@@ -2295,15 +2295,16 @@ html.tv.menu-side #page, html.tv.menu-side #announce { margin-left: 92px; }
 .rd-chips .chip.on { background: #fff; color: var(--bg-0); border-color: #fff; }
 /* sections and tiles */
 .rd-sec { margin: .6rem 0 .2rem; font-size: 1.15rem; letter-spacing: -.005em; }
-.rd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(168px, 100%), 1fr)); gap: 1rem; }
+.rd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); grid-template-columns: repeat(auto-fill, minmax(min(168px, 100%), 1fr)); gap: 1rem; } /* the first line is for old WebViews that don't know min() */
 .rd-page { max-width: 100%; min-width: 0; overflow-x: clip; } .rd-card, .rd-grid > * { min-width: 0; max-width: 100%; } .rd-art, .rd-art .rd-logo { max-width: 100%; } .rd-logo .rd-img { max-width: 100%; max-height: 100%; box-sizing: border-box; }
 .rd-rail { display: flex; gap: 1rem; overflow-x: auto; padding: .3rem .1rem 1rem; scroll-snap-type: x proximity; scrollbar-width: thin; } .rd-rail .rd-card { flex: 0 0 168px; scroll-snap-align: start; }
 .rd-card { position: relative; border-radius: 20px; padding: .6rem .6rem .8rem; background: var(--bg-2); border: 1px solid var(--line); transition: transform .15s, border-color .15s, box-shadow .15s; }
 .rd-card:hover { transform: translateY(-3px); border-color: hsl(var(--h) 60% 55% / .8); box-shadow: 0 14px 34px rgba(0,0,0,.45); }
 .rd-card.on { border-color: hsl(var(--h) 75% 62%); box-shadow: 0 0 0 1px hsl(var(--h) 75% 62%), 0 14px 40px hsl(var(--h) 80% 45% / .35); }
 .rd-play { display: block; width: 100%; background: none; border: 0; color: #fff; text-align: left; padding: 0; font: inherit; border-radius: 14px; }
-.rd-art { position: relative; display: block; aspect-ratio: 1; border-radius: 14px; overflow: hidden; }
-.rd-art .rd-logo { width: 100%; height: 100%; border-radius: 0; }
+.rd-art { position: relative; display: block; border-radius: 14px; overflow: hidden; }
+.rd-art::before { content: ''; display: block; padding-top: 100%; } /* a square that old WebViews (no aspect-ratio) also draw */
+.rd-art .rd-logo { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; border-radius: 0; }
 .rd-go { position: absolute; right: .55rem; bottom: .55rem; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: #fff; color: #0b1230; font-size: .95rem; box-shadow: 0 8px 20px rgba(0,0,0,.5); opacity: 0; transform: translateY(8px); transition: opacity .15s, transform .15s; }
 .rd-card:hover .rd-go, .rd-card:focus-within .rd-go, .rd-card.on .rd-go { opacity: 1; transform: none; }
 .rd-card.on .rd-go { background: var(--accent); color: #04121a; }
