@@ -60,17 +60,32 @@ public class RadioService extends Service {
             name = intent.getStringExtra(EXTRA_NAME);
             if (name == null || name.isEmpty()) name = "Radio";
             title = "";
-            if (url == null || !url.startsWith("https://")) { tell("error", ""); stopSelf(); return START_NOT_STICKY; }
+            if (url == null || !url.startsWith("https://")) {
+                // Started with startForegroundService, so Android wants startForeground within a few seconds even when there is nothing to play.
+                showNotification(true);
+                try { stopForeground(true); } catch (Exception ignored) { /* not in the foreground */ }
+                tell("error", "");
+                stopSelf();
+                return START_NOT_STICKY;
+            }
             showNotification(false);
             play(url);
         } else if (ACTION_PAUSE.equals(action)) {
-            if (player != null) player.pause();
+            if (player != null) player.pause(); else idleOut();
         } else if (ACTION_RESUME.equals(action)) {
-            if (player != null) { player.play(); }
+            if (player != null) player.play(); else idleOut();
         } else if (ACTION_STOP.equals(action)) {
-            stopRadio();
+            if (player == null) idleOut(); else stopRadio();
         }
         return START_NOT_STICKY;
+    }
+
+    /** A notification button pressed after Android had stopped the service: nothing to pause or resume. Answer the foreground start, then go. */
+    private void idleOut() {
+        showNotification(true);
+        try { stopForeground(true); } catch (Exception ignored) { /* not in the foreground */ }
+        tell("stopped", "");
+        stopSelf();
     }
 
     private void play(String url) {

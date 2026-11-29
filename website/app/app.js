@@ -4032,7 +4032,9 @@
     store.set('ef.radioFav', JSON.stringify(f));
     return f.some((x) => x.id === st.id);
   }
-  const radioInitials = (n) => String(n || '?').replace(/[^\p{L}\p{N} ]/gu, '').trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0)).join('').toUpperCase() || '?';
+  // Letters and numbers only (for initials). Older engines (Android 7 WebView) can't read \p{L} in a regex literal, so it is built here.
+  const NOT_LETTERS_RE = (() => { try { return new RegExp('[^\\p{L}\\p{N} ]', 'gu'); } catch { return /[^A-Za-z0-9 ]/g; } })();
+  const radioInitials = (n) => String(n || '?').replace(NOT_LETTERS_RE, '').trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0)).join('').toUpperCase() || '?';
   const radioLogo = (st, cls = '') => `<span class="rd-logo ${cls}" style="--h:${radioHue(st.name)}"><b>${esc(radioInitials(st.name))}</b>${st.logo ? `<img class="rd-img" src="${esc(st.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</span>`;
   document.addEventListener('error', (e) => { const i = e.target; if (i instanceof HTMLImageElement && i.classList.contains('rd-img')) i.remove(); }, true);
 
@@ -8625,7 +8627,7 @@
     if (!guardEnabled) return needGuard(body, 'Radio');
     const hm = (s) => { const m = Math.round(s / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
     const since = (t) => hm(Math.max(60, (Date.now() - t) / 1000));
-    const initials = (n) => String(n || '?').replace(/[^\p{L}\p{N} ]/gu, '').trim().slice(0, 2).toUpperCase() || '?';
+    const initials = (n) => String(n || '?').replace(NOT_LETTERS_RE, '').trim().slice(0, 2).toUpperCase() || '?';
     const paint = async () => {
       let d;
       try { d = await guard('/radio/listening', { params: { userId: state.userId } }); } catch (e) { if (isCurrent() && body.isConnected) body.innerHTML = `<section class="admin-card"><h2>Radio overview</h2><p class="live-result bad">${e.status === 404 ? 'Update Aurora Guard to 1.63.0 first.' : esc(e.message)}</p></section>`; return false; }
