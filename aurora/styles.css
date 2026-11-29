@@ -2295,7 +2295,8 @@ html.tv.menu-side #page, html.tv.menu-side #announce { margin-left: 92px; }
 .rd-chips .chip.on { background: #fff; color: var(--bg-0); border-color: #fff; }
 /* sections and tiles */
 .rd-sec { margin: .6rem 0 .2rem; font-size: 1.15rem; letter-spacing: -.005em; }
-.rd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 1rem; }
+.rd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(168px, 100%), 1fr)); gap: 1rem; }
+.rd-page { max-width: 100%; min-width: 0; overflow-x: clip; } .rd-card, .rd-grid > * { min-width: 0; max-width: 100%; } .rd-art, .rd-art .rd-logo { max-width: 100%; } .rd-logo .rd-img { max-width: 100%; max-height: 100%; box-sizing: border-box; }
 .rd-rail { display: flex; gap: 1rem; overflow-x: auto; padding: .3rem .1rem 1rem; scroll-snap-type: x proximity; scrollbar-width: thin; } .rd-rail .rd-card { flex: 0 0 168px; scroll-snap-align: start; }
 .rd-card { position: relative; border-radius: 20px; padding: .6rem .6rem .8rem; background: var(--bg-2); border: 1px solid var(--line); transition: transform .15s, border-color .15s, box-shadow .15s; }
 .rd-card:hover { transform: translateY(-3px); border-color: hsl(var(--h) 60% 55% / .8); box-shadow: 0 14px 34px rgba(0,0,0,.45); }
@@ -2344,8 +2345,8 @@ html.tv #radio-mini { -webkit-backdrop-filter: none; backdrop-filter: none; back
 .rd-ctl { display: flex; gap: .6rem; justify-content: center; flex-wrap: wrap; margin: .8rem 0; } .rd-ctl .btn { border-radius: 999px; padding: .6rem 1.3rem; }
 .rd-sleep { display: flex; align-items: center; justify-content: space-between; gap: .8rem; margin: .8rem 0; padding: .6rem .8rem; border-radius: 14px; background: var(--bg-0); } .rd-sleep select { background: var(--bg-2); color: #fff; border: 1px solid var(--line-2); border-radius: 8px; padding: .35rem .5rem; font: inherit; }
 .rd-stop { width: 100%; justify-content: center; }
-@media (max-width: 640px) { .rd-hero { flex-direction: column; text-align: center; padding: 1.2rem 1rem; } .rd-hero-ctl { justify-content: center; } .rd-grid { grid-template-columns: repeat(2, 1fr); gap: .7rem; } .rd-rail .rd-card { flex-basis: 148px; } }
-html.tv .rd-grid { grid-template-columns: repeat(5, 1fr); } html.tv .rd-card { transition: none; } html.tv #radio-mini { bottom: 20px; }
+@media (max-width: 640px) { .rd-hero { flex-direction: column; text-align: center; padding: 1.2rem 1rem; } .rd-hero-ctl { justify-content: center; } .rd-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; } .rd-rail .rd-card { flex-basis: 148px; } }
+html.tv .rd-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } html.tv .rd-card { transition: none; } html.tv #radio-mini { bottom: 20px; }
 .kbd-nav .rd-play:focus, .kbd-nav .rd-heart:focus, .kbd-nav .rd-hide:focus, .kbd-nav .rd-mini-btn:focus, .kbd-nav .rd-mini-main:focus, .kbd-nav .rd-chips .chip:focus, .kbd-nav .rd-full-card button:focus, .kbd-nav .rd-full-card select:focus, .kbd-nav .rd-hero-ctl .btn:focus, .kbd-nav .rd-search input:focus { outline: 3px solid #fff; outline-offset: 2px; }
 .kbd-nav .rd-card:focus-within { border-color: #fff; transform: scale(1.03); }
 
