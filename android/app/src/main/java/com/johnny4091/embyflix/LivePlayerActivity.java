@@ -547,6 +547,7 @@ public class LivePlayerActivity extends Activity {
         droppedFrames = 0;
         frameShown = false;
         playingSince = 0;
+        lastRendered = -1;
         loadStartedAt = System.currentTimeMillis();
         tunedAt = android.os.SystemClock.elapsedRealtime();
         awaitingStart = true;
@@ -620,6 +621,22 @@ public class LivePlayerActivity extends Activity {
     private long playingSince = 0;
     private boolean stallSwitch = false, frameShown = false;
     /** The device's decoder gave no picture (or said it can't): let the slower software video decoder try. Only once per player. */
+    /** The picture stopped for this long while the sound carries on: the device's decoder is stuck, so the software one gets a go. */
+    private static final long FROZEN_VIDEO_MS = 4000;
+    private long lastRendered = -1, renderedChangedAt = 0;
+    /** A picture that showed once and then stands still (seen on Fire OS 7 sticks): the frames the screen got stopped growing. */
+    private void checkVideoMoving() {
+        if (player == null || !player.isPlaying() || !frameShown) { lastRendered = -1; return; }
+        androidx.media3.exoplayer.DecoderCounters dc = player.getVideoDecoderCounters();
+        if (dc == null) return;
+        dc.ensureUpdated();
+        long now = System.currentTimeMillis(), n = dc.renderedOutputBufferCount;
+        if (lastRendered < 0 || n != lastRendered) { lastRendered = n; renderedChangedAt = now; return; }
+        if (now - renderedChangedAt > FROZEN_VIDEO_MS) {
+            if (softwareVideoOff) useSoftwareVideoNow("picture stopped moving for 4 s");
+            renderedChangedAt = now; // wait another stretch before looking again
+        }
+    }
     private void useSoftwareVideoNow(String why) {
         if (!softwareVideoOff || player == null) return;
         softwareVideoOff = false;
@@ -639,6 +656,7 @@ public class LivePlayerActivity extends Activity {
             if (player == null) return;
             Channel wc = channels.isEmpty() ? null : channels.get(index);
             boolean backupLeft = wc != null && wc.altUsed < wc.alts.size();
+            checkVideoMoving();
             // Sound but no picture: the stick's own decoder can't show this channel (or is stuck), so try the software one.
             if (softwareVideoOff && !frameShown && playingSince > 0 && System.currentTimeMillis() - playingSince > SOFT_VIDEO_AFTER_MS) useSoftwareVideoNow("sound for 5 s and no picture");
             if (player.getPlayWhenReady() && player.getPlaybackState() == Player.STATE_BUFFERING
