@@ -11850,10 +11850,10 @@
       autoFocus(inp);
     });
   }
-  const guardRestartNow = async (out) => {
+  const guardRestartNow = async (out, path = '/restart-guard') => {
     const say = (t, cls = '') => { if (out) { out.className = 'live-result ' + cls; out.textContent = t; } };
     say('Restarting the guard…');
-    try { await guard('/danger/restart-guard', { method: 'POST' }); } catch (e) { say(e.message, 'bad'); return false; }
+    try { await guard(path, { method: 'POST' }); } catch (e) { say(e.message, 'bad'); return false; }
     const back = await waitForGuardBack();
     say(back ? `The guard is back${typeof back === 'string' ? ' (version ' + back + ')' : ''}.` : 'The guard has not answered after 90 seconds. Check the PC: the "Aurora Guard" task may need to be started.', back ? 'good' : 'bad');
     return !!back;
@@ -11869,10 +11869,55 @@
       b.disabled = true; await guardRestartNow($('[data-gr-out]', box)); b.disabled = false;
     });
   }
+  // The Dangerous tab's own 6-digit PIN (Guard 1.65.0).
+  function dangerPinPad(body, isCurrent) {
+    body.innerHTML = `<section class="admin-card pin-card"><h2>🔒 Dangerous <small>Locked</small></h2><p class="muted">Enter the 6-digit PIN to open the Dangerous tab.</p>
+      <input type="password" class="st-note-input pin-input" data-dpin inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" aria-label="6-digit PIN" placeholder="••••••">
+      <div class="m-actions"><button class="btn btn-white" data-dpin-go>Unlock</button></div><div class="live-result" data-dpin-out></div></section>`;
+    const input = $('[data-dpin]', body), out = $('[data-dpin-out]', body);
+    const go = async () => {
+      if (!/^\d{6}$/.test(input.value)) { out.className = 'live-result bad'; out.textContent = 'Type the 6 digits.'; return; }
+      try { await guard('/danger-pin/unlock', { method: 'POST', body: { pin: input.value } }); if (isCurrent()) adminDanger(body, isCurrent); }
+      catch (e) { input.value = ''; out.className = 'live-result bad'; out.textContent = e.message; autoFocus(input); }
+    };
+    input.addEventListener('input', () => { input.value = input.value.replace(/\D/g, '').slice(0, 6); if (input.value.length === 6) go(); });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    $('[data-dpin-go]', body).addEventListener('click', go);
+    autoFocus(input);
+  }
+  // First time (no PIN yet) or changing it (the current PIN is asked for too).
+  function dangerPinSetup(body, isCurrent, change) {
+    body.innerHTML = `<section class="admin-card pin-card"><h2>${change ? 'Change the PIN' : '🔒 Set a PIN for the Dangerous tab'}</h2>
+      <p class="muted">${change ? '' : 'Nothing in this tab works until you set a 6-digit PIN. '}It is asked again after 15 quiet minutes, and 5 wrong tries lock it for 15 minutes. If you forget it, set "resetDangerPin": true in the guard's config.json, restart the guard, then set it back to false.</p>
+      ${change ? '<label class="admin-field"><span>Current PIN</span><input type="password" class="st-note-input" data-cur inputmode="numeric" maxlength="6" autocomplete="off"></label>' : ''}
+      <label class="admin-field"><span>New PIN (6 digits)</span><input type="password" class="st-note-input" data-new inputmode="numeric" maxlength="6" autocomplete="off"></label>
+      <label class="admin-field"><span>New PIN again</span><input type="password" class="st-note-input" data-new2 inputmode="numeric" maxlength="6" autocomplete="off"></label>
+      <div class="m-actions"><button class="btn btn-white" data-save>${change ? 'Change PIN' : 'Set PIN'}</button>${change ? '<button class="btn btn-gray" data-cancel>Cancel</button>' : ''}</div><div class="live-result" data-out></div></section>`;
+    const out = $('[data-out]', body);
+    $$('input', body).forEach((el) => el.addEventListener('input', () => { el.value = el.value.replace(/\D/g, '').slice(0, 6); }));
+    $('[data-cancel]', body)?.addEventListener('click', () => adminDanger(body, isCurrent));
+    $('[data-save]', body).addEventListener('click', async () => {
+      const a = $('[data-new]', body).value, b = $('[data-new2]', body).value;
+      if (!/^\d{6}$/.test(a)) { out.className = 'live-result bad'; out.textContent = 'The PIN must be exactly 6 digits.'; return; }
+      if (a !== b) { out.className = 'live-result bad'; out.textContent = 'The two PINs are not the same.'; return; }
+      try { await guard('/danger-pin', { method: 'PUT', body: { pin: a, current: $('[data-cur]', body)?.value || '' } }); toast(change ? 'PIN changed' : 'PIN set', 2500); if (isCurrent()) adminDanger(body, isCurrent); }
+      catch (e) { out.className = 'live-result bad'; out.textContent = e.message; }
+    });
+    autoFocus($('[data-cur]', body) || $('[data-new]', body));
+  }
   async function adminDanger(body, isCurrent) {
     if (!guardEnabled) return needGuard(body, 'Dangerous');
+    let pin = null;
+    try { pin = await guard('/danger-pin'); } catch (e) {
+      if (isCurrent()) body.innerHTML = `<section class="admin-card"><h2>Dangerous</h2><p class="live-result bad">${e.status === 404 ? 'This needs Aurora Guard 1.65.0 or newer. Update the guard in Admin, Server health.' : esc(e.message)}</p></section>`;
+      return;
+    }
+    if (!isCurrent()) return;
+    if (!pin.set) { dangerPinSetup(body, isCurrent, false); return; }
+    if (!pin.unlocked) { dangerPinPad(body, isCurrent); return; }
     let info = {};
     try { info = await guard('/danger'); } catch (e) {
+      if (e.status === 423) { if (isCurrent()) adminDanger(body, isCurrent); return; }
       if (isCurrent()) body.innerHTML = `<section class="admin-card"><h2>Dangerous</h2><p class="live-result bad">${e.status === 404 ? 'This needs Aurora Guard 1.64.0 or newer. Update the guard in Admin, Server health.' : esc(e.message)}</p></section>`;
       return;
     }
@@ -11911,7 +11956,10 @@
     body.innerHTML = `<section class="admin-card dng-warn"><h2>⚠ Dangerous <small>Careful: these act right away</small></h2>
       <p class="muted">Every button asks you to confirm, and the worst ones ask you to type a word. Each one is written to the Audit log with your name. Guard ${esc(info.version)}, running for ${esc(up)}${info.supervised ? '' : '. <b>This guard was not started by its own watcher</b>, so Restart the guard will ask you to restart the task on the PC instead'}.</p></section>
       ${GROUPS.map(([name, rows]) => `<section class="admin-card"><h2>${esc(name)}</h2><div class="admin-list">${rows.map(([id, title, text, sev, label]) => `<div class="admin-row dng-row"><div class="admin-row-main"><strong>${esc(title)}</strong><div class="muted">${esc(text)}</div></div><button class="btn ${sev ? 'btn-red' : 'btn-gray'}" data-dng="${id}">${esc(label)}</button></div>`).join('')}</div></section>`).join('')}
+      <section class="admin-card"><h2>The PIN</h2><div class="m-actions"><button class="btn btn-gray" data-dlock>Lock now</button><button class="btn btn-gray" data-dchange>Change the PIN</button></div></section>
       <div class="live-result" data-dng-out aria-live="polite"></div>`;
+    $('[data-dlock]', body).addEventListener('click', async () => { try { await guard('/danger-pin/lock', { method: 'POST' }); } catch { /* locks itself anyway */ } if (isCurrent()) adminDanger(body, isCurrent); });
+    $('[data-dchange]', body).addEventListener('click', () => dangerPinSetup(body, isCurrent, true));
     const out = $('[data-dng-out]', body);
     const run = async (row) => {
       const [id, title, text, sev, label, word] = row;
@@ -11919,17 +11967,14 @@
       else if (sev === 1) { if (!(await confirmAction(title + '?', text, label))) return false; }
       out.className = 'live-result'; out.innerHTML = '<div class="spinner"></div>';
       try {
-        if (id === 'restart-guard') return await guardRestartNow(out);
-        if (id === 'rollback') { const r = await guard('/update/rollback', { method: 'POST' }); out.className = 'live-result good'; out.textContent = (r.run?.error) || 'Going back and restarting. Admin may not answer for about a minute.'; return true; }
-        if (id === 'close-all' || id === 'open-all') {
-          const cur = await guard('/maintenance', { params: { userId: state.userId } }).catch(() => ({}));
-          const tabs = {}; if (id === 'close-all') for (const [k] of MAINT_TABS) tabs[k] = true;
-          await guard('/maintenance', { method: 'PUT', body: { tabs, message: cur.message || '', back: cur.back || '' } });
-          refreshMaintenance(); out.className = 'live-result good'; out.textContent = id === 'close-all' ? 'Everything is closed for customers.' : 'Everything is open.'; return true;
-        }
+        if (id === 'restart-guard') return await guardRestartNow(out, '/danger/restart-guard');
         const r = await guard('/danger/' + id, { method: 'POST' });
+        if (id === 'close-all' || id === 'open-all') refreshMaintenance();
         out.className = 'live-result good'; out.textContent = r.message || 'Done.'; return true;
-      } catch (e) { out.className = 'live-result bad'; out.textContent = e.message; return false; }
+      } catch (e) {
+        if (e.status === 423) { toast('The PIN timed out. Enter it again.', 3000); if (isCurrent()) adminDanger(body, isCurrent); return false; }
+        out.className = 'live-result bad'; out.textContent = e.message; return false;
+      }
     };
     body.addEventListener('click', async (ev) => {
       const b = ev.target.closest('[data-dng]'); if (!b) return;

@@ -402,6 +402,10 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.65.0
+
+The **Dangerous** tab is behind its own **6-digit PIN**, apart from the Reseller PIN. Until a PIN is set the tab stays shut; the first time, Admin asks you to choose one. It is asked again after 15 quiet minutes, 5 wrong tries lock it for 15 minutes, easy PINs like 123456 or 111111 are refused, and the Dangerous tab has Lock now and Change the PIN buttons. Forgot it: set `"resetDangerPin": true` in config.json, restart the guard, then set it back to false. Every action under `/danger` needs the PIN on the server too, not just in the app (so the tab's go back, close everything and open everything now run as `/danger` actions). The plain **Restart the guard** card in Admin, Server health has no PIN (`POST /restart-guard`). New: `GET`, `PUT` `/danger-pin`, `POST /danger-pin/unlock`, `POST /danger-pin/lock`.
+
 ## 1.64.0
 
 A restart button and a **Dangerous** tab in Admin (Server group). Admin, Server health has a **Restart the guard** card (the guard stops and its watcher starts it again; Admin waits and tells you when it is back; it needs the guard to be started with `node aurora-guard.js`, which is how the Aurora Guard task runs it). The Dangerous tab adds: go back to the previous guard version, save the data now, clear the temporary memory, send a test alert, restart Emby, scan all libraries, stop every stream, sign everyone out (administrators are never touched), close everything for customers with maintenance mode (and open it again), switch Radio off or on for everyone, clear the radio listening history, and clear the activity feed. Each asks to confirm, the hard-to-undo ones ask you to type a word, and each is written to the Audit log. New endpoints (administrators only, never moderators): `GET /danger`, `POST /danger/<action>`.
