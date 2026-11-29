@@ -43,6 +43,7 @@ import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.extractor.DefaultExtractorsFactory;
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
 import androidx.media3.ui.PlayerView;
@@ -121,6 +122,9 @@ public class LivePlayerActivity extends Activity {
     private final long openedAt = System.currentTimeMillis();
 
     private ExoPlayer player;
+    private DefaultTrackSelector videoSelector;
+    /** FFmpeg's video decoder is switched off unless the stick can't decode a channel's video itself (see Decoders). */
+    private boolean softwareVideoOff, softwareVideoUsed;
     private PlayerView playerView;
     private AuroraLoader loader;
     private LinearLayout banner;
@@ -195,6 +199,7 @@ public class LivePlayerActivity extends Activity {
             JSONObject extra = new JSONObject(intent.getStringExtra(EXTRA_REPORT));
             String level = extra.optString("buffer", "medium");
             softwareDecoders = !extra.optString("ffmpeg", "on").equals("off");
+            statsOn = extra.optString("streamInfo", "off").equals("on");
             if (level.equals("small") || level.equals("large")) bufferLevel = level;
             guardUrl = extra.optString("guardUrl", "");
             guardToken = extra.optString("apiKey", "");
@@ -209,6 +214,134 @@ public class LivePlayerActivity extends Activity {
         buildViews();
         buildPlayer();
         tune(index);
+        applyStats();
+    }
+
+
+    // ---------- Stream info panel ----------
+    // Settings > Playback > Stream information (or a long press of OK, or a long press on the picture on a phone) shows what the
+    // player is receiving and decoding: the video and sound format, the decoder, how fast the stream arrives, how much is buffered
+    // and how many frames are dropped. It never shows the stream address's user name or password, only the server's name.
+    private TextView statsView;
+    private boolean statsOn;
+    private String vDecoder = "", aDecoder = "";
+    private long droppedFrames;
+    private final java.util.concurrent.atomic.AtomicLong netBytes = new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.ArrayDeque<long[]> rateSamples = new java.util.ArrayDeque<>();
+
+    private final Runnable statsTick = new Runnable() {
+        @Override public void run() {
+            if (player == null || !statsOn) return;
+            updateStats();
+            handler.postDelayed(this, 1000);
+        }
+    };
+
+    private void toggleStats() {
+        statsOn = !statsOn;
+        applyStats();
+    }
+
+    private void applyStats() {
+        if (statsView == null) return;
+        statsView.setVisibility(statsOn ? View.VISIBLE : View.GONE);
+        handler.removeCallbacks(statsTick);
+        if (statsOn) {
+            rateSamples.clear();
+            updateStats();
+            handler.postDelayed(statsTick, 1000);
+        }
+    }
+
+    private static String niceCodec(String mime, boolean video) {
+        if (mime == null) return "?";
+        switch (mime) {
+            case "video/avc": return "H.264";
+            case "video/hevc": return "H.265 (HEVC)";
+            case "video/mpeg2": return "MPEG-2";
+            case "video/av01": return "AV1";
+            case "video/x-vnd.on2.vp9": return "VP9";
+            case "video/mp4v-es": return "MPEG-4";
+            case "audio/ac3": return "AC-3";
+            case "audio/eac3": return "E-AC-3";
+            case "audio/eac3-joc": return "E-AC-3 (Atmos)";
+            case "audio/mp4a-latm": return "AAC";
+            case "audio/mpeg": return "MP3";
+            case "audio/mpeg-L2": return "MP2";
+            case "audio/vnd.dts": case "audio/vnd.dts.hd": return "DTS";
+            case "audio/true-hd": return "TrueHD";
+            default: return mime.substring(mime.indexOf('/') + 1);
+        }
+    }
+
+    private static String kind(String decoderName) {
+        if (decoderName == null || decoderName.isEmpty()) return "";
+        String n = decoderName.toLowerCase(java.util.Locale.US);
+        boolean soft = n.contains("ffmpeg") || n.contains("avcodec") || n.contains("ffdec") || n.startsWith("omx.google") || n.startsWith("c2.android") || n.startsWith("c2.google");
+        return (soft ? "software" : "hardware") + ": " + decoderName;
+    }
+
+    private void updateStats() {
+        if (statsView == null || player == null || channels.isEmpty()) return;
+        try {
+            long now = android.os.SystemClock.elapsedRealtime(), bytes = netBytes.get();
+            rateSamples.addLast(new long[]{now, bytes});
+            while (rateSamples.size() > 6) rateSamples.pollFirst();
+            double rate = 0;
+            if (rateSamples.size() >= 2) {
+                long[] first = rateSamples.peekFirst(), last = rateSamples.peekLast();
+                if (last[0] > first[0]) rate = (last[1] - first[1]) * 8000.0 / (last[0] - first[0]);
+            }
+            Channel c = channels.get(index);
+            String host = "";
+            try { android.net.Uri u = android.net.Uri.parse(c.url); host = u.getHost() == null ? "" : u.getHost() + (u.getPort() > 0 ? ":" + u.getPort() : ""); } catch (Exception ignored) { /* no host */ }
+            androidx.media3.common.Format v = player.getVideoFormat(), a = player.getAudioFormat();
+            int st = player.getPlaybackState();
+            String state = st == Player.STATE_READY ? (player.getPlayWhenReady() ? "playing" : "paused") : st == Player.STATE_BUFFERING ? "BUFFERING" : st == Player.STATE_ENDED ? "ended" : "idle";
+            double ahead = player.getTotalBufferedDuration() / 1000.0;
+            StringBuilder s = new StringBuilder();
+            java.util.Locale L = java.util.Locale.US;
+            s.append("STREAM INFO   (long-press OK to hide)\n");
+            s.append("Channel:  ").append(c.name).append(host.isEmpty() ? "" : "  @ " + host).append('\n');
+            s.append(String.format(L, "State:    %s    buffered ahead %.1f s\n", state, ahead));
+            if (v != null) {
+                s.append("Video:    ").append(niceCodec(v.sampleMimeType, true));
+                if (v.width > 0) s.append("  ").append(v.width).append('x').append(v.height);
+                if (v.frameRate > 0) s.append(String.format(L, "  %.0f fps", v.frameRate));
+                long vb = v.bitrate > 0 ? v.bitrate : v.averageBitrate;
+                if (vb > 0) s.append(String.format(L, "  %.1f Mbit/s", vb / 1e6));
+                s.append('\n');
+                if (!vDecoder.isEmpty()) s.append("Decoder:  ").append(kind(vDecoder)).append('\n');
+            } else {
+                s.append("Video:    (none yet)\n");
+            }
+            if (a != null) {
+                s.append("Audio:    ").append(niceCodec(a.sampleMimeType, false));
+                if (a.channelCount > 0) s.append("  ").append(a.channelCount).append(" ch");
+                if (a.sampleRate > 0) s.append("  ").append(a.sampleRate / 1000).append(" kHz");
+                if (!aDecoder.isEmpty()) s.append("   ").append(kind(aDecoder));
+                s.append('\n');
+            }
+            s.append(String.format(L, "Network:  receiving %.1f Mbit/s", rate / 1e6));
+            long need = v != null ? (v.bitrate > 0 ? v.bitrate : v.averageBitrate) : 0;
+            if (need > 0 && rate > 0) s.append(rate < need * 0.9 ? "   TOO SLOW for this stream" : "   fast enough");
+            s.append('\n');
+            long mins = (now - tunedAt) / 60000;
+            s.append(String.format(L, "Dropped frames: %d    Stalls: %d    On this channel: %d min\n", droppedFrames, stalls, mins));
+            s.append("Settings: buffer ").append(bufferLevel).append(", software decoders ").append(softwareDecoders ? "on" : "off")
+                    .append(softwareDecoders ? (softwareVideoUsed ? " (software video in use: this channel's video can't be decoded by the device)" : " (video stays on the device's decoder)") : "").append('\n');
+            String screen = "";
+            try {
+                android.view.Display.Mode m = getWindowManager().getDefaultDisplay().getMode();
+                screen = m.getPhysicalWidth() + "x" + m.getPhysicalHeight() + " @ " + Math.round(m.getRefreshRate()) + " Hz";
+            } catch (Throwable ignored) { /* unknown */ }
+            s.append("Device:   ").append(android.os.Build.MODEL).append(", Android ").append(android.os.Build.VERSION.RELEASE).append(screen.isEmpty() ? "" : ", " + screen);
+            String text = s.toString();
+            statsView.setText(text);
+            android.util.Log.i("AuroraLive", "StreamInfo " + text.replace('\n', '|'));
+        } catch (Throwable t) {
+            statsView.setText("STREAM INFO\nCould not read the player: " + t);
+        }
     }
 
     // ---------- Player ----------
@@ -241,6 +374,13 @@ public class LivePlayerActivity extends Activity {
                 .setConnectTimeoutMs(anyBackups ? 8000 : 15000)
                 .setReadTimeoutMs(anyBackups ? 12000 : 20000);
         httpFactory = http;
+        // Counts what really arrives from the provider (the stream info panel shows it as Mbit/s).
+        http.setTransferListener(new androidx.media3.datasource.TransferListener() {
+            @Override public void onTransferInitializing(androidx.media3.datasource.DataSource source, androidx.media3.datasource.DataSpec dataSpec, boolean isNetwork) { }
+            @Override public void onTransferStart(androidx.media3.datasource.DataSource source, androidx.media3.datasource.DataSpec dataSpec, boolean isNetwork) { }
+            @Override public void onBytesTransferred(androidx.media3.datasource.DataSource source, androidx.media3.datasource.DataSpec dataSpec, boolean isNetwork, int bytesTransferred) { if (isNetwork) netBytes.addAndGet(bytesTransferred); }
+            @Override public void onTransferEnd(androidx.media3.datasource.DataSource source, androidx.media3.datasource.DataSpec dataSpec, boolean isNetwork) { }
+        });
         // Live video arrives in real time, so the cushion built up before playback starts (and again after a
         // stall) is all there is to ride out a slow moment. 2 seconds was too little; the viewer picks the size
         // in Settings → Playback → Live TV buffer (Medium by default), trading channel-change speed for smoothness.
@@ -257,7 +397,9 @@ public class LivePlayerActivity extends Activity {
                 .build();
         // If a TV box's preferred video decoder can't handle a channel, try its others rather than failing.
         DefaultRenderersFactory renderers = Decoders.factory(this, softwareDecoders);
+        videoSelector = new DefaultTrackSelector(this);
         player = new ExoPlayer.Builder(this, renderers)
+                .setTrackSelector(videoSelector)
                 .setLoadControl(loadControl)
                 .setAudioAttributes(new androidx.media3.common.AudioAttributes.Builder()
                         .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true) // pause for a call, play nicely with other apps
@@ -270,13 +412,39 @@ public class LivePlayerActivity extends Activity {
                         new DefaultExtractorsFactory().setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES
                                 | DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)))
                 .build();
+        softwareVideoOff = softwareDecoders && Decoders.keepVideoOnHardware(player, videoSelector);
         player.addAnalyticsListener(new androidx.media3.exoplayer.analytics.AnalyticsListener() {
             @Override
             public void onBandwidthEstimate(androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime eventTime, int totalLoadTimeMs, long totalBytesLoaded, long bitrateEstimate) {
                 lastBps = bitrateEstimate;
             }
+
+            @Override
+            public void onVideoDecoderInitialized(androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime eventTime, String decoderName, long initializedTimestampMs, long initializationDurationMs) {
+                vDecoder = decoderName;
+            }
+
+            @Override
+            public void onAudioDecoderInitialized(androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime eventTime, String decoderName, long initializedTimestampMs, long initializationDurationMs) {
+                aDecoder = decoderName;
+            }
+
+            @Override
+            public void onDroppedVideoFrames(androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime eventTime, int droppedFrames, long elapsedMs) {
+                LivePlayerActivity.this.droppedFrames += droppedFrames;
+            }
         });
         player.addListener(new Player.Listener() {
+            @Override
+            public void onTracksChanged(androidx.media3.common.Tracks tracks) {
+                // The stick's own decoders can't play this channel's video at all: only now is the (slow) software video decoder allowed.
+                if (softwareVideoOff && tracks.containsType(C.TRACK_TYPE_VIDEO) && !tracks.isTypeSupported(C.TRACK_TYPE_VIDEO, true)) {
+                    softwareVideoOff = false;
+                    softwareVideoUsed = true;
+                    Decoders.allowSoftwareVideo(player, videoSelector);
+                }
+            }
+
             @Override
             public void onPlaybackStateChanged(int state) {
                 // Count stalls while watching (not the start of a channel), for the app log.
@@ -314,6 +482,7 @@ public class LivePlayerActivity extends Activity {
     }
 
     private void releasePlayer() {
+        handler.removeCallbacks(statsTick);
         handler.removeCallbacks(retryRunnable);
         handler.removeCallbacks(watchdog);
         if (player == null) return;
@@ -366,6 +535,7 @@ public class LivePlayerActivity extends Activity {
         if (c.altUsed > 0) { c.url = c.baseUrl; c.altUsed = 0; c.triedOther = false; }
         if (httpFactory != null) httpFactory.setUserAgent(userAgent);
         wasReady = false; // a new channel loading isn't a stall
+        droppedFrames = 0;
         frameShown = false;
         loadStartedAt = System.currentTimeMillis();
         tunedAt = android.os.SystemClock.elapsedRealtime();
@@ -656,6 +826,7 @@ public class LivePlayerActivity extends Activity {
         playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER); // the Aurora loader below replaces the built-in circle
         playerView.setKeepScreenOn(true);
         playerView.setOnClickListener(v -> toggleList());
+        playerView.setOnLongClickListener(v -> { toggleStats(); return true; });
         root.addView(playerView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         loader = new AuroraLoader(this);
         root.addView(loader, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
@@ -696,6 +867,20 @@ public class LivePlayerActivity extends Activity {
         status.setVisibility(View.GONE);
         status.setOnClickListener(v -> { if (failed) retryNow(); }); // tap on a phone
         root.addView(status, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+        // Stream information, top left (hidden unless switched on).
+        statsView = text(12, Color.parseColor("#E8EDFF"), false);
+        statsView.setTypeface(android.graphics.Typeface.MONOSPACE);
+        statsView.setPadding(dp(14), dp(10), dp(14), dp(10));
+        GradientDrawable statsBg = new GradientDrawable();
+        statsBg.setColor(Color.parseColor("#CC000000"));
+        statsBg.setCornerRadius(dp(10));
+        statsView.setBackground(statsBg);
+        statsView.setVisibility(View.GONE);
+        statsView.setOnClickListener(v -> toggleStats());
+        FrameLayout.LayoutParams statsLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+        statsLp.setMargins(dp(24), dp(PlayerUi.isTv(this) ? 24 : 72), 0, 0);
+        root.addView(statsView, statsLp);
 
         // Typed channel number, top right.
         numberEntry = text(40, Color.WHITE, true);
@@ -1053,6 +1238,8 @@ public class LivePlayerActivity extends Activity {
         // Closing early (no channels): nothing on screen to steer.
         if (listPanel == null || event.getAction() != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event);
         int code = event.getKeyCode();
+        // Holding OK shows or hides the stream information (the list that the first press opened closes again).
+        if (event.isLongPress() && (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER)) { if (listOpen()) hideList(); toggleStats(); return true; }
         if (listOpen()) {
             if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_ESCAPE) {
                 hideList();
