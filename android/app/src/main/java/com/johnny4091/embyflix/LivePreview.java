@@ -21,6 +21,7 @@ import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.extractor.DefaultExtractorsFactory;
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
 import androidx.media3.ui.AspectRatioFrameLayout;
@@ -108,7 +109,9 @@ final class LivePreview {
                 .setPrioritizeTimeOverSizeThresholds(false)
                 .build();
         DefaultRenderersFactory renderers = Decoders.factory(activity, software);
+        final DefaultTrackSelector selector = new DefaultTrackSelector(activity);
         player = new ExoPlayer.Builder(activity, renderers)
+                .setTrackSelector(selector)
                 .setLoadControl(load)
                 .setAudioAttributes(new androidx.media3.common.AudioAttributes.Builder()
                         .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
@@ -118,7 +121,17 @@ final class LivePreview {
                         new DefaultExtractorsFactory().setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES
                                 | DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)))
                 .build();
+        final boolean[] softwareVideoOff = { software && Decoders.keepVideoOnHardware(player, selector) };
         player.addListener(new Player.Listener() {
+            @Override
+            public void onTracksChanged(androidx.media3.common.Tracks tracks) {
+                // The device's own decoders can't play this channel's video at all: only now is the (slow) software video decoder allowed.
+                if (softwareVideoOff[0] && player != null && tracks.containsType(C.TRACK_TYPE_VIDEO) && !tracks.isTypeSupported(C.TRACK_TYPE_VIDEO, true)) {
+                    softwareVideoOff[0] = false;
+                    Decoders.allowSoftwareVideo(player, selector);
+                }
+            }
+
             @Override
             public void onPlayerError(androidx.media3.common.PlaybackException error) {
                 // A preview doesn't retry or show errors: it is dropped, and the page says so beside the box.

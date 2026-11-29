@@ -43,6 +43,7 @@ import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.extractor.DefaultExtractorsFactory;
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
 import androidx.media3.ui.PlayerView;
@@ -121,6 +122,9 @@ public class LivePlayerActivity extends Activity {
     private final long openedAt = System.currentTimeMillis();
 
     private ExoPlayer player;
+    private DefaultTrackSelector videoSelector;
+    /** FFmpeg's video decoder is switched off unless the stick can't decode a channel's video itself (see Decoders). */
+    private boolean softwareVideoOff, softwareVideoUsed;
     private PlayerView playerView;
     private AuroraLoader loader;
     private LinearLayout banner;
@@ -324,7 +328,8 @@ public class LivePlayerActivity extends Activity {
             s.append('\n');
             long mins = (now - tunedAt) / 60000;
             s.append(String.format(L, "Dropped frames: %d    Stalls: %d    On this channel: %d min\n", droppedFrames, stalls, mins));
-            s.append("Settings: buffer ").append(bufferLevel).append(", software decoders ").append(softwareDecoders ? "on" : "off").append('\n');
+            s.append("Settings: buffer ").append(bufferLevel).append(", software decoders ").append(softwareDecoders ? "on" : "off")
+                    .append(softwareDecoders ? (softwareVideoUsed ? " (software video in use: this channel's video can't be decoded by the device)" : " (video stays on the device's decoder)") : "").append('\n');
             String screen = "";
             try {
                 android.view.Display.Mode m = getWindowManager().getDefaultDisplay().getMode();
@@ -392,7 +397,9 @@ public class LivePlayerActivity extends Activity {
                 .build();
         // If a TV box's preferred video decoder can't handle a channel, try its others rather than failing.
         DefaultRenderersFactory renderers = Decoders.factory(this, softwareDecoders);
+        videoSelector = new DefaultTrackSelector(this);
         player = new ExoPlayer.Builder(this, renderers)
+                .setTrackSelector(videoSelector)
                 .setLoadControl(loadControl)
                 .setAudioAttributes(new androidx.media3.common.AudioAttributes.Builder()
                         .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true) // pause for a call, play nicely with other apps
@@ -405,6 +412,7 @@ public class LivePlayerActivity extends Activity {
                         new DefaultExtractorsFactory().setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES
                                 | DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)))
                 .build();
+        softwareVideoOff = softwareDecoders && Decoders.keepVideoOnHardware(player, videoSelector);
         player.addAnalyticsListener(new androidx.media3.exoplayer.analytics.AnalyticsListener() {
             @Override
             public void onBandwidthEstimate(androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime eventTime, int totalLoadTimeMs, long totalBytesLoaded, long bitrateEstimate) {
@@ -427,6 +435,16 @@ public class LivePlayerActivity extends Activity {
             }
         });
         player.addListener(new Player.Listener() {
+            @Override
+            public void onTracksChanged(androidx.media3.common.Tracks tracks) {
+                // The stick's own decoders can't play this channel's video at all: only now is the (slow) software video decoder allowed.
+                if (softwareVideoOff && tracks.containsType(C.TRACK_TYPE_VIDEO) && !tracks.isTypeSupported(C.TRACK_TYPE_VIDEO, true)) {
+                    softwareVideoOff = false;
+                    softwareVideoUsed = true;
+                    Decoders.allowSoftwareVideo(player, videoSelector);
+                }
+            }
+
             @Override
             public void onPlaybackStateChanged(int state) {
                 // Count stalls while watching (not the start of a channel), for the app log.
