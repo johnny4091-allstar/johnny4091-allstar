@@ -769,6 +769,7 @@ public class MainActivity extends Activity {
         }
     }
 
+    @SuppressLint("InlinedApi") // only reached when canInstallPackages() is false, which never happens below Android 8
     private void installPendingApk() {
         File apk = pendingApk;
         if (apk == null) return;
