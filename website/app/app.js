@@ -1940,6 +1940,53 @@
     return best ? getItem(best.Id) : null;
   }
 
+  // Subtitles from the internet (Guard 1.66.0): search by language, pick one, and it joins the title's own subtitle list.
+  function openSubtitleFinder(item, { onAdded } = {}) {
+    if (!item || $('#subs-find')) return;
+    const start = (state.user?.Configuration || {}).SubtitleLanguagePreference || 'eng';
+    const title = item.Type === 'Episode' ? `${item.SeriesName || ''} ${episodeLabel(item)}`.trim() : item.Name;
+    const back = document.createElement('div');
+    back.id = 'subs-find'; back.className = 'sf-back'; back.setAttribute('role', 'dialog'); back.setAttribute('aria-modal', 'true'); back.setAttribute('aria-label', 'Find subtitles online');
+    back.innerHTML = `<div class="sf-card"><button class="sf-x" type="button" data-sf="close" aria-label="Close">&times;</button>
+      <h2>Find subtitles online</h2><p class="muted">${esc(title)}</p>
+      <div class="sf-row"><label class="sf-lang"><span>Language</span><select data-sf-lang>${LANGUAGES.filter(([v]) => v).map(([v, l]) => `<option value="${esc(v)}"${v === start ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+        <button class="btn btn-white" type="button" data-sf="go" data-autofocus>Search</button></div>
+      <div class="sf-out" aria-live="polite"></div></div>`;
+    document.body.appendChild(back);
+    const out = $('.sf-out', back);
+    const close = () => back.remove();
+    const say = (html) => { out.innerHTML = html; };
+    let busy = false;
+    back.addEventListener('click', async (e) => {
+      if (e.target === back || e.target.closest('[data-sf="close"]')) { close(); return; }
+      if (busy) return;
+      if (e.target.closest('[data-sf="go"]')) {
+        busy = true; say('<div class="spinner"></div>');
+        try {
+          const r = await guard('/subtitles/search', { method: 'POST', body: { itemId: item.Id, language: $('[data-sf-lang]', back).value }, params: { userId: state.userId } });
+          const list = r.results || [];
+          say(list.length ? list.map((x, i) => `<button class="sf-item" type="button" data-sf-pick="${i}"><b>${esc(x.name || 'Subtitle')}</b><small>${esc([x.provider, (x.format || '').toUpperCase(), x.hash ? 'matches this file' : '', x.hearing ? 'for the hard of hearing' : '', x.downloads ? x.downloads.toLocaleString() + ' downloads' : ''].filter(Boolean).join(' · '))}</small></button>`).join('')
+            : '<p class="muted">No subtitles found in that language. Try another language.</p>');
+          back._list = list;
+          autoFocus($('.sf-item', back) || $('[data-sf="go"]', back));
+        } catch (er) { say(`<p class="live-result bad">${esc(er.message)}</p>`); }
+        busy = false; return;
+      }
+      const pick = e.target.closest('[data-sf-pick]');
+      if (pick) {
+        const x = (back._list || [])[Number(pick.dataset.sfPick)]; if (!x) return;
+        busy = true; say('<div class="spinner"></div><p class="muted">Adding the subtitle…</p>');
+        try {
+          await guard('/subtitles/download', { method: 'POST', body: { itemId: item.Id, subtitleId: x.id }, params: { userId: state.userId } });
+          rowCache.clear(); close();
+          toast('Subtitle added. Choose it under Subtitles when you play.', 4500);
+          if (onAdded) onAdded();
+        } catch (er) { say(`<p class="live-result bad">${esc(er.message)}</p>`); busy = false; }
+      }
+    });
+    autoFocus($('[data-sf="go"]', back));
+  }
+
   async function openDetails(id, { focusEpisode, seasonId, hint } = {}) {
     const token = ++modalToken;
     const modal = $('#modal'), content = $('#modal-content');
@@ -1988,6 +2035,7 @@
             ${resumeTicks ? `<button class="btn btn-gray" data-act="restart">Start Over</button>` : ''}
             ${dlSupported() && downloadsAllowed() && !isSeries && !kidsOn() ? '<button class="btn btn-gray" data-act="download">Download</button>' : ''}
             ${hasTrailer(item) ? `<button class="btn btn-gray" data-act="trailer">${ICONS.film} Trailer</button>` : ''}
+            ${guardEnabled && !kidsOn() ? '<button class="btn btn-gray" data-act="subs">Subtitles</button>' : ''}
             <button class="circle-btn" data-act="fav" title="Add to Favorites"></button>
             <button class="circle-btn" data-act="played" title="Mark as watched"></button>
           </div>
@@ -2064,6 +2112,7 @@
       };
       if (token !== modalToken) return;
       setTarget(target);
+      $('[data-act="subs"]', content)?.addEventListener('click', () => openSubtitleFinder(target || item));
       playBtn.addEventListener('click', async () => {
         if (target) return playItem(target);
         playItem(item);
@@ -2072,6 +2121,7 @@
       renderSeasons(extra, item, seasonId || target?.SeasonId, target?.Id, token);
     } else {
       playBtn.addEventListener('click', () => playItem(item));
+      $('[data-act="subs"]', content)?.addEventListener('click', () => openSubtitleFinder(item));
       $('[data-act="restart"]', content)?.addEventListener('click', () => playItem(item, { startTicks: 0 }));
       renderSimilar(extra, item, token);
     }
@@ -4125,6 +4175,15 @@
   }
   const sleepLeft = () => (radio.sleepAt ? Math.max(1, Math.round((radio.sleepAt - Date.now()) / 60000)) : 0);
 
+  // Repaint a box only when its content changed, and give the remote's focus back to the same button afterwards (a rebuilt button drops it).
+  function setHtmlKeepFocus(box, html) {
+    if (box._sig === html) return;
+    box._sig = html;
+    const a = document.activeElement, inside = !!a && a !== box && box.contains(a);
+    const key = inside ? (a.dataset && a.dataset.r ? `[data-r="${a.dataset.r}"]` : a.classList.length ? '.' + a.classList[0] : '') : '';
+    box.innerHTML = html;
+    if (key) { const el = $(key, box); if (el) { if (nav.on) focusEl(el); else el.focus({ preventScroll: true }); } }
+  }
   // Which tiles are playing: a light touch so a remote's focus stays where it is.
   function radioMarkTiles() {
     $$('.rd-row').forEach((r) => {
@@ -4148,9 +4207,9 @@
       });
     }
     const st = radio.st;
-    mini.innerHTML = `<button class="rd-mini-main" type="button" aria-label="Open the radio player">${radioLogo(st, 'sm')}<span class="rd-mini-tx"><b>${esc(st.name)}</b><small class="${radio.error ? 'bad' : ''}">${esc(radioStatus())}${sleepLeft() ? ' · sleep in ' + sleepLeft() + ' min' : ''}</small></span>${radio.playing ? '<span class="rd-eq" aria-hidden="true"><i></i><i></i><i></i></span>' : ''}</button>
+    setHtmlKeepFocus(mini, `<button class="rd-mini-main" type="button" aria-label="Open the radio player">${radioLogo(st, 'sm')}<span class="rd-mini-tx"><b>${esc(st.name)}</b><small class="${radio.error ? 'bad' : ''}">${esc(radioStatus())}${sleepLeft() ? ' · sleep in ' + sleepLeft() + ' min' : ''}</small></span>${radio.playing ? '<span class="rd-eq" aria-hidden="true"><i></i><i></i><i></i></span>' : ''}</button>
       <button class="rd-mini-btn" type="button" data-r="toggle" aria-label="${radio.playing || radio.loading ? 'Pause' : 'Play'}">${radio.playing || radio.loading ? '❚❚' : '▶'}</button>
-      <button class="rd-mini-btn" type="button" data-r="stop" aria-label="Stop the radio">✕</button>`;
+      <button class="rd-mini-btn" type="button" data-r="stop" aria-label="Stop the radio">✕</button>`);
     radioMarkTiles(); paintRadioHero();
     if ($('#radio-full')) paintRadioSheet();
   }
@@ -4196,8 +4255,8 @@
         <span class="rd-art">${radioLogo(s, 'art')}<span class="rd-go" aria-hidden="true">${on && radio.playing ? '<span class="rd-eq"><i></i><i></i><i></i></span>' : '▶'}</span>${s.own ? '<span class="rd-badge">Aurora pick</span>' : ''}</span>
         <span class="rd-tx"><b>${esc(s.name)}</b><small>${esc([s.genre, s.bitrate ? s.bitrate + ' kbps' : ''].filter(Boolean).join(' · ') || 'Live radio')}</small></span>
       </button>
-      <button class="rd-heart" type="button" data-rd-fav="${key === 'data-rd-rp' ? 'r' + idx : idx}" aria-pressed="${fav}" aria-label="${fav ? 'Remove from favorites' : 'Add to favorites'}">${fav ? '♥' : '♡'}</button>
-      ${isAdmin() && !s.own && String(s.id).startsWith('rb:') ? `<button class="rd-hide" type="button" data-rd-hide="${idx}" title="Hide this station from everyone">Hide</button>` : ''}</div>`;
+      ${nav.tv ? (fav ? '<span class="rd-heart rd-heart-on" aria-hidden="true">♥</span>' : '') /* on a TV the heart is only a mark: Save is in the banner and the full player, so the remote goes straight from tile to tile */ : `<button class="rd-heart" type="button" data-rd-fav="${key === 'data-rd-rp' ? 'r' + idx : idx}" aria-pressed="${fav}" aria-label="${fav ? 'Remove from favorites' : 'Add to favorites'}">${fav ? '♥' : '♡'}</button>`}
+      ${isAdmin() && !nav.tv && !s.own && String(s.id).startsWith('rb:') ? `<button class="rd-hide" type="button" data-rd-hide="${idx}" title="Hide this station from everyone">Hide</button>` : ''}</div>`;
   };
   const radioStationList = (list, key = 'data-rd-play') => list.map((s, i) => radioTile(s, key, i)).join('');
   const RADIO_ICONS = { '': '📻', __fav: '♥', sports: '🏈', news: '📰', talk: '🎙', pop: '🎵', rock: '🎸', country: '🤠', jazz: '🎷', latino: '💃', 'hip hop': '🎤', classical: '🎻' };
@@ -4220,14 +4279,14 @@
       heroEl.style.setProperty('--h', h);
       heroEl.className = 'rd-hero' + (st && radio.playing ? ' live' : '');
       if (st) {
-        heroEl.innerHTML = `<div class="rd-hero-art">${radioLogo(st, 'hero')}</div>
+        setHtmlKeepFocus(heroEl, `<div class="rd-hero-art">${radioLogo(st, 'hero')}</div>
           <div class="rd-hero-tx"><span class="rd-kick">${radio.playing ? '<span class="rd-eq"><i></i><i></i><i></i></span> NOW PLAYING' : radio.loading ? 'CONNECTING' : 'PAUSED'}</span>
             <h2>${esc(st.name)}</h2><p class="${radio.error ? 'bad' : ''}">${esc(radio.error || (radio.playing ? (radio.title || 'Live radio' + (st.genre ? ' · ' + st.genre : '')) : st.genre || 'Live radio'))}</p>
-            <div class="rd-hero-ctl"><button class="btn btn-white" type="button" data-r="toggle">${radio.playing || radio.loading ? '❚❚ Pause' : '▶ Play'}</button><button class="btn btn-gray" type="button" data-r="fav" aria-pressed="${isRadioFav(st)}">${isRadioFav(st) ? '♥ Saved' : '♡ Save'}</button><button class="btn btn-gray" type="button" data-r="open">${sleepLeft() ? '☾ ' + sleepLeft() + ' min' : '☾ Sleep timer'}</button></div></div>`;
+            <div class="rd-hero-ctl"><button class="btn btn-white" type="button" data-r="toggle">${radio.playing || radio.loading ? '❚❚ Pause' : '▶ Play'}</button><button class="btn btn-gray" type="button" data-r="fav" aria-pressed="${isRadioFav(st)}">${isRadioFav(st) ? '♥ Saved' : '♡ Save'}</button><button class="btn btn-gray" type="button" data-r="open">${sleepLeft() ? '☾ ' + sleepLeft() + ' min' : '☾ Sleep timer'}</button></div></div>`);
       } else {
-        heroEl.innerHTML = `<div class="rd-hero-art">${last ? radioLogo(last, 'hero') : '<span class="rd-hero-icon" aria-hidden="true">📻</span>'}</div>
+        setHtmlKeepFocus(heroEl, `<div class="rd-hero-art">${last ? radioLogo(last, 'hero') : '<span class="rd-hero-icon" aria-hidden="true">📻</span>'}</div>
           <div class="rd-hero-tx"><span class="rd-kick">LIVE RADIO</span><h2>${last ? 'Pick up where you left off' : 'Listen live'}</h2><p>${last ? esc(last.name) : 'Free internet radio: sports talk, news, music and more. Choose a station below.'}</p>
-            ${last ? '<div class="rd-hero-ctl"><button class="btn btn-white" type="button" data-r="resume">▶ Play</button></div>' : ''}</div>`;
+            ${last ? '<div class="rd-hero-ctl"><button class="btn btn-white" type="button" data-r="resume">▶ Play</button></div>' : ''}</div>`);
       }
     };
     paintRadioList = () => {
@@ -5944,7 +6003,7 @@
 
   // ---------- Settings ----------
   // Device settings live in this browser/app; language and subtitle choices are saved to the Emby account.
-  const PREF_DEFAULTS = { guidePreview: 'on', splashSound: 'on', autoplay: 'on', stillWatching: 'on', subSize: 'm', subBg: 'semi', subColor: 'white', subEdge: 'shadow', allowShots: 'off', player: 'aurora', liveBuffer: 'medium', appLock: 'off', showsAsIs: 'on', ffmpeg: 'on', skipGuess: 'on', theme: 'aurora', menuSide: 'off', streamInfo: 'off' };
+  const PREF_DEFAULTS = { guidePreview: 'on', splashSound: 'on', autoplay: 'on', stillWatching: 'on', subSize: 'm', subBg: 'semi', subColor: 'white', subEdge: 'shadow', allowShots: 'off', player: 'aurora', liveBuffer: 'medium', appLock: 'off', showsAsIs: 'on', ffmpeg: 'on', skipGuess: 'on', theme: 'aurora', menuSide: 'off', streamInfo: 'off', preferEnglish: 'on' };
   // Playback settings the admin set for everyone (Admin → Playback). A value set there wins over the viewer's own.
   const PLAYBACK_PREFS = 'aurora-playback';
   let playbackCfg = (() => { try { return JSON.parse(store.get('ef.playbackCfg') || '{}') || {}; } catch { return {}; } })();
@@ -5992,6 +6051,25 @@
     ['Smart', 'Only when the audio is in another language'], ['Always', 'Always on'],
     ['OnlyForced', 'Only forced subtitles (signs and foreign dialogue)'], ['None', 'Off'], ['Default', "Use the file's default"],
   ];
+  // Which audio language to use: the one picked in Settings, else English (unless switched off).
+  function audioPrefLang() {
+    const cfg = state.user?.Configuration || {};
+    return cfg.AudioLanguagePreference || (getPref('preferEnglish') !== 'off' ? 'eng' : '');
+  }
+  const LANG2 = { eng: 'en', spa: 'es', fre: 'fr', fra: 'fr', ger: 'de', deu: 'de', ita: 'it', por: 'pt', dut: 'nl', nld: 'nl', swe: 'sv', nor: 'no', dan: 'da', fin: 'fi', pol: 'pl', rus: 'ru', ukr: 'uk', tur: 'tr', gre: 'el', ell: 'el', ara: 'ar', heb: 'he', hin: 'hi', jpn: 'ja', kor: 'ko', chi: 'zh', zho: 'zh', tha: 'th', vie: 'vi' };
+  const sameLang = (a, b) => { a = String(a || '').toLowerCase(); b = String(b || '').toLowerCase(); return !!a && !!b && (a === b || LANG2[a] === b || LANG2[b] === a || (!!LANG2[a] && LANG2[a] === LANG2[b])); };
+  // The audio track to switch to: one in the wanted language, when the file's own first choice is a different language.
+  function preferredAudioIndex(source) {
+    const want = audioPrefLang();
+    const audio = (source?.MediaStreams || []).filter((x) => x.Type === 'Audio');
+    if (!want || audio.length < 2) return null;
+    const match = audio.filter((x) => sameLang(x.Language, want) && !/commentary|descri/i.test(`${x.Title || ''} ${x.DisplayTitle || ''}`));
+    if (!match.length) return null;
+    const def = audio.find((x) => x.Index === source.DefaultAudioStreamIndex);
+    if (def && match.includes(def)) return null; // already playing it
+    match.sort((a, b) => (b.Channels || 0) - (a.Channels || 0));
+    return match[0].Index;
+  }
   const LANGUAGES = [
     ['', 'Default'], ['eng', 'English'], ['spa', 'Spanish'], ['fre', 'French'], ['ger', 'German'], ['ita', 'Italian'],
     ['por', 'Portuguese'], ['dut', 'Dutch'], ['swe', 'Swedish'], ['nor', 'Norwegian'], ['dan', 'Danish'], ['fin', 'Finnish'],
@@ -6312,6 +6390,7 @@
       <section class="settings-section">
         <h2>Language &amp; subtitles <small>Saved to ${user?.Name ? esc(user.Name) + "'s" : 'your'} account</small></h2>
         ${settingRow('Audio language', 'Pick this language when a title has more than one.', selectHtml('audioLang', langs(cfg.AudioLanguagePreference), cfg.AudioLanguagePreference || ''))}
+        ${settingRow('English audio', 'If a title has an English track, use it, unless you picked another audio language above.', selectHtml('preferEnglish', [['on', 'On'], ['off', 'Off']], getPref('preferEnglish')))}
         ${settingRow('Subtitles', 'When subtitles turn on by themselves.', selectHtml('subMode', SUBTITLE_MODES.map(([v, l]) => [v, l]), cfg.SubtitleMode || 'Default'))}
         ${settingRow('Subtitle language', null, selectHtml('subLang', langs(cfg.SubtitleLanguagePreference), cfg.SubtitleLanguagePreference || ''))}
       </section>
@@ -11852,10 +11931,10 @@
       autoFocus(inp);
     });
   }
-  const guardRestartNow = async (out) => {
+  const guardRestartNow = async (out, path = '/restart-guard') => {
     const say = (t, cls = '') => { if (out) { out.className = 'live-result ' + cls; out.textContent = t; } };
     say('Restarting the guard…');
-    try { await guard('/danger/restart-guard', { method: 'POST' }); } catch (e) { say(e.message, 'bad'); return false; }
+    try { await guard(path, { method: 'POST' }); } catch (e) { say(e.message, 'bad'); return false; }
     const back = await waitForGuardBack();
     say(back ? `The guard is back${typeof back === 'string' ? ' (version ' + back + ')' : ''}.` : 'The guard has not answered after 90 seconds. Check the PC: the "Aurora Guard" task may need to be started.', back ? 'good' : 'bad');
     return !!back;
@@ -11871,10 +11950,55 @@
       b.disabled = true; await guardRestartNow($('[data-gr-out]', box)); b.disabled = false;
     });
   }
+  // The Dangerous tab's own 6-digit PIN (Guard 1.65.0).
+  function dangerPinPad(body, isCurrent) {
+    body.innerHTML = `<section class="admin-card pin-card"><h2>🔒 Dangerous <small>Locked</small></h2><p class="muted">Enter the 6-digit PIN to open the Dangerous tab.</p>
+      <input type="password" class="st-note-input pin-input" data-dpin inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" aria-label="6-digit PIN" placeholder="••••••">
+      <div class="m-actions"><button class="btn btn-white" data-dpin-go>Unlock</button></div><div class="live-result" data-dpin-out></div></section>`;
+    const input = $('[data-dpin]', body), out = $('[data-dpin-out]', body);
+    const go = async () => {
+      if (!/^\d{6}$/.test(input.value)) { out.className = 'live-result bad'; out.textContent = 'Type the 6 digits.'; return; }
+      try { await guard('/danger-pin/unlock', { method: 'POST', body: { pin: input.value } }); if (isCurrent()) adminDanger(body, isCurrent); }
+      catch (e) { input.value = ''; out.className = 'live-result bad'; out.textContent = e.message; autoFocus(input); }
+    };
+    input.addEventListener('input', () => { input.value = input.value.replace(/\D/g, '').slice(0, 6); if (input.value.length === 6) go(); });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    $('[data-dpin-go]', body).addEventListener('click', go);
+    autoFocus(input);
+  }
+  // First time (no PIN yet) or changing it (the current PIN is asked for too).
+  function dangerPinSetup(body, isCurrent, change) {
+    body.innerHTML = `<section class="admin-card pin-card"><h2>${change ? 'Change the PIN' : '🔒 Set a PIN for the Dangerous tab'}</h2>
+      <p class="muted">${change ? '' : 'Nothing in this tab works until you set a 6-digit PIN. '}It is asked again after 15 quiet minutes, and 5 wrong tries lock it for 15 minutes. If you forget it, set "resetDangerPin": true in the guard's config.json, restart the guard, then set it back to false.</p>
+      ${change ? '<label class="admin-field"><span>Current PIN</span><input type="password" class="st-note-input" data-cur inputmode="numeric" maxlength="6" autocomplete="off"></label>' : ''}
+      <label class="admin-field"><span>New PIN (6 digits)</span><input type="password" class="st-note-input" data-new inputmode="numeric" maxlength="6" autocomplete="off"></label>
+      <label class="admin-field"><span>New PIN again</span><input type="password" class="st-note-input" data-new2 inputmode="numeric" maxlength="6" autocomplete="off"></label>
+      <div class="m-actions"><button class="btn btn-white" data-save>${change ? 'Change PIN' : 'Set PIN'}</button>${change ? '<button class="btn btn-gray" data-cancel>Cancel</button>' : ''}</div><div class="live-result" data-out></div></section>`;
+    const out = $('[data-out]', body);
+    $$('input', body).forEach((el) => el.addEventListener('input', () => { el.value = el.value.replace(/\D/g, '').slice(0, 6); }));
+    $('[data-cancel]', body)?.addEventListener('click', () => adminDanger(body, isCurrent));
+    $('[data-save]', body).addEventListener('click', async () => {
+      const a = $('[data-new]', body).value, b = $('[data-new2]', body).value;
+      if (!/^\d{6}$/.test(a)) { out.className = 'live-result bad'; out.textContent = 'The PIN must be exactly 6 digits.'; return; }
+      if (a !== b) { out.className = 'live-result bad'; out.textContent = 'The two PINs are not the same.'; return; }
+      try { await guard('/danger-pin', { method: 'PUT', body: { pin: a, current: $('[data-cur]', body)?.value || '' } }); toast(change ? 'PIN changed' : 'PIN set', 2500); if (isCurrent()) adminDanger(body, isCurrent); }
+      catch (e) { out.className = 'live-result bad'; out.textContent = e.message; }
+    });
+    autoFocus($('[data-cur]', body) || $('[data-new]', body));
+  }
   async function adminDanger(body, isCurrent) {
     if (!guardEnabled) return needGuard(body, 'Dangerous');
+    let pin = null;
+    try { pin = await guard('/danger-pin'); } catch (e) {
+      if (isCurrent()) body.innerHTML = `<section class="admin-card"><h2>Dangerous</h2><p class="live-result bad">${e.status === 404 ? 'This needs Aurora Guard 1.65.0 or newer. Update the guard in Admin, Server health.' : esc(e.message)}</p></section>`;
+      return;
+    }
+    if (!isCurrent()) return;
+    if (!pin.set) { dangerPinSetup(body, isCurrent, false); return; }
+    if (!pin.unlocked) { dangerPinPad(body, isCurrent); return; }
     let info = {};
     try { info = await guard('/danger'); } catch (e) {
+      if (e.status === 423) { if (isCurrent()) adminDanger(body, isCurrent); return; }
       if (isCurrent()) body.innerHTML = `<section class="admin-card"><h2>Dangerous</h2><p class="live-result bad">${e.status === 404 ? 'This needs Aurora Guard 1.64.0 or newer. Update the guard in Admin, Server health.' : esc(e.message)}</p></section>`;
       return;
     }
@@ -11913,7 +12037,10 @@
     body.innerHTML = `<section class="admin-card dng-warn"><h2>⚠ Dangerous <small>Careful: these act right away</small></h2>
       <p class="muted">Every button asks you to confirm, and the worst ones ask you to type a word. Each one is written to the Audit log with your name. Guard ${esc(info.version)}, running for ${esc(up)}${info.supervised ? '' : '. <b>This guard was not started by its own watcher</b>, so Restart the guard will ask you to restart the task on the PC instead'}.</p></section>
       ${GROUPS.map(([name, rows]) => `<section class="admin-card"><h2>${esc(name)}</h2><div class="admin-list">${rows.map(([id, title, text, sev, label]) => `<div class="admin-row dng-row"><div class="admin-row-main"><strong>${esc(title)}</strong><div class="muted">${esc(text)}</div></div><button class="btn ${sev ? 'btn-red' : 'btn-gray'}" data-dng="${id}">${esc(label)}</button></div>`).join('')}</div></section>`).join('')}
+      <section class="admin-card"><h2>The PIN</h2><div class="m-actions"><button class="btn btn-gray" data-dlock>Lock now</button><button class="btn btn-gray" data-dchange>Change the PIN</button></div></section>
       <div class="live-result" data-dng-out aria-live="polite"></div>`;
+    $('[data-dlock]', body).addEventListener('click', async () => { try { await guard('/danger-pin/lock', { method: 'POST' }); } catch { /* locks itself anyway */ } if (isCurrent()) adminDanger(body, isCurrent); });
+    $('[data-dchange]', body).addEventListener('click', () => dangerPinSetup(body, isCurrent, true));
     const out = $('[data-dng-out]', body);
     const run = async (row) => {
       const [id, title, text, sev, label, word] = row;
@@ -11921,17 +12048,14 @@
       else if (sev === 1) { if (!(await confirmAction(title + '?', text, label))) return false; }
       out.className = 'live-result'; out.innerHTML = '<div class="spinner"></div>';
       try {
-        if (id === 'restart-guard') return await guardRestartNow(out);
-        if (id === 'rollback') { const r = await guard('/update/rollback', { method: 'POST' }); out.className = 'live-result good'; out.textContent = (r.run?.error) || 'Going back and restarting. Admin may not answer for about a minute.'; return true; }
-        if (id === 'close-all' || id === 'open-all') {
-          const cur = await guard('/maintenance', { params: { userId: state.userId } }).catch(() => ({}));
-          const tabs = {}; if (id === 'close-all') for (const [k] of MAINT_TABS) tabs[k] = true;
-          await guard('/maintenance', { method: 'PUT', body: { tabs, message: cur.message || '', back: cur.back || '' } });
-          refreshMaintenance(); out.className = 'live-result good'; out.textContent = id === 'close-all' ? 'Everything is closed for customers.' : 'Everything is open.'; return true;
-        }
+        if (id === 'restart-guard') return await guardRestartNow(out, '/danger/restart-guard');
         const r = await guard('/danger/' + id, { method: 'POST' });
+        if (id === 'close-all' || id === 'open-all') refreshMaintenance();
         out.className = 'live-result good'; out.textContent = r.message || 'Done.'; return true;
-      } catch (e) { out.className = 'live-result bad'; out.textContent = e.message; return false; }
+      } catch (e) {
+        if (e.status === 423) { toast('The PIN timed out. Enter it again.', 3000); if (isCurrent()) adminDanger(body, isCurrent); return false; }
+        out.className = 'live-result bad'; out.textContent = e.message; return false;
+      }
     };
     body.addEventListener('click', async (ev) => {
       const b = ev.target.closest('[data-dng]'); if (!b) return;
@@ -12706,6 +12830,14 @@
         return;
       }
       if (!source) throw new Error(info?.ErrorCode || 'No playable media source');
+      // No audio track was picked by hand: use the preferred language (English by default) when the file has it and it isn't the file's own first choice.
+      if (audioIndex == null && !isLive) {
+        const want = preferredAudioIndex(source);
+        // A file played as it is: the native player picks the language itself. Anything else (a browser, or Emby converting) is asked for that track.
+        if (want != null && (!native || source.TranscodingUrl)) {
+          return startPlayItem(rawItem, { startTicks, audioIndex: want, subtitleIndex, forceTranscode: native ? forceTranscode : true, auto, noCap });
+        }
+      }
       player.playSessionId = info.PlaySessionId;
       player.mediaSourceId = source.Id;
       player.source = source;
@@ -12927,7 +13059,7 @@
       introStartMs: ms(player.intro?.start), introEndMs: ms(player.intro?.end), creditsMs: ms(player.creditsAt),
       fallbackSkipMs: player.fallbackSkip ? FALLBACK_SKIP_S * 1000 : 0, fallbackFromMs: FALLBACK_SKIP_FROM * 1000, fallbackUntilMs: FALLBACK_SKIP_UNTIL * 1000,
       nextTitle: next ? episodeLabel(next) : '',
-      audioLang: cfg.AudioLanguagePreference || '', subLang: cfg.SubtitleLanguagePreference || '', subMode: cfg.SubtitleMode || 'Default',
+      audioLang: audioPrefLang(), subLang: cfg.SubtitleLanguagePreference || '', subMode: cfg.SubtitleMode || 'Default',
       report: {
         base: state.server + '/emby', apiKey: state.apiKey, auth: authHeader(), deviceId: state.deviceId,
         itemId: full.Id, mediaSourceId: source.Id, playSessionId: player.playSessionId, playMethod: player.playMethod,
@@ -13295,6 +13427,7 @@
         <div class="tracks-col"><h4>Subtitles</h4>
           ${opt('sub', -1, 'Off', player.subtitleIndex == null || player.subtitleIndex < 0)}
           ${subs.map((s) => opt('sub', s.Index, s.DisplayTitle || s.Language || `Subtitle ${s.Index}`, s.Index === player.subtitleIndex)).join('')}
+          ${player.isLive || !guardEnabled ? '' : '<button class="track-opt" data-subfind="1">Find subtitles online…</button>'}
         </div>
         ${player.isLive ? '' : `<div class="tracks-col"><h4>Speed</h4>
           ${SPEED_OPTIONS.map((r) => opt('speed', r, speedLabel(r), r === player.speed)).join('')}
@@ -13332,6 +13465,11 @@
     let { audioIndex, subtitleIndex, forceTranscode } = player;
     // Picking what's already chosen just closes the panel.
     if (btn.classList.contains('selected')) { closeTracks(); return; }
+    if (btn.dataset.subfind != null) {
+      closeTracks();
+      openSubtitleFinder(item, { onAdded: () => playItem(item, { startTicks, audioIndex: audioIndex ?? undefined, subtitleIndex, forceTranscode }) });
+      return;
+    }
     if (btn.dataset.speed != null) {
       // Speed changes on the spot; no need to restart the stream.
       player.speed = Number(btn.dataset.speed);
@@ -13604,12 +13742,14 @@
 
   function activeLayer() {
     if (ownKbOpen()) return $('#own-kb');
+    if ($('#subs-find')) return $('#subs-find');
     if (isPlayerOpen()) {
       if (stillWatchingVisible()) return $('#still-watching');
       return tracksOpen() ? $('#tracks-panel') : $('#player');
     }
     if (trailerOpen()) return $('#trailer');
     if (!$('#modal').classList.contains('hidden')) return $('#modal');
+    if ($('#radio-full')) return $('#radio-full'); // the full radio player: its buttons are what the remote moves between
     if (!$('#setup').classList.contains('hidden')) return $('#setup');
     return $('#main');
   }
@@ -13628,7 +13768,7 @@
     // Instant scrolling keeps positions settled for the next remote press.
     if (el.closest('#nav')) window.scrollTo({ top: 0 });
     else if (el.closest('[data-nav-zone]')) el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); // scroll the side list, not the page
-    else if (!el.closest('#player')) el.scrollIntoView({ block: 'center', inline: 'nearest' });
+    else if (!el.closest('#player') && !el.closest('#radio-mini')) el.scrollIntoView({ block: 'center', inline: 'nearest' });
   }
 
   function focusInitial(layer = activeLayer()) {
@@ -13683,7 +13823,10 @@
   function moveFocus(dir) {
     const layer = activeLayer();
     const cur = document.activeElement;
-    if (!cur || cur === document.body || !layer.contains(cur)) {
+    // The small radio player at the bottom sits outside the page, but the remote can step down into it and back up.
+    const mini = layer === $('#main') ? $('#radio-mini') : null;
+    const inLayer = (el) => layer.contains(el) || !!(mini && mini.contains(el));
+    if (!cur || cur === document.body || !inLayer(cur)) {
       const back = nav.last;
       if (back && back.isConnected && layer.contains(back) && !back.disabled && back.getBoundingClientRect().width > 1) focusEl(back);
       else focusInitial(layer);
@@ -13699,7 +13842,7 @@
     // Only items near the current one are worth checking: a long grid or guide has thousands, and asking the
     // style of each one on every press made the remote lag on TV boxes.
     const W = window.innerWidth, H = window.innerHeight;
-    for (const el of $$(FOCUSABLE, layer)) {
+    for (const el of [...$$(FOCUSABLE, layer), ...(mini ? $$(FOCUSABLE, mini) : [])]) {
       // A disabled control (a setting the admin locked) reports tabIndex 0 but can't take focus: trying it left the remote stuck.
       if (el.tabIndex < 0 || el.disabled || el === cur || el.contains(cur) || cur.contains(el)) continue;
       const b = el.getBoundingClientRect();
@@ -13884,7 +14027,9 @@
 
   function activate(el) {
     const layer = activeLayer();
-    if (!el || el === document.body || !layer.contains(el)) { focusInitial(layer); return; }
+    // The small radio player sits outside the page, but OK on its buttons must work.
+    const inMini = layer === $('#main') && !!el?.closest?.('#radio-mini');
+    if (!el || el === document.body || !(layer.contains(el) || inMini)) { focusInitial(layer); return; }
     if (isTextInput(el)) { el.focus(); showDeviceKeyboard(); return; }
     if (el.tagName === 'SELECT') {
       try { el.showPicker(); } catch {
@@ -13999,6 +14144,7 @@
     if (trailerOpen()) { closeTrailerWindow(); return true; }
     if ($('#page .tm-guide')?.__closeGroups?.()) return true;
     if (adminMenuOpen()) { setAdminMenu(false); focusEl($('[data-admin-menu]')); return true; }
+    if ($('#subs-find')) { $('#subs-find').remove(); return true; }
     if ($('#radio-full')) { closeRadioSheet(); return true; } // the radio player closes on Back (the radio carries on)
     if ($('.res-news')) return true; // the What's new pop-up closes itself on Back
     if (window.__resTourEnd) { window.__resTourEnd(); return true; } // the reseller panel tour closes on Back

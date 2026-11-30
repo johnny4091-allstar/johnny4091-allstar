@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.64.0';
+const VERSION = '1.66.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -95,6 +95,8 @@ function loadConfig() {
     resellerRulesRequired: true, // a reseller must agree to the rules and regulations before changing anything
     // Set to true (and restart the guard) to remove a forgotten Reseller PIN. Then set it back to false.
     resetResellerPin: false,
+    // Set to true (and restart the guard) to remove a forgotten Dangerous-tab PIN. Then set it back to false.
+    resetDangerPin: false,
     // Admin -> Sharing: flag an account seen on this many different networks in a week, or watching from two networks at once.
     sharingNetworks: 4,
     sharingSimultaneousMinutes: 10,
@@ -307,13 +309,13 @@ function pinIsUnlocked(token) {
 }
 // Checks a PIN with the try limit: 5 wrong tries per sign-in, 10 per internet address and 30 in all, then 15 minutes of waiting
 // (signing in again gives a new token, so the address and the overall count matter too). Returns { ok } or { error, wait, wrong }.
-function pinCheck(token, pin, ip) {
-  const now = Date.now(), keys = [[tokenKey(token), 5], ['ip:' + String(ip || ''), 10], ['all', 30]];
+function pinCheck(token, pin, ip, which) {
+  const ns = which === 'danger' ? 'd:' : '', now = Date.now(), keys = [[ns + tokenKey(token), 5], [ns + 'ip:' + String(ip || ''), 10], [ns + 'all', 30]];
   for (const [k] of keys) { const t = pinTries.get(k); if (t && t.until > now) return { error: `Too many wrong tries. Wait ${Math.ceil((t.until - now) / 60000)} minute${Math.ceil((t.until - now) / 60000) === 1 ? '' : 's'}.`, wait: true }; }
-  const rec = store.resellerPin;
+  const rec = which === 'danger' ? store.dangerPin : store.resellerPin;
   let good = false;
-  if (rec && /^\d{4}$/.test(String(pin))) { try { good = crypto.timingSafeEqual(Buffer.from(pinHash(pin, rec.salt), 'hex'), Buffer.from(rec.hash, 'hex')); } catch { good = false; } }
-  if (good) { pinTries.delete(tokenKey(token)); return { ok: true }; }
+  if (rec && (which === 'danger' ? /^\d{6}$/ : /^\d{4}$/).test(String(pin))) { try { good = crypto.timingSafeEqual(Buffer.from(pinHash(pin, rec.salt), 'hex'), Buffer.from(rec.hash, 'hex')); } catch { good = false; } }
+  if (good) { pinTries.delete(ns + tokenKey(token)); return { ok: true }; }
   let lockedNow = false;
   for (const [k, max] of keys) {
     const t = pinTries.get(k) && pinTries.get(k).since > now - 3600000 ? pinTries.get(k) : { n: 0, until: 0, since: now };
@@ -322,6 +324,16 @@ function pinCheck(token, pin, ip) {
   }
   if (pinTries.size > 500) pinTries.delete(pinTries.keys().next().value);
   return { error: lockedNow ? 'Too many wrong tries. Wait 15 minutes.' : 'That PIN is not right.', wrong: true };
+}
+// The Dangerous tab's own 6-digit PIN (guard 1.65.0). Until one is set the tab stays shut. Asked again after 15 quiet minutes.
+if (cfg.resetDangerPin && store.dangerPin) { delete store.dangerPin; saveStore(); log('The Dangerous-tab PIN was removed (resetDangerPin is on in config.json: set it back to false).'); }
+const DANGER_IDLE_MS = 15 * 60000, dangerUnlocked = new Map();
+function dangerIsUnlocked(token) {
+  if (!store.dangerPin) return false;
+  const k = tokenKey(token), until = dangerUnlocked.get(k);
+  if (!until || until < Date.now()) { dangerUnlocked.delete(k); return false; }
+  dangerUnlocked.set(k, Date.now() + DANGER_IDLE_MS);
+  return true;
 }
 const PIN_LOCKED_PATH = /^\/(resellers(\/|$)|credit-requests(\/|$)|limits(\/|$)|vod\/all$|remind-default$)/; // Resellers, credit requests, and the Users tab's data
 
@@ -4860,6 +4872,38 @@ async function handle(req, res) {
     return send(res, 200, { enabled: c.enabled, stations: c.enabled ? c.stations.filter((s) => (s.teams || []).length).map((s) => radioPublic(s, true)) : [] });
   }
 
+  // Subtitles from the internet (guard 1.66.0). The app asks; the guard searches and downloads through Emby with its own key, so it works for
+  // every account whatever its Emby rights are. Emby needs a subtitle source set up (Emby, Settings, Subtitles: OpenSubtitles).
+  if ((url.pathname === '/subtitles/search' || url.pathname === '/subtitles/download') && req.method === 'POST') {
+    const me = await userOfToken(token, url.searchParams.get('userId'));
+    if (!me) return send(res, 401, { error: 'Not signed in' });
+    let body;
+    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    const itemId = String(body.itemId || '');
+    if (!/^[\w-]{1,64}$/.test(itemId)) return send(res, 400, { error: 'itemId is required' });
+    // The account must be allowed to see this title.
+    try { await emby('GET', `/Users/${me.Id}/Items/${itemId}`, { token }); } catch { return send(res, 403, { error: 'That title is not available to this account.' }); }
+    const noSource = { error: "Subtitle search isn't set up on the server yet. Ask your provider to turn on a subtitle source (OpenSubtitles) in Emby.", setup: true };
+    if (url.pathname === '/subtitles/search') {
+      const lang = String(body.language || 'eng').toLowerCase();
+      if (!/^[a-z]{3}$/.test(lang)) return send(res, 400, { error: 'language must be a three-letter code, like eng' });
+      if (overLimit('subs-search', me.Id, 60, 86400000)) return send(res, 429, { error: 'That is a lot of searches for one day. Try again tomorrow.' });
+      let list;
+      try { list = await emby('GET', `/Items/${itemId}/RemoteSearch/Subtitles/${lang}`, { query: { IsPerfectMatch: 'false' } }); } catch (e) { return send(res, 502, e.status === 404 || e.status === 400 || e.status === 500 ? noSource : { error: `The subtitle search failed: ${e.message}` }); }
+      const out = (Array.isArray(list) ? list : []).filter((s) => s && s.Id).map((s) => ({
+        id: String(s.Id), name: cleanText(s.Name, 140), provider: cleanText(s.ProviderName, 30), format: cleanText(s.Format, 8), lang: cleanText(s.ThreeLetterISOLanguageName || lang, 3),
+        downloads: Number(s.DownloadCount) || 0, rating: Number(s.CommunityRating) || 0, hash: !!s.IsHashMatch, hearing: !!s.IsHearingImpaired,
+      })).sort((a, b) => (b.hash - a.hash) || (b.downloads - a.downloads)).slice(0, 30);
+      return send(res, 200, { results: out });
+    }
+    const subId = String(body.subtitleId || '');
+    if (!subId || subId.length > 600) return send(res, 400, { error: 'subtitleId is required' });
+    if (overLimit('subs-get', me.Id, 15, 86400000)) return send(res, 429, { error: "You've added the most subtitles allowed for one day. Try again tomorrow." });
+    try { await emby('POST', `/Items/${itemId}/RemoteSearch/Subtitles/${encodeURIComponent(subId)}`); } catch (e) { return send(res, 502, e.status === 404 || e.status === 400 ? noSource : { error: `The subtitle could not be added: ${e.message}` }); }
+    log(`${me.Name} added an online subtitle to ${itemId}`);
+    return send(res, 200, { ok: true });
+  }
+
   // Everything else: Emby administrators only.
   if (tooManyFailures(ip)) return send(res, 429, { error: 'Too many failed attempts. Try again in a few minutes.' });
   let admin = false, mod = null;
@@ -4958,6 +5002,46 @@ async function handle(req, res) {
     rollbackUpdate(auditBy); return send(res, 200, { ok: true, ...publicUpdate() });
   }
   // The Dangerous tab (guard 1.64.0): restart things, stop things, sign people out. Administrators only (never moderators), each one written to the audit log.
+  // The plain Restart button in Admin, Server health (no PIN: the same restart is also in the Dangerous tab behind its PIN).
+  if (url.pathname === '/restart-guard' && req.method === 'POST') {
+    if (!SUPERVISED_CHILD) return send(res, 409, { error: 'This guard was not started by its own watcher, so it cannot bring itself back. Restart the "Aurora Guard" task on the PC instead.' });
+    recordAudit(auditBy, 'Restarted the guard'); restartGuard();
+    return send(res, 200, { ok: true, message: 'Restarting. Admin may not answer for about a minute.' });
+  }
+  // The PIN in front of the Dangerous tab (guard 1.65.0): six digits, its own lock, kept apart from the Reseller PIN.
+  if (url.pathname === '/danger-pin' && req.method === 'GET') return send(res, 200, { set: !!store.dangerPin, unlocked: dangerIsUnlocked(token) });
+  if (url.pathname === '/danger-pin/lock' && req.method === 'POST') { dangerUnlocked.delete(tokenKey(token)); return send(res, 200, { ok: true }); }
+  if (url.pathname === '/danger-pin/unlock' && req.method === 'POST') {
+    let body;
+    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    if (!store.dangerPin) return send(res, 409, { error: 'No PIN is set yet.' });
+    const c = pinCheck(token, body.pin, ip, 'danger');
+    if (!c.ok) { if (c.wrong) recordAudit(auditBy, 'Entered a wrong Dangerous-tab PIN'); return send(res, c.wait ? 429 : 403, { error: c.error }); }
+    dangerUnlocked.set(tokenKey(token), Date.now() + DANGER_IDLE_MS);
+    return send(res, 200, { ok: true, unlocked: true });
+  }
+  if (url.pathname === '/danger-pin' && req.method === 'PUT') {
+    let body;
+    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    if (store.dangerPin) { const c = pinCheck(token, body.current, ip, 'danger'); if (!c.ok) return send(res, c.wait ? 429 : 403, { error: c.wrong ? 'The current PIN is not right.' : c.error }); }
+    if (body.pin === null) {
+      if (!store.dangerPin) return send(res, 200, { ok: true, set: false });
+      delete store.dangerPin; dangerUnlocked.clear(); recordAudit(auditBy, 'Removed the Dangerous-tab PIN'); saveStore();
+      return send(res, 200, { ok: true, set: false });
+    }
+    if (!/^\d{6}$/.test(String(body.pin || ''))) return send(res, 400, { error: 'The PIN must be exactly 6 digits.' });
+    if (/^(\d)\1{5}$/.test(body.pin) || '0123456789012345678909876543210'.includes(body.pin)) return send(res, 400, { error: 'That PIN is too easy to guess (like 111111 or 123456). Pick another.' });
+    const had = !!store.dangerPin, salt = crypto.randomBytes(16).toString('hex');
+    store.dangerPin = { salt, hash: pinHash(body.pin, salt), at: Date.now(), by: auditBy };
+    dangerUnlocked.clear(); dangerUnlocked.set(tokenKey(token), Date.now() + DANGER_IDLE_MS);
+    recordAudit(auditBy, had ? 'Changed the Dangerous-tab PIN' : 'Set a Dangerous-tab PIN'); saveStore();
+    return send(res, 200, { ok: true, set: true });
+  }
+  // Everything under /danger needs the PIN: 423 tells the app to show the PIN pad (or the setup form when none is set).
+  if (url.pathname === '/danger' || url.pathname.startsWith('/danger/')) {
+    if (!store.dangerPin) return send(res, 423, { error: 'Set a 6-digit PIN first.', setup: true });
+    if (!dangerIsUnlocked(token)) return send(res, 423, { error: 'Enter the PIN.', setup: false });
+  }
   if (url.pathname === '/danger' && req.method === 'GET') {
     return send(res, 200, { version: VERSION, supervised: SUPERVISED_CHILD, uptime: Math.round(process.uptime()), radioEnabled: radioCfg().enabled, radioListening: radioNow.size, dryRun: !!cfg.dryRun });
   }
@@ -4972,6 +5056,15 @@ async function handle(req, res) {
         if (!SUPERVISED_CHILD) return send(res, 409, { error: 'This guard was not started by its own watcher, so it cannot bring itself back. Restart the "Aurora Guard" task on the PC instead.' });
         recordAudit(auditBy, 'Restarted the guard'); restartGuard();
         return send(res, 200, { ok: true, message: 'Restarting. Admin may not answer for about a minute.' });
+      }
+      if (what === 'rollback') {
+        if (updateRun.busy) return send(res, 409, { error: 'An update is already running.' });
+        rollbackUpdate(auditBy); return send(res, 200, { ok: true, message: 'Going back and restarting. Admin may not answer for about a minute.', ...publicUpdate() });
+      }
+      if (what === 'close-all' || what === 'open-all') {
+        const was = store.maintenance || {}, tabs = {}; if (what === 'close-all') for (const k of MAINT_KEYS) tabs[k] = true;
+        store.maintenance = { tabs, message: was.message || '', back: was.back || '', at: Date.now(), by: auditBy }; saveStore();
+        return done(what === 'close-all' ? 'Closed everything for customers (maintenance mode)' : 'Opened everything (maintenance mode off)');
       }
       if (what === 'restart-emby') { await emby('POST', '/System/Restart'); return done('Restarted Emby'); }
       if (what === 'scan-libraries') { await emby('POST', '/Library/Refresh'); return done('Started a scan of all libraries'); }
