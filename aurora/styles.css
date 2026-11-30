@@ -2366,3 +2366,4 @@ html.tv .rd-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } html.tv .
 .dng-row .btn { flex: none; white-space: nowrap; }
 @media (max-width: 640px) { .dng-row { flex-direction: column; align-items: stretch; } }
 .dng-row .btn-red, .dng-warn ~ section .btn-red { background: #d6354d; color: #fff; } .dng-row .btn-red:hover { background: #ee4a62; }
+.rd-heart-on { display: grid; place-items: center; color: #ff6b81; pointer-events: none; }

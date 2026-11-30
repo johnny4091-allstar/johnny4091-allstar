@@ -4205,7 +4205,7 @@
         <span class="rd-art">${radioLogo(s, 'art')}<span class="rd-go" aria-hidden="true">${on && radio.playing ? '<span class="rd-eq"><i></i><i></i><i></i></span>' : '▶'}</span>${s.own ? '<span class="rd-badge">Aurora pick</span>' : ''}</span>
         <span class="rd-tx"><b>${esc(s.name)}</b><small>${esc([s.genre, s.bitrate ? s.bitrate + ' kbps' : ''].filter(Boolean).join(' · ') || 'Live radio')}</small></span>
       </button>
-      <button class="rd-heart" type="button" data-rd-fav="${key === 'data-rd-rp' ? 'r' + idx : idx}" aria-pressed="${fav}" aria-label="${fav ? 'Remove from favorites' : 'Add to favorites'}">${fav ? '♥' : '♡'}</button>
+      ${nav.tv ? (fav ? '<span class="rd-heart rd-heart-on" aria-hidden="true">♥</span>' : '') /* on a TV the heart is only a mark: Save is in the banner and the full player, so the remote goes straight from tile to tile */ : `<button class="rd-heart" type="button" data-rd-fav="${key === 'data-rd-rp' ? 'r' + idx : idx}" aria-pressed="${fav}" aria-label="${fav ? 'Remove from favorites' : 'Add to favorites'}">${fav ? '♥' : '♡'}</button>`}
       ${isAdmin() && !nav.tv && !s.own && String(s.id).startsWith('rb:') ? `<button class="rd-hide" type="button" data-rd-hide="${idx}" title="Hide this station from everyone">Hide</button>` : ''}</div>`;
   };
   const radioStationList = (list, key = 'data-rd-play') => list.map((s, i) => radioTile(s, key, i)).join('');
