@@ -4125,6 +4125,15 @@
   }
   const sleepLeft = () => (radio.sleepAt ? Math.max(1, Math.round((radio.sleepAt - Date.now()) / 60000)) : 0);
 
+  // Repaint a box only when its content changed, and give the remote's focus back to the same button afterwards (a rebuilt button drops it).
+  function setHtmlKeepFocus(box, html) {
+    if (box._sig === html) return;
+    box._sig = html;
+    const a = document.activeElement, inside = !!a && a !== box && box.contains(a);
+    const key = inside ? (a.dataset && a.dataset.r ? `[data-r="${a.dataset.r}"]` : a.classList.length ? '.' + a.classList[0] : '') : '';
+    box.innerHTML = html;
+    if (key) { const el = $(key, box); if (el) { if (nav.on) focusEl(el); else el.focus({ preventScroll: true }); } }
+  }
   // Which tiles are playing: a light touch so a remote's focus stays where it is.
   function radioMarkTiles() {
     $$('.rd-row').forEach((r) => {
@@ -4148,9 +4157,9 @@
       });
     }
     const st = radio.st;
-    mini.innerHTML = `<button class="rd-mini-main" type="button" aria-label="Open the radio player">${radioLogo(st, 'sm')}<span class="rd-mini-tx"><b>${esc(st.name)}</b><small class="${radio.error ? 'bad' : ''}">${esc(radioStatus())}${sleepLeft() ? ' · sleep in ' + sleepLeft() + ' min' : ''}</small></span>${radio.playing ? '<span class="rd-eq" aria-hidden="true"><i></i><i></i><i></i></span>' : ''}</button>
+    setHtmlKeepFocus(mini, `<button class="rd-mini-main" type="button" aria-label="Open the radio player">${radioLogo(st, 'sm')}<span class="rd-mini-tx"><b>${esc(st.name)}</b><small class="${radio.error ? 'bad' : ''}">${esc(radioStatus())}${sleepLeft() ? ' · sleep in ' + sleepLeft() + ' min' : ''}</small></span>${radio.playing ? '<span class="rd-eq" aria-hidden="true"><i></i><i></i><i></i></span>' : ''}</button>
       <button class="rd-mini-btn" type="button" data-r="toggle" aria-label="${radio.playing || radio.loading ? 'Pause' : 'Play'}">${radio.playing || radio.loading ? '❚❚' : '▶'}</button>
-      <button class="rd-mini-btn" type="button" data-r="stop" aria-label="Stop the radio">✕</button>`;
+      <button class="rd-mini-btn" type="button" data-r="stop" aria-label="Stop the radio">✕</button>`);
     radioMarkTiles(); paintRadioHero();
     if ($('#radio-full')) paintRadioSheet();
   }
@@ -4196,8 +4205,8 @@
         <span class="rd-art">${radioLogo(s, 'art')}<span class="rd-go" aria-hidden="true">${on && radio.playing ? '<span class="rd-eq"><i></i><i></i><i></i></span>' : '▶'}</span>${s.own ? '<span class="rd-badge">Aurora pick</span>' : ''}</span>
         <span class="rd-tx"><b>${esc(s.name)}</b><small>${esc([s.genre, s.bitrate ? s.bitrate + ' kbps' : ''].filter(Boolean).join(' · ') || 'Live radio')}</small></span>
       </button>
-      <button class="rd-heart" type="button" data-rd-fav="${key === 'data-rd-rp' ? 'r' + idx : idx}" aria-pressed="${fav}" aria-label="${fav ? 'Remove from favorites' : 'Add to favorites'}">${fav ? '♥' : '♡'}</button>
-      ${isAdmin() && !s.own && String(s.id).startsWith('rb:') ? `<button class="rd-hide" type="button" data-rd-hide="${idx}" title="Hide this station from everyone">Hide</button>` : ''}</div>`;
+      ${nav.tv ? (fav ? '<span class="rd-heart rd-heart-on" aria-hidden="true">♥</span>' : '') /* on a TV the heart is only a mark: Save is in the banner and the full player, so the remote goes straight from tile to tile */ : `<button class="rd-heart" type="button" data-rd-fav="${key === 'data-rd-rp' ? 'r' + idx : idx}" aria-pressed="${fav}" aria-label="${fav ? 'Remove from favorites' : 'Add to favorites'}">${fav ? '♥' : '♡'}</button>`}
+      ${isAdmin() && !nav.tv && !s.own && String(s.id).startsWith('rb:') ? `<button class="rd-hide" type="button" data-rd-hide="${idx}" title="Hide this station from everyone">Hide</button>` : ''}</div>`;
   };
   const radioStationList = (list, key = 'data-rd-play') => list.map((s, i) => radioTile(s, key, i)).join('');
   const RADIO_ICONS = { '': '📻', __fav: '♥', sports: '🏈', news: '📰', talk: '🎙', pop: '🎵', rock: '🎸', country: '🤠', jazz: '🎷', latino: '💃', 'hip hop': '🎤', classical: '🎻' };
@@ -4220,14 +4229,14 @@
       heroEl.style.setProperty('--h', h);
       heroEl.className = 'rd-hero' + (st && radio.playing ? ' live' : '');
       if (st) {
-        heroEl.innerHTML = `<div class="rd-hero-art">${radioLogo(st, 'hero')}</div>
+        setHtmlKeepFocus(heroEl, `<div class="rd-hero-art">${radioLogo(st, 'hero')}</div>
           <div class="rd-hero-tx"><span class="rd-kick">${radio.playing ? '<span class="rd-eq"><i></i><i></i><i></i></span> NOW PLAYING' : radio.loading ? 'CONNECTING' : 'PAUSED'}</span>
             <h2>${esc(st.name)}</h2><p class="${radio.error ? 'bad' : ''}">${esc(radio.error || (radio.playing ? (radio.title || 'Live radio' + (st.genre ? ' · ' + st.genre : '')) : st.genre || 'Live radio'))}</p>
-            <div class="rd-hero-ctl"><button class="btn btn-white" type="button" data-r="toggle">${radio.playing || radio.loading ? '❚❚ Pause' : '▶ Play'}</button><button class="btn btn-gray" type="button" data-r="fav" aria-pressed="${isRadioFav(st)}">${isRadioFav(st) ? '♥ Saved' : '♡ Save'}</button><button class="btn btn-gray" type="button" data-r="open">${sleepLeft() ? '☾ ' + sleepLeft() + ' min' : '☾ Sleep timer'}</button></div></div>`;
+            <div class="rd-hero-ctl"><button class="btn btn-white" type="button" data-r="toggle">${radio.playing || radio.loading ? '❚❚ Pause' : '▶ Play'}</button><button class="btn btn-gray" type="button" data-r="fav" aria-pressed="${isRadioFav(st)}">${isRadioFav(st) ? '♥ Saved' : '♡ Save'}</button><button class="btn btn-gray" type="button" data-r="open">${sleepLeft() ? '☾ ' + sleepLeft() + ' min' : '☾ Sleep timer'}</button></div></div>`);
       } else {
-        heroEl.innerHTML = `<div class="rd-hero-art">${last ? radioLogo(last, 'hero') : '<span class="rd-hero-icon" aria-hidden="true">📻</span>'}</div>
+        setHtmlKeepFocus(heroEl, `<div class="rd-hero-art">${last ? radioLogo(last, 'hero') : '<span class="rd-hero-icon" aria-hidden="true">📻</span>'}</div>
           <div class="rd-hero-tx"><span class="rd-kick">LIVE RADIO</span><h2>${last ? 'Pick up where you left off' : 'Listen live'}</h2><p>${last ? esc(last.name) : 'Free internet radio: sports talk, news, music and more. Choose a station below.'}</p>
-            ${last ? '<div class="rd-hero-ctl"><button class="btn btn-white" type="button" data-r="resume">▶ Play</button></div>' : ''}</div>`;
+            ${last ? '<div class="rd-hero-ctl"><button class="btn btn-white" type="button" data-r="resume">▶ Play</button></div>' : ''}</div>`);
       }
     };
     paintRadioList = () => {
@@ -13655,6 +13664,7 @@
     }
     if (trailerOpen()) return $('#trailer');
     if (!$('#modal').classList.contains('hidden')) return $('#modal');
+    if ($('#radio-full')) return $('#radio-full'); // the full radio player: its buttons are what the remote moves between
     if (!$('#setup').classList.contains('hidden')) return $('#setup');
     return $('#main');
   }
@@ -13673,7 +13683,7 @@
     // Instant scrolling keeps positions settled for the next remote press.
     if (el.closest('#nav')) window.scrollTo({ top: 0 });
     else if (el.closest('[data-nav-zone]')) el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); // scroll the side list, not the page
-    else if (!el.closest('#player')) el.scrollIntoView({ block: 'center', inline: 'nearest' });
+    else if (!el.closest('#player') && !el.closest('#radio-mini')) el.scrollIntoView({ block: 'center', inline: 'nearest' });
   }
 
   function focusInitial(layer = activeLayer()) {
@@ -13728,7 +13738,10 @@
   function moveFocus(dir) {
     const layer = activeLayer();
     const cur = document.activeElement;
-    if (!cur || cur === document.body || !layer.contains(cur)) {
+    // The small radio player at the bottom sits outside the page, but the remote can step down into it and back up.
+    const mini = layer === $('#main') ? $('#radio-mini') : null;
+    const inLayer = (el) => layer.contains(el) || !!(mini && mini.contains(el));
+    if (!cur || cur === document.body || !inLayer(cur)) {
       const back = nav.last;
       if (back && back.isConnected && layer.contains(back) && !back.disabled && back.getBoundingClientRect().width > 1) focusEl(back);
       else focusInitial(layer);
@@ -13744,7 +13757,7 @@
     // Only items near the current one are worth checking: a long grid or guide has thousands, and asking the
     // style of each one on every press made the remote lag on TV boxes.
     const W = window.innerWidth, H = window.innerHeight;
-    for (const el of $$(FOCUSABLE, layer)) {
+    for (const el of [...$$(FOCUSABLE, layer), ...(mini ? $$(FOCUSABLE, mini) : [])]) {
       // A disabled control (a setting the admin locked) reports tabIndex 0 but can't take focus: trying it left the remote stuck.
       if (el.tabIndex < 0 || el.disabled || el === cur || el.contains(cur) || cur.contains(el)) continue;
       const b = el.getBoundingClientRect();
@@ -13929,7 +13942,9 @@
 
   function activate(el) {
     const layer = activeLayer();
-    if (!el || el === document.body || !layer.contains(el)) { focusInitial(layer); return; }
+    // The small radio player sits outside the page, but OK on its buttons must work.
+    const inMini = layer === $('#main') && !!el?.closest?.('#radio-mini');
+    if (!el || el === document.body || !(layer.contains(el) || inMini)) { focusInitial(layer); return; }
     if (isTextInput(el)) { el.focus(); showDeviceKeyboard(); return; }
     if (el.tagName === 'SELECT') {
       try { el.showPicker(); } catch {
