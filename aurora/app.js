@@ -1940,6 +1940,53 @@
     return best ? getItem(best.Id) : null;
   }
 
+  // Subtitles from the internet (Guard 1.66.0): search by language, pick one, and it joins the title's own subtitle list.
+  function openSubtitleFinder(item, { onAdded } = {}) {
+    if (!item || $('#subs-find')) return;
+    const start = (state.user?.Configuration || {}).SubtitleLanguagePreference || 'eng';
+    const title = item.Type === 'Episode' ? `${item.SeriesName || ''} ${episodeLabel(item)}`.trim() : item.Name;
+    const back = document.createElement('div');
+    back.id = 'subs-find'; back.className = 'sf-back'; back.setAttribute('role', 'dialog'); back.setAttribute('aria-modal', 'true'); back.setAttribute('aria-label', 'Find subtitles online');
+    back.innerHTML = `<div class="sf-card"><button class="sf-x" type="button" data-sf="close" aria-label="Close">&times;</button>
+      <h2>Find subtitles online</h2><p class="muted">${esc(title)}</p>
+      <div class="sf-row"><label class="sf-lang"><span>Language</span><select data-sf-lang>${LANGUAGES.filter(([v]) => v).map(([v, l]) => `<option value="${esc(v)}"${v === start ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+        <button class="btn btn-white" type="button" data-sf="go" data-autofocus>Search</button></div>
+      <div class="sf-out" aria-live="polite"></div></div>`;
+    document.body.appendChild(back);
+    const out = $('.sf-out', back);
+    const close = () => back.remove();
+    const say = (html) => { out.innerHTML = html; };
+    let busy = false;
+    back.addEventListener('click', async (e) => {
+      if (e.target === back || e.target.closest('[data-sf="close"]')) { close(); return; }
+      if (busy) return;
+      if (e.target.closest('[data-sf="go"]')) {
+        busy = true; say('<div class="spinner"></div>');
+        try {
+          const r = await guard('/subtitles/search', { method: 'POST', body: { itemId: item.Id, language: $('[data-sf-lang]', back).value }, params: { userId: state.userId } });
+          const list = r.results || [];
+          say(list.length ? list.map((x, i) => `<button class="sf-item" type="button" data-sf-pick="${i}"><b>${esc(x.name || 'Subtitle')}</b><small>${esc([x.provider, (x.format || '').toUpperCase(), x.hash ? 'matches this file' : '', x.hearing ? 'for the hard of hearing' : '', x.downloads ? x.downloads.toLocaleString() + ' downloads' : ''].filter(Boolean).join(' · '))}</small></button>`).join('')
+            : '<p class="muted">No subtitles found in that language. Try another language.</p>');
+          back._list = list;
+          autoFocus($('.sf-item', back) || $('[data-sf="go"]', back));
+        } catch (er) { say(`<p class="live-result bad">${esc(er.message)}</p>`); }
+        busy = false; return;
+      }
+      const pick = e.target.closest('[data-sf-pick]');
+      if (pick) {
+        const x = (back._list || [])[Number(pick.dataset.sfPick)]; if (!x) return;
+        busy = true; say('<div class="spinner"></div><p class="muted">Adding the subtitle…</p>');
+        try {
+          await guard('/subtitles/download', { method: 'POST', body: { itemId: item.Id, subtitleId: x.id }, params: { userId: state.userId } });
+          rowCache.clear(); close();
+          toast('Subtitle added. Choose it under Subtitles when you play.', 4500);
+          if (onAdded) onAdded();
+        } catch (er) { say(`<p class="live-result bad">${esc(er.message)}</p>`); busy = false; }
+      }
+    });
+    autoFocus($('[data-sf="go"]', back));
+  }
+
   async function openDetails(id, { focusEpisode, seasonId, hint } = {}) {
     const token = ++modalToken;
     const modal = $('#modal'), content = $('#modal-content');
@@ -1988,6 +2035,7 @@
             ${resumeTicks ? `<button class="btn btn-gray" data-act="restart">Start Over</button>` : ''}
             ${dlSupported() && downloadsAllowed() && !isSeries && !kidsOn() ? '<button class="btn btn-gray" data-act="download">Download</button>' : ''}
             ${hasTrailer(item) ? `<button class="btn btn-gray" data-act="trailer">${ICONS.film} Trailer</button>` : ''}
+            ${guardEnabled && !kidsOn() ? '<button class="btn btn-gray" data-act="subs">Subtitles</button>' : ''}
             <button class="circle-btn" data-act="fav" title="Add to Favorites"></button>
             <button class="circle-btn" data-act="played" title="Mark as watched"></button>
           </div>
@@ -2064,6 +2112,7 @@
       };
       if (token !== modalToken) return;
       setTarget(target);
+      $('[data-act="subs"]', content)?.addEventListener('click', () => openSubtitleFinder(target || item));
       playBtn.addEventListener('click', async () => {
         if (target) return playItem(target);
         playItem(item);
@@ -2072,6 +2121,7 @@
       renderSeasons(extra, item, seasonId || target?.SeasonId, target?.Id, token);
     } else {
       playBtn.addEventListener('click', () => playItem(item));
+      $('[data-act="subs"]', content)?.addEventListener('click', () => openSubtitleFinder(item));
       $('[data-act="restart"]', content)?.addEventListener('click', () => playItem(item, { startTicks: 0 }));
       renderSimilar(extra, item, token);
     }
@@ -5953,7 +6003,7 @@
 
   // ---------- Settings ----------
   // Device settings live in this browser/app; language and subtitle choices are saved to the Emby account.
-  const PREF_DEFAULTS = { guidePreview: 'on', splashSound: 'on', autoplay: 'on', stillWatching: 'on', subSize: 'm', subBg: 'semi', subColor: 'white', subEdge: 'shadow', allowShots: 'off', player: 'aurora', liveBuffer: 'medium', appLock: 'off', showsAsIs: 'on', ffmpeg: 'on', skipGuess: 'on', theme: 'aurora', menuSide: 'off', streamInfo: 'off' };
+  const PREF_DEFAULTS = { guidePreview: 'on', splashSound: 'on', autoplay: 'on', stillWatching: 'on', subSize: 'm', subBg: 'semi', subColor: 'white', subEdge: 'shadow', allowShots: 'off', player: 'aurora', liveBuffer: 'medium', appLock: 'off', showsAsIs: 'on', ffmpeg: 'on', skipGuess: 'on', theme: 'aurora', menuSide: 'off', streamInfo: 'off', preferEnglish: 'on' };
   // Playback settings the admin set for everyone (Admin → Playback). A value set there wins over the viewer's own.
   const PLAYBACK_PREFS = 'aurora-playback';
   let playbackCfg = (() => { try { return JSON.parse(store.get('ef.playbackCfg') || '{}') || {}; } catch { return {}; } })();
@@ -6001,6 +6051,25 @@
     ['Smart', 'Only when the audio is in another language'], ['Always', 'Always on'],
     ['OnlyForced', 'Only forced subtitles (signs and foreign dialogue)'], ['None', 'Off'], ['Default', "Use the file's default"],
   ];
+  // Which audio language to use: the one picked in Settings, else English (unless switched off).
+  function audioPrefLang() {
+    const cfg = state.user?.Configuration || {};
+    return cfg.AudioLanguagePreference || (getPref('preferEnglish') !== 'off' ? 'eng' : '');
+  }
+  const LANG2 = { eng: 'en', spa: 'es', fre: 'fr', fra: 'fr', ger: 'de', deu: 'de', ita: 'it', por: 'pt', dut: 'nl', nld: 'nl', swe: 'sv', nor: 'no', dan: 'da', fin: 'fi', pol: 'pl', rus: 'ru', ukr: 'uk', tur: 'tr', gre: 'el', ell: 'el', ara: 'ar', heb: 'he', hin: 'hi', jpn: 'ja', kor: 'ko', chi: 'zh', zho: 'zh', tha: 'th', vie: 'vi' };
+  const sameLang = (a, b) => { a = String(a || '').toLowerCase(); b = String(b || '').toLowerCase(); return !!a && !!b && (a === b || LANG2[a] === b || LANG2[b] === a || (!!LANG2[a] && LANG2[a] === LANG2[b])); };
+  // The audio track to switch to: one in the wanted language, when the file's own first choice is a different language.
+  function preferredAudioIndex(source) {
+    const want = audioPrefLang();
+    const audio = (source?.MediaStreams || []).filter((x) => x.Type === 'Audio');
+    if (!want || audio.length < 2) return null;
+    const match = audio.filter((x) => sameLang(x.Language, want) && !/commentary|descri/i.test(`${x.Title || ''} ${x.DisplayTitle || ''}`));
+    if (!match.length) return null;
+    const def = audio.find((x) => x.Index === source.DefaultAudioStreamIndex);
+    if (def && match.includes(def)) return null; // already playing it
+    match.sort((a, b) => (b.Channels || 0) - (a.Channels || 0));
+    return match[0].Index;
+  }
   const LANGUAGES = [
     ['', 'Default'], ['eng', 'English'], ['spa', 'Spanish'], ['fre', 'French'], ['ger', 'German'], ['ita', 'Italian'],
     ['por', 'Portuguese'], ['dut', 'Dutch'], ['swe', 'Swedish'], ['nor', 'Norwegian'], ['dan', 'Danish'], ['fin', 'Finnish'],
@@ -6321,6 +6390,7 @@
       <section class="settings-section">
         <h2>Language &amp; subtitles <small>Saved to ${user?.Name ? esc(user.Name) + "'s" : 'your'} account</small></h2>
         ${settingRow('Audio language', 'Pick this language when a title has more than one.', selectHtml('audioLang', langs(cfg.AudioLanguagePreference), cfg.AudioLanguagePreference || ''))}
+        ${settingRow('English audio', 'If a title has an English track, use it, unless you picked another audio language above.', selectHtml('preferEnglish', [['on', 'On'], ['off', 'Off']], getPref('preferEnglish')))}
         ${settingRow('Subtitles', 'When subtitles turn on by themselves.', selectHtml('subMode', SUBTITLE_MODES.map(([v, l]) => [v, l]), cfg.SubtitleMode || 'Default'))}
         ${settingRow('Subtitle language', null, selectHtml('subLang', langs(cfg.SubtitleLanguagePreference), cfg.SubtitleLanguagePreference || ''))}
       </section>
@@ -12760,6 +12830,14 @@
         return;
       }
       if (!source) throw new Error(info?.ErrorCode || 'No playable media source');
+      // No audio track was picked by hand: use the preferred language (English by default) when the file has it and it isn't the file's own first choice.
+      if (audioIndex == null && !isLive) {
+        const want = preferredAudioIndex(source);
+        // A file played as it is: the native player picks the language itself. Anything else (a browser, or Emby converting) is asked for that track.
+        if (want != null && (!native || source.TranscodingUrl)) {
+          return startPlayItem(rawItem, { startTicks, audioIndex: want, subtitleIndex, forceTranscode: native ? forceTranscode : true, auto, noCap });
+        }
+      }
       player.playSessionId = info.PlaySessionId;
       player.mediaSourceId = source.Id;
       player.source = source;
@@ -12981,7 +13059,7 @@
       introStartMs: ms(player.intro?.start), introEndMs: ms(player.intro?.end), creditsMs: ms(player.creditsAt),
       fallbackSkipMs: player.fallbackSkip ? FALLBACK_SKIP_S * 1000 : 0, fallbackFromMs: FALLBACK_SKIP_FROM * 1000, fallbackUntilMs: FALLBACK_SKIP_UNTIL * 1000,
       nextTitle: next ? episodeLabel(next) : '',
-      audioLang: cfg.AudioLanguagePreference || '', subLang: cfg.SubtitleLanguagePreference || '', subMode: cfg.SubtitleMode || 'Default',
+      audioLang: audioPrefLang(), subLang: cfg.SubtitleLanguagePreference || '', subMode: cfg.SubtitleMode || 'Default',
       report: {
         base: state.server + '/emby', apiKey: state.apiKey, auth: authHeader(), deviceId: state.deviceId,
         itemId: full.Id, mediaSourceId: source.Id, playSessionId: player.playSessionId, playMethod: player.playMethod,
@@ -13349,6 +13427,7 @@
         <div class="tracks-col"><h4>Subtitles</h4>
           ${opt('sub', -1, 'Off', player.subtitleIndex == null || player.subtitleIndex < 0)}
           ${subs.map((s) => opt('sub', s.Index, s.DisplayTitle || s.Language || `Subtitle ${s.Index}`, s.Index === player.subtitleIndex)).join('')}
+          ${player.isLive || !guardEnabled ? '' : '<button class="track-opt" data-subfind="1">Find subtitles online…</button>'}
         </div>
         ${player.isLive ? '' : `<div class="tracks-col"><h4>Speed</h4>
           ${SPEED_OPTIONS.map((r) => opt('speed', r, speedLabel(r), r === player.speed)).join('')}
@@ -13386,6 +13465,11 @@
     let { audioIndex, subtitleIndex, forceTranscode } = player;
     // Picking what's already chosen just closes the panel.
     if (btn.classList.contains('selected')) { closeTracks(); return; }
+    if (btn.dataset.subfind != null) {
+      closeTracks();
+      openSubtitleFinder(item, { onAdded: () => playItem(item, { startTicks, audioIndex: audioIndex ?? undefined, subtitleIndex, forceTranscode }) });
+      return;
+    }
     if (btn.dataset.speed != null) {
       // Speed changes on the spot; no need to restart the stream.
       player.speed = Number(btn.dataset.speed);
@@ -13658,6 +13742,7 @@
 
   function activeLayer() {
     if (ownKbOpen()) return $('#own-kb');
+    if ($('#subs-find')) return $('#subs-find');
     if (isPlayerOpen()) {
       if (stillWatchingVisible()) return $('#still-watching');
       return tracksOpen() ? $('#tracks-panel') : $('#player');
@@ -14059,6 +14144,7 @@
     if (trailerOpen()) { closeTrailerWindow(); return true; }
     if ($('#page .tm-guide')?.__closeGroups?.()) return true;
     if (adminMenuOpen()) { setAdminMenu(false); focusEl($('[data-admin-menu]')); return true; }
+    if ($('#subs-find')) { $('#subs-find').remove(); return true; }
     if ($('#radio-full')) { closeRadioSheet(); return true; } // the radio player closes on Back (the radio carries on)
     if ($('.res-news')) return true; // the What's new pop-up closes itself on Back
     if (window.__resTourEnd) { window.__resTourEnd(); return true; } // the reseller panel tour closes on Back

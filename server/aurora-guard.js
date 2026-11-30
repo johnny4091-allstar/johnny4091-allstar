@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.65.0';
+const VERSION = '1.66.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -4870,6 +4870,38 @@ async function handle(req, res) {
     if (!me.Policy?.IsAdministrator && !radioAllowed(store.users[me.Id])) return send(res, 200, { enabled: false, stations: [] });
     const c = radioCfg();
     return send(res, 200, { enabled: c.enabled, stations: c.enabled ? c.stations.filter((s) => (s.teams || []).length).map((s) => radioPublic(s, true)) : [] });
+  }
+
+  // Subtitles from the internet (guard 1.66.0). The app asks; the guard searches and downloads through Emby with its own key, so it works for
+  // every account whatever its Emby rights are. Emby needs a subtitle source set up (Emby, Settings, Subtitles: OpenSubtitles).
+  if ((url.pathname === '/subtitles/search' || url.pathname === '/subtitles/download') && req.method === 'POST') {
+    const me = await userOfToken(token, url.searchParams.get('userId'));
+    if (!me) return send(res, 401, { error: 'Not signed in' });
+    let body;
+    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    const itemId = String(body.itemId || '');
+    if (!/^[\w-]{1,64}$/.test(itemId)) return send(res, 400, { error: 'itemId is required' });
+    // The account must be allowed to see this title.
+    try { await emby('GET', `/Users/${me.Id}/Items/${itemId}`, { token }); } catch { return send(res, 403, { error: 'That title is not available to this account.' }); }
+    const noSource = { error: "Subtitle search isn't set up on the server yet. Ask your provider to turn on a subtitle source (OpenSubtitles) in Emby.", setup: true };
+    if (url.pathname === '/subtitles/search') {
+      const lang = String(body.language || 'eng').toLowerCase();
+      if (!/^[a-z]{3}$/.test(lang)) return send(res, 400, { error: 'language must be a three-letter code, like eng' });
+      if (overLimit('subs-search', me.Id, 60, 86400000)) return send(res, 429, { error: 'That is a lot of searches for one day. Try again tomorrow.' });
+      let list;
+      try { list = await emby('GET', `/Items/${itemId}/RemoteSearch/Subtitles/${lang}`, { query: { IsPerfectMatch: 'false' } }); } catch (e) { return send(res, 502, e.status === 404 || e.status === 400 || e.status === 500 ? noSource : { error: `The subtitle search failed: ${e.message}` }); }
+      const out = (Array.isArray(list) ? list : []).filter((s) => s && s.Id).map((s) => ({
+        id: String(s.Id), name: cleanText(s.Name, 140), provider: cleanText(s.ProviderName, 30), format: cleanText(s.Format, 8), lang: cleanText(s.ThreeLetterISOLanguageName || lang, 3),
+        downloads: Number(s.DownloadCount) || 0, rating: Number(s.CommunityRating) || 0, hash: !!s.IsHashMatch, hearing: !!s.IsHearingImpaired,
+      })).sort((a, b) => (b.hash - a.hash) || (b.downloads - a.downloads)).slice(0, 30);
+      return send(res, 200, { results: out });
+    }
+    const subId = String(body.subtitleId || '');
+    if (!subId || subId.length > 600) return send(res, 400, { error: 'subtitleId is required' });
+    if (overLimit('subs-get', me.Id, 15, 86400000)) return send(res, 429, { error: "You've added the most subtitles allowed for one day. Try again tomorrow." });
+    try { await emby('POST', `/Items/${itemId}/RemoteSearch/Subtitles/${encodeURIComponent(subId)}`); } catch (e) { return send(res, 502, e.status === 404 || e.status === 400 ? noSource : { error: `The subtitle could not be added: ${e.message}` }); }
+    log(`${me.Name} added an online subtitle to ${itemId}`);
+    return send(res, 200, { ok: true });
   }
 
   // Everything else: Emby administrators only.
