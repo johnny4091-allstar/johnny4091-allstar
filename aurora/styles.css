@@ -2379,3 +2379,10 @@ html.tv .rd-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } html.tv .
 .sf-item { display: block; width: 100%; text-align: left; margin: 0 0 .5rem; padding: .7rem .9rem; border-radius: 12px; border: 1px solid var(--line); background: var(--bg-3); color: #fff; font: inherit; }
 .sf-item b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .sf-item small { color: var(--muted); }
 .kbd-nav .sf-item:focus, .kbd-nav .sf-x:focus { outline: 3px solid #fff; outline-offset: 2px; }
+
+/* ---------- Admin, customers' app logs ---------- */
+.al-user { border: 1px solid var(--line); border-radius: 12px; margin: 0 0 .5rem; background: var(--bg-3); }
+.al-user > summary { cursor: pointer; padding: .7rem .9rem; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.al-user > summary small { color: var(--muted); flex-basis: 100%; }
+.al-body { padding: 0 .9rem .9rem; } .al-dev { margin: .8rem 0 .3rem; }
+.kbd-nav .al-user > summary:focus { outline: 3px solid #fff; outline-offset: 2px; }
