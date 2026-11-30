@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.66.0';
+const VERSION = '1.67.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -336,6 +336,49 @@ function dangerIsUnlocked(token) {
   return true;
 }
 const PIN_LOCKED_PATH = /^\/(resellers(\/|$)|credit-requests(\/|$)|limits(\/|$)|vod\/all$|remind-default$)/; // Resellers, credit requests, and the Users tab's data
+
+// ---------- Devices' app logs (guard 1.67.0) ----------
+// Each device sends its recent app log (errors, warnings and notable events) now and then, so an administrator can read any customer's log in
+// Admin, App log without asking them to send it. Kept in its own file (data/applogs.json): a few days, a few devices per account, a few dozen lines each.
+const APPLOG_FILE = path.join(cfg.dataDir, 'applogs.json');
+const APPLOG_KEEP = 80, APPLOG_DEVICES = 3, APPLOG_DAYS = 14, APPLOG_USERS = 3000;
+let appLogs = {}; // userId -> { name, devices: { key: { device, version, at, entries: [{ t, level, msg }] } } }
+try { appLogs = JSON.parse(fs.readFileSync(APPLOG_FILE, 'utf8')) || {}; } catch (e) { if (e.code !== 'ENOENT') log('Could not read', APPLOG_FILE, '-', e.message); }
+let appLogsDirty = false;
+function saveAppLogs() {
+  if (!appLogsDirty) return;
+  appLogsDirty = false;
+  try { const tmp = APPLOG_FILE + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(appLogs)); fs.renameSync(tmp, APPLOG_FILE); } catch (e) { appLogsDirty = true; log('Could not save', APPLOG_FILE, '-', e.message); }
+}
+setInterval(saveAppLogs, 60000).unref();
+// Keys, tokens and passwords must never be kept in a log, even one that slipped into a message.
+const scrubLog = (t) => String(t || '').replace(/([?&;\s"'](?:api_?key|apikey|token|access_?token|x-emby-token|pw|password|pin)[=:]\s*)[^&\s"'<>]+/gi, '$1…').replace(/\b[0-9a-f]{32}\b/gi, '…');
+function noteAppLog(me, body) {
+  const device = cleanText(body.device, 40) || 'Device', key = String(body.deviceId || device).replace(/[^\w-]/g, '').slice(0, 40) || 'device';
+  const entries = (Array.isArray(body.entries) ? body.entries : []).slice(-APPLOG_KEEP).map((e) => ({
+    t: Math.min(Date.now() + 60000, Math.max(0, Number(e && e.t) || 0)), level: e && (e.level === 'error' || e.level === 'warn') ? e.level : 'info', msg: scrubLog(cleanText(e && e.msg, 400)),
+  })).filter((e) => e.t && e.msg);
+  if (!entries.length) return 0;
+  const u = appLogs[me.Id] = appLogs[me.Id] || { name: '', devices: {} };
+  u.name = me.Name || u.name;
+  const d = u.devices[key] = u.devices[key] || { device, version: '', at: 0, entries: [] };
+  d.device = device; d.version = cleanText(body.version, 20); d.at = Date.now();
+  const seen = new Set(d.entries.map((e) => e.t + '|' + e.msg));
+  for (const e of entries) if (!seen.has(e.t + '|' + e.msg)) d.entries.push(e);
+  const cutoff = Date.now() - APPLOG_DAYS * 86400000;
+  d.entries = d.entries.filter((e) => e.t > cutoff).sort((a, b) => a.t - b.t).slice(-APPLOG_KEEP);
+  const keys = Object.keys(u.devices).sort((a, b) => u.devices[b].at - u.devices[a].at);
+  for (const k of keys.slice(APPLOG_DEVICES)) delete u.devices[k];
+  const ids = Object.keys(appLogs);
+  if (ids.length > APPLOG_USERS) { ids.sort((a, b) => Math.max(0, ...Object.values(appLogs[a].devices).map((x) => x.at)) - Math.max(0, ...Object.values(appLogs[b].devices).map((x) => x.at))); for (const id of ids.slice(0, ids.length - APPLOG_USERS)) delete appLogs[id]; }
+  appLogsDirty = true;
+  return entries.length;
+}
+const appLogSummary = () => Object.entries(appLogs).map(([userId, u]) => {
+  const devs = Object.values(u.devices || {});
+  const week = Date.now() - 7 * 86400000, all = devs.flatMap((d) => d.entries || []);
+  return { userId, name: u.name || '', devices: devs.map((d) => ({ device: d.device, version: d.version, at: d.at })), errors: all.filter((e) => e.level === 'error' && e.t > week).length, warnings: all.filter((e) => e.level === 'warn' && e.t > week).length, at: Math.max(0, ...devs.map((d) => d.at)) };
+}).filter((x) => x.devices.length).sort((a, b) => (b.errors + b.warnings > 0) - (a.errors + a.warnings > 0) || b.at - a.at);
 
 // ---------- Channel reports and the TV provider's API ----------
 // The provider's API key is set from Aurora's Admin screen and kept ONLY here (data/provider.json, readable by the
@@ -4872,6 +4915,16 @@ async function handle(req, res) {
     return send(res, 200, { enabled: c.enabled, stations: c.enabled ? c.stations.filter((s) => (s.teams || []).length).map((s) => radioPublic(s, true)) : [] });
   }
 
+  // A device sends its recent app log (guard 1.67.0).
+  if (url.pathname === '/applog' && req.method === 'POST') {
+    const me = await userOfToken(token, url.searchParams.get('userId'));
+    if (!me) return send(res, 401, { error: 'Not signed in' });
+    if (overLimit('applog', me.Id, 24, 3600000)) return send(res, 429, { error: 'Slow down.' });
+    let body;
+    try { body = await readBody(req, 256 * 1024); } catch (e) { return send(res, 400, { error: e.message }); }
+    return send(res, 200, { ok: true, kept: noteAppLog(me, body) });
+  }
+
   // Subtitles from the internet (guard 1.66.0). The app asks; the guard searches and downloads through Emby with its own key, so it works for
   // every account whatever its Emby rights are. Emby needs a subtitle source set up (Emby, Settings, Subtitles: OpenSubtitles).
   if ((url.pathname === '/subtitles/search' || url.pathname === '/subtitles/download') && req.method === 'POST') {
@@ -5502,6 +5555,15 @@ async function handle(req, res) {
 
   // ----- Radio (administrator, guard 1.63.0) -----
 
+  // Administrators read any account's app log (guard 1.67.0).
+  if (url.pathname === '/applogs' && req.method === 'GET') return send(res, 200, { users: appLogSummary() });
+  const alMatch = url.pathname.match(/^\/applogs\/([\w-]{1,64})$/);
+  if (alMatch && req.method === 'GET') {
+    const u = appLogs[alMatch[1]];
+    if (!u) return send(res, 404, { error: 'Nothing is kept for that account yet.' });
+    return send(res, 200, { userId: alMatch[1], name: u.name, devices: Object.values(u.devices).sort((a, b) => b.at - a.at).map((d) => ({ device: d.device, version: d.version, at: d.at, entries: d.entries.slice().reverse() })) });
+  }
+  if (alMatch && req.method === 'DELETE') { delete appLogs[alMatch[1]]; appLogsDirty = true; saveAppLogs(); recordAudit(auditBy, 'Cleared the stored app log of ' + (alMatch[1])); return send(res, 200, { ok: true }); }
   if (url.pathname === '/radio/listening' && req.method === 'GET') return send(res, 200, radioListening());
   if (url.pathname === '/radio/admin' && req.method === 'GET') {
     const c = radioCfg();

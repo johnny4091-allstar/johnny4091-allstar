@@ -402,6 +402,10 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.67.0
+
+**Customers' app logs.** Each device now sends its recent app log (errors and warnings, plus a little of what led up to them) to the guard by itself, a minute or so after something goes wrong and once shortly after the app opens, so an administrator can read any customer's log without asking for it. Admin, App log has a new **Customers' app logs** section: find a customer, open them and read each device's lines (about 14 days, up to 80 lines per device, 3 devices per account). Keys, tokens and passwords are removed on the device and again on the guard. Stored in `data/applogs.json`. New endpoints: `POST /applog` (a signed-in account, its own log), and for administrators `GET /applogs`, `GET /applogs/<userId>`, `DELETE /applogs/<userId>`. Devices only send after they update to this version.
+
 ## 1.66.0
 
 **Subtitles from the internet.** `POST /subtitles/search` (`itemId`, `language` as a three-letter code) lists matching subtitles and `POST /subtitles/download` (`itemId`, `subtitleId`) adds one to the title. The guard asks Emby with its own key, so it works for every account (the account only has to be allowed to see the title), with limits of 60 searches and 15 downloads a day per account. It needs a subtitle source in Emby (Settings, Subtitles: OpenSubtitles); without one the app is told so in plain words. In the apps: the movie page has a **Subtitles** button, and the web player's Playback settings has **Find subtitles online**.

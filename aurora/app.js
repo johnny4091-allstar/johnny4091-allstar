@@ -80,10 +80,29 @@
         const entry = { t: Date.now(), level, msg: brand(msg).slice(0, 600) };
         list.push(entry);
         localStorage.setItem(this.KEY, JSON.stringify(list.slice(-this.MAX)));
-        if (level === 'error' || level === 'warn') problems.note(entry);
+        if (level === 'error' || level === 'warn') { problems.note(entry); appLogUp.schedule(); }
       } catch { /* storage full or blocked */ }
     },
     clear() { try { localStorage.removeItem(this.KEY); } catch { /* ignore */ } },
+  };
+  // The device's app log goes to the guard now and then (new errors and warnings, and a little of what came before them), so an administrator
+  // can read it in Admin, App log without asking the customer. At most one upload every five minutes; keys and tokens are never sent.
+  const appLogUp = {
+    KEY: 'ef.appLogSent', timer: null, last: 0,
+    schedule(ms = 60000) { if (this.timer) return; this.timer = setTimeout(() => { this.timer = null; this.send(); }, ms); },
+    async send() {
+      try {
+        if (!guardEnabled || !state.userId || !state.apiKey) return;
+        if (Date.now() - this.last < 5 * 60000) { this.schedule(5 * 60000); return; }
+        const since = Number(store.get(this.KEY)) || 0, all = appLog.read(), fresh = all.filter((e) => e.t > since);
+        if (!fresh.length) return;
+        const clean = (t) => String(t || '').replace(/([?&;\s"'](?:api_?key|apikey|token|access_?token|x-emby-token|pw|password|pin)[=:]\s*)[^&\s"'<>]+/gi, '$1…');
+        const entries = (since ? fresh : all).slice(-60).map((e) => ({ t: e.t, level: e.level, msg: clean(e.msg) }));
+        this.last = Date.now();
+        await guard('/applog', { method: 'POST', body: { device: deviceLabel(), deviceId: state.deviceId, version: nativeApp?.getVersionName?.() || 'web', entries }, params: { userId: state.userId } });
+        store.set(this.KEY, String(Math.max(...entries.map((e) => e.t))));
+      } catch { /* the next error tries again */ }
+    },
   };
   // Playback problems for Admin → Playback problems: a video that wouldn't play, one that kept stopping to buffer,
   // a live channel that failed. Kept in the viewer's own Emby display preferences ("aurora-playlog"), so the admin
@@ -1080,6 +1099,7 @@
     if (!resellerOnly()) syncDownloadLicense();
     refreshMaintenance();
     clearInterval(maintTimer); maintTimer = setInterval(() => { if (!document.hidden) refreshMaintenance(); }, 2 * 60000);
+    appLogUp.schedule(25000); // what the log already holds goes up once shortly after opening
     refreshInbox();
     clearInterval(inboxTimer); inboxTimer = setInterval(() => { if (!document.hidden) refreshInbox(); }, 5 * 60000);
     live.channelIds = [];
@@ -12338,18 +12358,44 @@
     draw();
   }
 
-  function adminAppLog(body) {
+  function adminAppLog(body, isCurrent = () => true) {
     const entries = appLog.read().slice().reverse();
+    const row = (e) => `<div class="admin-row" tabindex="-1"><div class="admin-row-main">${e.level === 'error' ? '<span class="pill bad">Error</span> ' : e.level === 'warn' ? '<span class="pill warn">Warning</span> ' : ''}${esc(e.msg)}</div><div class="admin-row-time">${esc(fmtDateTime(e.t))}</div></div>`;
     body.innerHTML = `
+      <section class="admin-card">
+        <h2>Customers' app logs <small>Sent by their devices by themselves</small></h2>
+        <p class="muted">Each device sends its recent errors and warnings (about 14 days, a few dozen lines) a little after they happen. Keys and passwords are never included. The people with the most recent problems are first.</p>
+        <label class="admin-field"><span>Find a customer</span><input type="search" class="st-note-input" data-al-q placeholder="Name" autocomplete="off"></label>
+        <div class="admin-list" data-al-list><div class="spinner"></div></div>
+      </section>
       <section class="admin-card">
         <h2>App log <small>Aurora on this device · ${esc(nativeApp?.getVersionName ? 'Aurora V' + nativeApp.getVersionName() : 'web')}</small></h2>
         <p class="muted">Errors and events Aurora recorded on this device: playback problems, failed requests, updates and crashes. Each device keeps its own.</p>
         <div class="log-tools"><span class="osd-spacer"></span><button class="btn btn-gray" data-clear-log>Clear</button></div>
-        <div class="admin-list">${entries.map((e) => `<div class="admin-row" tabindex="-1">
-          <div class="admin-row-main">${e.level === 'error' ? '<span class="pill bad">Error</span> ' : e.level === 'warn' ? '<span class="pill warn">Warning</span> ' : ''}${esc(e.msg)}</div>
-          <div class="admin-row-time">${esc(fmtDateTime(e.t))}</div></div>`).join('') || '<p class="muted">Nothing recorded yet.</p>'}</div>
+        <div class="admin-list">${entries.map(row).join('') || '<p class="muted">Nothing recorded yet.</p>'}</div>
       </section>`;
-    $('[data-clear-log]', body).addEventListener('click', () => { appLog.clear(); adminAppLog(body); toast('App log cleared', 1500); });
+    $('[data-clear-log]', body).addEventListener('click', () => { appLog.clear(); adminAppLog(body, isCurrent); toast('App log cleared', 1500); });
+    const list = $('[data-al-list]', body); let users = [];
+    const paint = () => {
+      const q = $('[data-al-q]', body).value.trim().toLowerCase();
+      const shown = users.filter((u) => !q || u.name.toLowerCase().includes(q));
+      list.innerHTML = shown.length ? shown.slice(0, 60).map((u) => `<details class="al-user" data-uid="${esc(u.userId)}"><summary><b>${esc(u.name || 'Account')}</b>
+        ${u.errors ? `<span class="pill bad">${u.errors} error${u.errors === 1 ? '' : 's'}</span>` : ''} ${u.warnings ? `<span class="pill warn">${u.warnings} warning${u.warnings === 1 ? '' : 's'}</span>` : ''}
+        <small>${esc(u.devices.map((d) => `${d.device}${d.version ? ' ' + d.version : ''}`).join(', '))} · ${esc(timeAgo(u.at))}</small></summary><div class="al-body"><div class="spinner"></div></div></details>`).join('')
+        : '<p class="muted">No logs have arrived yet. They arrive after a customer updates to this version and has a problem.</p>';
+    };
+    guard('/applogs').then((r) => { if (!isCurrent()) return; users = r.users || []; paint(); }).catch((e) => { if (isCurrent()) list.innerHTML = `<p class="live-result bad">${e.status === 404 ? 'This needs Aurora Guard 1.67.0 or newer. Update the guard in Admin, Server health.' : esc(e.message)}</p>`; });
+    $('[data-al-q]', body).addEventListener('input', paint);
+    list.addEventListener('toggle', async (ev) => {
+      const d = ev.target; if (!d.open || !d.classList?.contains('al-user') || d.dataset.loaded) return;
+      d.dataset.loaded = '1';
+      const box = $('.al-body', d);
+      try {
+        const r = await guard('/applogs/' + encodeURIComponent(d.dataset.uid));
+        box.innerHTML = r.devices.map((dv) => `<h4 class="al-dev">${esc(dv.device)}${dv.version ? ' · ' + esc(dv.version) : ''} <small>last sent ${esc(timeAgo(dv.at))}</small></h4>${dv.entries.map(row).join('') || '<p class="muted">Nothing recorded.</p>'}`).join('') + '<div class="m-actions"><button class="btn btn-gray" data-al-clear>Clear this customer\'s stored log</button></div>';
+        $('[data-al-clear]', box).addEventListener('click', async () => { try { await guard('/applogs/' + encodeURIComponent(d.dataset.uid), { method: 'DELETE' }); box.innerHTML = '<p class="muted">Cleared.</p>'; } catch (er) { toast(er.message, 3000); } });
+      } catch (er) { box.innerHTML = `<p class="live-result bad">${esc(er.message)}</p>`; }
+    }, true);
   }
 
   // ---------- App updates (Android app only) ----------
