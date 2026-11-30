@@ -288,6 +288,7 @@ public class MainActivity extends Activity {
                         .put("startMax", data.getIntExtra(LivePlayerActivity.RESULT_START_MAX, 0))
                         .put("startSlow", data.getIntExtra(LivePlayerActivity.RESULT_START_SLOW, 0))
                         .put("startKbps", data.getIntExtra(LivePlayerActivity.RESULT_START_KBPS, 0))
+                        .put("diag", String.valueOf(data.getStringExtra(LivePlayerActivity.RESULT_DIAG) == null ? "" : data.getStringExtra(LivePlayerActivity.RESULT_DIAG)))
                         .put("failed", data.getIntExtra(LivePlayerActivity.RESULT_FAILED, 0))
                         .put("failedName", String.valueOf(data.getStringExtra(LivePlayerActivity.RESULT_FAILED_NAME)))
                         .put("failedCode", data.getIntExtra(LivePlayerActivity.RESULT_FAILED_CODE, 0)).toString();

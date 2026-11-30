@@ -31,4 +31,14 @@
   }
   // The Lite look: no moving backgrounds, fades or blur. Set before the page draws, so it never flashes the full look.
   document.documentElement.className += ' lite';
+  // Flex "gap" arrived in Chrome 84. Where it is missing, the stylesheet's margin fallback (html.nogap) takes over.
+  try {
+    var t = document.createElement('div');
+    t.style.cssText = 'display:flex;flex-direction:column;row-gap:1px;position:absolute;visibility:hidden';
+    t.appendChild(document.createElement('div')); t.appendChild(document.createElement('div'));
+    document.documentElement.appendChild(t);
+    var gapOk = t.scrollHeight === 1;
+    document.documentElement.removeChild(t);
+    if (!gapOk) document.documentElement.className += ' nogap';
+  } catch (e) { /* keep the plain look */ }
 })();
