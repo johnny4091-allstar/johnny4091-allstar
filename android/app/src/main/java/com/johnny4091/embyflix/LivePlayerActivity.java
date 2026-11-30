@@ -79,7 +79,7 @@ public class LivePlayerActivity extends Activity {
     static final String RESULT_INDEX = "index";
     static final String RESULT_STALLS = "stalls", RESULT_MINUTES = "minutes", RESULT_BUFFER = "buffer";
     /** How fast channels started while open: how many starts, the average and slowest (ms), how many took over 8 s, and the stream speed (kbit/s). */
-    static final String RESULT_STARTS = "starts", RESULT_START_AVG = "startAvg", RESULT_START_MAX = "startMax", RESULT_START_SLOW = "startSlow", RESULT_START_KBPS = "startKbps";
+    static final String RESULT_STARTS = "starts", RESULT_START_AVG = "startAvg", RESULT_START_MAX = "startMax", RESULT_START_SLOW = "startSlow", RESULT_START_KBPS = "startKbps", RESULT_DIAG = "diag";
     /** Channels that stopped working while open (for Admin → Playback problems): how many, the last one, and why. */
     static final String RESULT_FAVS = "favs"; // JSON [{index, fav}] for channels the viewer starred or un-starred
     static final String RESULT_VISITED = "visited"; // JSON [index, ...]: channels the viewer settled on for a few seconds, oldest first
@@ -547,6 +547,7 @@ public class LivePlayerActivity extends Activity {
         droppedFrames = 0;
         frameShown = false;
         playingSince = 0;
+        noPictureNoted = false;
         lastRendered = -1;
         loadStartedAt = System.currentTimeMillis();
         tunedAt = android.os.SystemClock.elapsedRealtime();
@@ -642,7 +643,20 @@ public class LivePlayerActivity extends Activity {
         softwareVideoOff = false;
         softwareVideoUsed = true;
         android.util.Log.i("AuroraLive", "Software video decoder allowed: " + why);
+        noteVideo("software video allowed (" + why + ")");
         Decoders.allowSoftwareVideo(player, videoSelector);
+    }
+    /** What went wrong with a picture, in one line, kept for the app log (it reaches the admins with the automatic reports). Only the first few notes are kept. */
+    private String videoNote = "";
+    private boolean noPictureNoted = false;
+    private void noteVideo(String what) {
+        try {
+            if (videoNote.length() > 700) return;
+            androidx.media3.common.Format v = player == null ? null : player.getVideoFormat();
+            Channel c = channels.isEmpty() ? null : channels.get(index);
+            String fmt = v == null ? "no video format yet" : niceCodec(v.sampleMimeType, true) + (v.codecs != null ? " [" + v.codecs + "]" : "") + (v.width > 0 ? " " + v.width + "x" + v.height : "") + (v.frameRate > 0 ? String.format(java.util.Locale.US, " %.0ffps", v.frameRate) : "");
+            videoNote += (videoNote.isEmpty() ? "" : " | ") + what + ": " + (c == null ? "" : c.name + ", ") + fmt + ", decoder " + (vDecoder.isEmpty() ? "none" : vDecoder) + ", " + android.os.Build.MODEL + " Android " + android.os.Build.VERSION.RELEASE + ", dropped " + droppedFrames;
+        } catch (Throwable ignored) { /* a note is optional */ }
     }
     private long loadStartedAt = 0;
     private long stallMs = 25000; // the page can set it (Admin → Playback)
@@ -657,6 +671,7 @@ public class LivePlayerActivity extends Activity {
             Channel wc = channels.isEmpty() ? null : channels.get(index);
             boolean backupLeft = wc != null && wc.altUsed < wc.alts.size();
             checkVideoMoving();
+            if (!noPictureNoted && !frameShown && playingSince > 0 && System.currentTimeMillis() - playingSince > 10000) { noPictureNoted = true; noteVideo("sound for 10 s and still no picture"); }
             // Sound but no picture: the stick's own decoder can't show this channel (or is stuck), so try the software one.
             if (softwareVideoOff && !frameShown && playingSince > 0 && System.currentTimeMillis() - playingSince > SOFT_VIDEO_AFTER_MS) useSoftwareVideoNow("sound for 5 s and no picture");
             if (player.getPlayWhenReady() && player.getPlaybackState() == Player.STATE_BUFFERING
@@ -1398,6 +1413,7 @@ public class LivePlayerActivity extends Activity {
         result.putExtra(RESULT_START_MAX, (int) startMaxMs);
         result.putExtra(RESULT_START_SLOW, slowStarts);
         result.putExtra(RESULT_START_KBPS, (int) (lastBps / 1000));
+        result.putExtra(RESULT_DIAG, videoNote);
         result.putExtra(RESULT_FAILED, failedChannels);
         result.putExtra(RESULT_FAILED_NAME, failedName);
         result.putExtra(RESULT_FAILED_CODE, failedCode);

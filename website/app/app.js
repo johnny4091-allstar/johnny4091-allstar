@@ -3201,6 +3201,8 @@
       appLog.add(stats.startAvg > 8000 ? 'warn' : 'info', line);
       if (stats.startSlow >= 2 || stats.startAvg > 8000) playLog.add({ kind: 'live-slow-start', title: ch?.name || '', seconds: Math.round(stats.startAvg / 1000), buffer: stats.buffer, count: stats.startSlow });
     }
+    // The picture trouble the player saw (what format, which decoder, which device): in the app log, so it reaches the admins with the automatic reports.
+    if (stats?.diag) appLog.add('warn', 'Live TV picture: ' + stats.diag);
     if (ch && stats?.stalls >= 3) reportChannel(ch, 'Buffering', { auto: true, group: p.group });
     if (stats?.stalls >= 3) playLog.add({ kind: 'live-stalling', title: ch?.name || '', stalls: stats.stalls, watchedMin: stats.minutes, buffer: stats.buffer });
     if (stats?.failed > 0) {
