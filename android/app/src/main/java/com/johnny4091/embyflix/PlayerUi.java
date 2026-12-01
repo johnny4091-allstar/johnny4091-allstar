@@ -79,4 +79,31 @@ final class PlayerUi {
         b.setLayoutParams(lp);
         return b;
     }
+
+    /** A small rounded button under the star in the top right corner (phones). Returns null on a TV. */
+    static TextView pillButton(Context c, String label, int topDp, Runnable onTap) {
+        if (isTv(c)) return null;
+        float d = c.getResources().getDisplayMetrics().density;
+        TextView b = new TextView(c);
+        b.setText(label);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        b.setGravity(Gravity.CENTER);
+        b.setMinHeight(Math.round(44 * d));
+        b.setPadding(Math.round(16 * d), 0, Math.round(18 * d), 0);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.parseColor("#B3000000"));
+        bg.setCornerRadius(22 * d);
+        bg.setStroke(Math.round(1 * d), Color.parseColor("#55FFFFFF"));
+        b.setBackground(bg);
+        b.setContentDescription(label);
+        b.setClickable(true);
+        b.setOnClickListener(v -> onTap.run());
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+        lp.setMargins(0, Math.round(topDp * d), Math.round(20 * d), 0);
+        b.setLayoutParams(lp);
+        return b;
+    }
 }

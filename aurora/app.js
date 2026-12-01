@@ -2978,11 +2978,134 @@
   }
   // A provider channel in a web browser or the Windows app. HLS channels play with hls.js, raw MPEG-TS ones with mpegts.js. Whatever the
   // browser's own player can't decode (some providers send AC-3 sound or MPEG-2 video) has no picture or sound: Android plays those.
+  // An Xtream channel is asked for as HLS first (the browser's friendliest format), then as raw MPEG-TS.
+  function liveTries(ch) {
+    const tries = [];
+    const xt = String(ch.url).match(/^(.*\/live\/[^/]+\/[^/]+\/\d+)\.(ts|m3u8)$/);
+    if (xt) tries.push(`${xt[1]}.m3u8`, `${xt[1]}.ts`); else tries.push(ch.url);
+    for (const alt of ch.alts || []) tries.push(alt);
+    return tries;
+  }
+
+  // ----- Multiple screens: 2 to 4 channels at once in a browser, the Windows app or the web app. The one with the blue outline has the sound. -----
+  const mv = { on: false, list: [], cells: [], focus: 0, layout: 2, picking: -1 };
+  const mvMax = () => { const n = navigator.hardwareConcurrency || 4; return n >= 8 ? 4 : n >= 4 ? 3 : 2; };
+  const mvChName = (ch) => `${ch.num ? ch.num + ' ' : ''}${ch.name}`;
+  async function startCell(cell) {
+    const token = ++cell.token, stale = () => !mv.on || token !== cell.token;
+    const ch = mv.list[cell.idx];
+    killLiveEngines(cell.eng);
+    cell.label.textContent = mvChName(ch);
+    cell.box.classList.add('loading'); cell.box.classList.remove('failed');
+    const ua = iptv.config?.userAgent || '';
+    let err = null;
+    for (const target of liveTries(ch)) {
+      if (stale()) return;
+      try { await attachLive(cell.video, target, ua, stale, cell.eng); err = null; break; } catch (e) { if (stale()) return; err = e; killLiveEngines(cell.eng); }
+    }
+    if (stale()) return;
+    cell.box.classList.remove('loading');
+    cell.box.classList.toggle('failed', !!err);
+    if (err) playLog.add({ kind: 'live-failed', title: ch.name, method: 'Multi-screen', error: String(err.message || err).slice(0, 200) });
+  }
+  function mvAudio() { mv.cells.forEach((c, i) => { c.video.muted = i !== mv.focus; c.box.classList.toggle('focus', i === mv.focus); }); }
+  function mvSetFocus(i) { if (i < 0 || i >= mv.cells.length) return; mv.focus = i; mvAudio(); }
+  function mvBuild() {
+    const root = $('#mv');
+    root.className = `mv mv-${mv.layout}`;
+    $('.mv-grid', root).innerHTML = '';
+    mv.cells.forEach((c, i) => {
+      const box = document.createElement('div');
+      box.className = 'mv-cell'; box.tabIndex = 0; box.setAttribute('role', 'button'); box.dataset.mvi = i;
+      box.innerHTML = '<span class="mv-label"></span><span class="mv-snd">Sound</span><span class="mv-mute">Muted</span><span class="mv-fail">Would not play</span><div class="mv-spin"></div>';
+      box.prepend(c.video);
+      c.box = box; c.label = $('.mv-label', box);
+      box.addEventListener('focus', () => mvSetFocus(i));
+      box.addEventListener('click', () => { if (mv.focus === i && box.__armed) mvFull(i); else { mvSetFocus(i); box.__armed = true; mv.cells.forEach((o, j) => { if (j !== i) o.box.__armed = false; }); } });
+      $('.mv-grid', root).appendChild(box);
+      c.label.textContent = mvChName(mv.list[c.idx]);
+    });
+    $$('[data-mvlay]', root).forEach((b) => { b.hidden = +b.dataset.mvlay > mvMax(); b.setAttribute('aria-pressed', String(+b.dataset.mvlay === mv.layout)); });
+    mvAudio();
+  }
+  function mvNewCell(idx) {
+    const video = document.createElement('video');
+    video.playsInline = true; video.muted = true; video.setAttribute('playsinline', '');
+    return { idx, video, eng: {}, token: 0, box: null, label: null };
+  }
+  async function startMultiView(list, index) {
+    if (!(await relayReady())) { toast('Live TV in a browser needs Aurora Guard 1.52.0 or newer. Ask the administrator to update it (Admin, Server).', 7000); return; }
+    const first = player.iptvWeb?.list === list ? index : index;
+    await stopPlayback();
+    const el = $('#player');
+    el.classList.remove('hidden'); el.classList.add('live', 'multi');
+    player.isLive = true; player.item = null;
+    Object.assign(mv, { on: true, list, layout: Math.min(2, mvMax()), focus: 0, picking: -1 });
+    mv.cells = [];
+    for (let i = 0; i < mv.layout; i++) mv.cells.push(mvNewCell((first + i) % list.length));
+    mvBuild();
+    mv.cells.forEach(startCell);
+    focusEl(mv.cells[0].box);
+  }
+  function mvLayoutTo(n) {
+    n = Math.min(n, mvMax());
+    if (n === mv.layout) return;
+    while (mv.cells.length > n) { const c = mv.cells.pop(); killLiveEngines(c.eng); c.token++; c.video.pause(); c.video.removeAttribute('src'); }
+    const fresh = [];
+    while (mv.cells.length < n) { const c = mvNewCell((mv.cells[mv.cells.length - 1].idx + 1) % mv.list.length); mv.cells.push(c); fresh.push(c); }
+    mv.layout = n;
+    if (mv.focus >= n) mv.focus = 0;
+    mvBuild();
+    fresh.forEach(startCell);
+  }
+  function mvFull(i) {
+    const c = mv.cells[i]; if (!c) return;
+    const list = mv.list, idx = c.idx;
+    mvTeardown();
+    startIptvWeb(list, idx);
+  }
+  function mvTeardown() {
+    if (!mv.on) return;
+    mv.on = false;
+    mv.cells.forEach((c) => { c.token++; killLiveEngines(c.eng); c.video.pause(); c.video.removeAttribute('src'); try { c.video.load(); } catch { /* fine */ } });
+    mv.cells = [];
+    const el = $('#player'); el.classList.remove('multi');
+    $('#mv .mv-grid')?.replaceChildren();
+    $('#mv-pick')?.classList.add('hidden');
+  }
+  function mvPick(open) {
+    const box = $('#mv-pick');
+    if (!open) { box.classList.add('hidden'); mv.picking = -1; focusEl(mv.cells[mv.focus]?.box); return; }
+    mv.picking = mv.focus;
+    box.classList.remove('hidden');
+    const input = $('input', box), listEl = $('.mv-pick-list', box);
+    const paint = () => {
+      const q = input.value.trim().toLowerCase();
+      const rows = mv.list.map((ch, i) => [ch, i]).filter(([ch]) => !q || mvChName(ch).toLowerCase().includes(q)).slice(0, 80);
+      listEl.innerHTML = rows.map(([ch, i]) => `<button class="btn btn-gray mv-pick-row" data-i="${i}">${esc(mvChName(ch))}</button>`).join('') || '<p class="muted">No channel matches.</p>';
+    };
+    input.value = ''; paint(); input.oninput = paint;
+    listEl.onclick = (e) => {
+      const b = e.target.closest('[data-i]'); if (!b) return;
+      const c = mv.cells[mv.picking]; if (c) { c.idx = +b.dataset.i; startCell(c); }
+      mvPick(false);
+    };
+    focusEl(input);
+  }
+  function mvKey(action) {
+    if (!$('#mv-pick').classList.contains('hidden')) { if (action === 'back') { mvPick(false); return true; } return false; }
+    if (action === 'back') { closePlayer(); return true; }
+    if (action === 'chup' || action === 'chdown') { const c = mv.cells[mv.focus]; c.idx = (c.idx + (action === 'chup' ? 1 : -1) + mv.list.length) % mv.list.length; startCell(c); return true; }
+    if (action === 'select' && document.activeElement?.classList.contains('mv-cell')) { const i = +document.activeElement.dataset.mvi; if (i === mv.focus && mv.cells[i].box.__armed) mvFull(i); else { mv.cells.forEach((o) => { o.box.__armed = false; }); mv.cells[i].box.__armed = true; mvSetFocus(i); } return true; }
+    return false;
+  }
+
   async function startIptvWeb(list, index) {
     const ch = list[index];
     if (!ch) return;
     if (!(await relayReady())) { toast('Live TV in a browser needs Aurora Guard 1.52.0 or newer. Ask the administrator to update it (Admin, Server).', 7000); return; }
     const token = ++player.token, stale = () => token !== player.token;
+    if (player.iptvWeb && player.iptvWeb.list[player.iptvWeb.index] !== ch) player.lastLive = { web: true, list: player.iptvWeb.list, index: player.iptvWeb.index };
     if ($('#player').classList.contains('hidden')) rememberFocus('player');
     live.tunedId = null;
     await stopPlayback();
@@ -2994,11 +3117,7 @@
     status.innerHTML = auroraLoaderHtml('Starting…'); status.classList.remove('hidden');
     if (!document.fullscreenElement) { try { await el.requestFullscreen?.(); } catch { /* not allowed, fine */ } }
     const ua = iptv.config?.userAgent || '';
-    // An Xtream channel is asked for as HLS first (the browser's friendliest format), then as raw MPEG-TS.
-    const tries = [];
-    const xt = String(ch.url).match(/^(.*\/live\/[^/]+\/[^/]+\/\d+)\.(ts|m3u8)$/);
-    if (xt) tries.push(`${xt[1]}.m3u8`, `${xt[1]}.ts`); else tries.push(ch.url);
-    for (const alt of ch.alts || []) tries.push(alt);
+    const tries = liveTries(ch);
     let lastErr = null;
     for (const target of tries) {
       if (stale()) return;
@@ -3016,11 +3135,11 @@
     status.classList.add('hidden');
     wakeOsd();
   }
-  function killLiveEngines() {
-    if (player.hls) { try { player.hls.destroy(); } catch { /* gone */ } player.hls = null; }
-    if (player.mpegts) { try { player.mpegts.destroy(); } catch { /* gone */ } player.mpegts = null; }
+  function killLiveEngines(h = player) {
+    if (h.hls) { try { h.hls.destroy(); } catch { /* gone */ } h.hls = null; }
+    if (h.mpegts) { try { h.mpegts.destroy(); } catch { /* gone */ } h.mpegts = null; }
   }
-  function attachLive(video, target, ua, stale) {
+  function attachLive(video, target, ua, stale, holder = player) {
     return new Promise((resolve, reject) => {
       let done = false;
       const finish = (err) => { if (done) return; done = true; clearTimeout(timer); video.removeEventListener('playing', onPlaying); err ? reject(err) : resolve(); };
@@ -3033,14 +3152,14 @@
         if (hlsFile) {
           if (!window.Hls?.isSupported()) return finish(new Error('this browser cannot play HLS'));
           const hls = new window.Hls({ liveSyncDurationCount: 4, liveMaxLatencyDurationCount: 12, maxBufferLength: 30, xhrSetup: (xhr) => xhr.setRequestHeader('X-Emby-Token', state.apiKey) });
-          player.hls = hls;
+          holder.hls = hls;
           hls.on(window.Hls.Events.ERROR, (_, data) => { if (data.fatal) { if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR && !hls.__recovered) { hls.__recovered = true; hls.recoverMediaError(); } else finish(new Error(data.response?.code === 403 ? 'the provider refused it' : 'the stream stopped')); } });
           hls.loadSource(src); hls.attachMedia(video);
           video.play().catch(() => {});
         } else {
           if (!window.mpegts?.isSupported()) return finish(new Error('this browser cannot play live streams'));
           const mp = window.mpegts.createPlayer({ type: 'mpegts', isLive: true, url: src, hasAudio: true, hasVideo: true }, { enableWorker: true, enableStashBuffer: true, stashInitialSize: 384, liveBufferLatencyChasing: true, liveBufferLatencyMaxLatency: 20, liveBufferLatencyMinRemain: 3, headers: { 'X-Emby-Token': state.apiKey } });
-          player.mpegts = mp;
+          holder.mpegts = mp;
           mp.on(window.mpegts.Events.ERROR, (type, detail) => finish(new Error(detail === 'HttpStatusCodeInvalid' ? 'the provider refused it' : 'the stream could not be read')));
           mp.attachMediaElement(video); mp.load();
           Promise.resolve(mp.play()).catch(() => {});
@@ -5059,8 +5178,29 @@
     const i = ids.indexOf(live.tunedId);
     const next = ids[(Math.max(i, 0) + delta + ids.length) % ids.length];
     // Remember it right away so fast repeated presses keep counting from here.
+    if (live.tunedId && live.tunedId !== next) player.lastLive = { id: live.tunedId };
     live.tunedId = next;
     playItem({ Id: next, Type: 'TvChannel' });
+  }
+
+  // Last channel: back to the channel watched before this one; pressing it again goes forward again (Recall on a cable remote).
+  function lastChannel() {
+    const last = player.lastLive;
+    if (!last) { toast('No earlier channel yet.', 2200); return; }
+    if (last.web) {
+      if (!player.iptvWeb) return;
+      const to = last.list[last.index];
+      toast(`\u21BA ${to?.num ? to.num + ' ' : ''}${to?.name || 'Last channel'}`, 1800);
+      startIptvWeb(last.list, last.index);
+      return;
+    }
+    if (last.id && live.tunedId) {
+      const was = live.tunedId;
+      player.lastLive = { id: was };
+      live.tunedId = last.id;
+      toast('\u21BA Last channel', 1800);
+      playItem({ Id: last.id, Type: 'TvChannel' });
+    }
   }
 
   // ---------- Requests (Jellyseerr) ----------
@@ -13393,6 +13533,7 @@
   }
 
   async function stopPlayback() {
+    mvTeardown();
     clearInterval(player.progressTimer);
     const video = $('#video');
     if (player.item) {
@@ -13484,6 +13625,8 @@
     $('#osd-play').innerHTML = video.paused ? ICONS.play : ICONS.pause;
     $('#osd-play').setAttribute('aria-label', video.paused ? 'Play' : 'Pause');
     $('#osd-mute').innerHTML = video.muted ? ICONS.muted : ICONS.volume;
+    $('#osd-last').classList.toggle('hidden', !player.isLive);
+    $('#osd-multi').classList.toggle('hidden', !player.iptvWeb);
     const inIntro = player.intro && cur >= player.intro.start && cur < player.intro.end - 1;
     const guessIntro = !inIntro && player.fallbackSkip && !player.fallbackDone && cur >= FALLBACK_SKIP_FROM && cur < FALLBACK_SKIP_UNTIL;
     $('#skip-intro').classList.toggle('hidden', !(inIntro || guessIntro));
@@ -13587,6 +13730,7 @@
   function handlePlayerKey(action) {
     const video = $('#video');
     noteInput();
+    if (mv.on && mvKey(action)) return true;
     if (stillWatchingVisible()) {
       if (action === 'back') { hideStillWatching(); closePlayer(); return true; }
       return false; // move between the two buttons
@@ -13607,6 +13751,7 @@
       case 'ff': if (!player.isLive) seekBy(30); wakeOsd(); return true;
       case 'rw': if (!player.isLive) seekBy(-10); wakeOsd(); return true;
       case 'next': playNextEpisode(); return true;
+      case 'lastch': if (player.isLive) { lastChannel(); return true; } return false;
       case 'chup': if (player.isLive) changeChannel(1); return true;
       case 'chdown': if (player.isLive) changeChannel(-1); return true;
       default: break;
@@ -13652,6 +13797,11 @@
     $('#osd-back10').addEventListener('click', () => seekBy(-10));
     $('#osd-fwd10').addEventListener('click', () => seekBy(10));
     $('#osd-mute').addEventListener('click', () => { video.muted = !video.muted; updateOsd(); });
+    $('#osd-last').addEventListener('click', () => { lastChannel(); wakeOsd(); });
+    $('#osd-multi').addEventListener('click', () => { if (player.iptvWeb) startMultiView(player.iptvWeb.list, player.iptvWeb.index); });
+    $$('#mv [data-mvlay]').forEach((b) => b.addEventListener('click', () => mvLayoutTo(+b.dataset.mvlay)));
+    $('#mv-change').addEventListener('click', () => mvPick(true));
+    $('#mv-close').addEventListener('click', () => closePlayer());
     $('#osd-tracks').addEventListener('click', openTracks);
     $('#skip-intro').addEventListener('click', () => {
       if (player.intro) seekTo(player.intro.end);
@@ -14194,7 +14344,7 @@
       ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'select', Escape: 'back',
       MediaPlayPause: 'playpause', MediaPlay: 'play', MediaPause: 'pause',
       MediaFastForward: 'ff', MediaRewind: 'rw', MediaTrackNext: 'next',
-      ChannelUp: 'chup', ChannelDown: 'chdown', PageUp: 'chup', PageDown: 'chdown', Guide: 'guide',
+      ChannelUp: 'chup', ChannelDown: 'chdown', PageUp: 'chup', PageDown: 'chdown', Guide: 'guide', 0: 'lastch', MediaTrackPrevious: 'lastch',
     };
     document.addEventListener('keydown', (e) => {
       if (e.altKey || e.ctrlKey || e.metaKey) return;
