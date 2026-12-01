@@ -14,6 +14,8 @@ device ("Aurora" on "Apple TV"): device limits, plans and end dates apply.
   else is sent by the server as HLS. The server is told where you are, so Continue Watching is right on every device.
 - Settings: who is signed in, the server, and Sign out.
 
+- Live TV: Up and Down change channel, Left goes back to the last channel (and forward again), Right shows 2 or 4 channels at once (focus a screen to give it the sound, click it for full screen).
+
 Not yet: search, Favorites, subtitle and audio choices, Live TV and the guide, Requests, the provider's titles, Admin.
 
 ## How it is built

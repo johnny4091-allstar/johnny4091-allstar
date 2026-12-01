@@ -325,6 +325,8 @@ struct LivePlayerScreen: View {
     @State private var player = AVPlayer()
     @State private var banner = true
     @State private var failed = false
+    @State private var lastIndex = -1
+    @State private var screens = false
 
     private var current: LiveChannelItem { channels.indices.contains(index) ? channels[index] : start }
 
@@ -336,6 +338,7 @@ struct LivePlayerScreen: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(current.number.isEmpty ? current.name : "\(current.number)  \(current.name)").font(.title2).bold()
                     if failed { Text("This channel isn't playing. Press up or down for another one.").font(.callout).foregroundColor(.secondary) }
+                    Text("\u{25B2}\u{25BC} channel     \u{25C0} last channel     \u{25B6} several screens").font(.callout).foregroundColor(.secondary)
                 }
                 .padding(30)
                 .background(Color.black.opacity(0.6))
@@ -350,9 +353,26 @@ struct LivePlayerScreen: View {
         .onDisappear { player.pause() }
         .onMoveCommand { direction in
             guard !channels.isEmpty else { return }
-            if direction == .up { index = (index + 1) % channels.count; tune() }
-            else if direction == .down { index = (index - 1 + channels.count) % channels.count; tune() }
+            if direction == .up { go(to: (index + 1) % channels.count) }
+            else if direction == .down { go(to: (index - 1 + channels.count) % channels.count) }
+            else if direction == .left, channels.indices.contains(lastIndex), lastIndex != index { go(to: lastIndex) } // Last channel: pressed again, it goes forward again
+            else if direction == .right, channels.count > 1 { player.pause(); player.replaceCurrentItem(with: nil); screens = true }
         }
+        .overlay {
+            if screens {
+                MultiScreenView(channels: channels, userAgent: userAgent, startIndex: index,
+                                onFull: { chosen in screens = false; go(to: chosen) },
+                                onClose: { screens = false; tune() })
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    /// Changes channel, remembering the one left (the Last channel).
+    private func go(to newIndex: Int) {
+        if newIndex != index { lastIndex = index }
+        index = newIndex
+        tune()
     }
 
     private func tune() {
