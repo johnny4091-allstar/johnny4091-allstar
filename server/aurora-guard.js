@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.69.0';
+const VERSION = '1.70.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -5260,15 +5260,20 @@ async function handle(req, res) {
   if (url.pathname === '/sab/status' && req.method === 'GET') {
     if (!sabBase()) return send(res, 200, { configured: false });
     try {
-      const q = (await sabCall({ mode: 'queue' })).queue || {}, h = (await sabCall({ mode: 'history', limit: 20 })).history || {};
+      // The three questions go to SABnzbd at the same time (one after another made a slow answer three times slower), and the warnings and
+      // errors are always read: SABnzbd's own "have warnings" count is not a reliable reason to skip them.
+      const fast = { timeoutMs: 9000 };
+      const [qj, hj, wj] = await Promise.all([sabCall({ mode: 'queue' }, fast), sabCall({ mode: 'history', limit: 20 }, fast), sabCall({ mode: 'warnings' }, fast).catch(() => null)]);
+      const q = qj.queue || {}, h = hj.history || {};
       const num = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
-      let warnings = [];
-      if (Number(q.have_warnings) > 0) { try { warnings = (((await sabCall({ mode: 'warnings' })).warnings) || []).slice(-8).reverse().map((w) => String(w).slice(0, 220)); } catch { /* optional */ } }
+      // Older SABnzbd answers with text lines, newer ones with { type, text, time }.
+      const warnLine = (w) => (w && typeof w === 'object' ? `${w.type ? String(w.type).toUpperCase() + ': ' : ''}${w.text || w.message || ''}` : String(w || '')).replace(/\s+/g, ' ').trim().slice(0, 260);
+      const warnings = (wj && Array.isArray(wj.warnings) ? wj.warnings : []).map(warnLine).filter(Boolean).slice(-12).reverse();
       const lastSeg = (v) => String(v || '').split(/[\\/]/).filter(Boolean).pop() || '';
       return send(res, 200, { configured: true, version: q.version || '', paused: !!q.paused, status: q.status || '', speed: q.speed || '', kbpersec: Number(q.kbpersec) || 0, sizeleft: q.sizeleft || '', timeleft: q.timeleft || '', eta: q.eta || '',
         total: Number(q.noofslots_total) || (q.slots || []).length, mb: num(q.mb), mbleft: num(q.mbleft), load: q.loadavg || '', speedlimit: q.speedlimit || '', speedlimitAbs: q.speedlimit_abs || '',
         disk: { free: num(q.diskspace1), total: num(q.diskspacetotal1), freeIncomplete: num(q.diskspace2), totalIncomplete: num(q.diskspacetotal2) },
-        totals: { day: h.day_size || '', week: h.week_size || '', month: h.month_size || '', all: h.total_size || '' }, warnings, warningCount: Number(q.have_warnings) || 0,
+        totals: { day: h.day_size || '', week: h.week_size || '', month: h.month_size || '', all: h.total_size || '' }, warnings, warningCount: Math.max(Number(q.have_warnings) || 0, warnings.length), at: Date.now(),
         queue: (q.slots || []).slice(0, 50).map((x) => ({ id: x.nzo_id, name: x.filename, status: x.status, pct: Number(x.percentage) || 0, size: x.size || '', left: x.sizeleft || '', eta: x.timeleft || '', cat: x.cat || '', priority: x.priority || 'Normal', age: x.avg_age || '', mb: num(x.mb), mbleft: num(x.mbleft), labels: Array.isArray(x.labels) ? x.labels.slice(0, 4).map(String) : [] })),
         history: (h.slots || []).slice(0, 20).map((x) => ({ id: x.nzo_id, name: x.name, status: x.status, size: x.size || '', at: x.completed || 0, fail: x.fail_message || '', cat: x.category || '', dl: Number(x.download_time) || 0, pp: Number(x.postproc_time) || 0, folder: lastSeg(x.storage) })) });
     } catch (e) { return send(res, 502, { configured: true, error: e.message }); }
@@ -5299,6 +5304,11 @@ async function handle(req, res) {
       }
       if (url.pathname === '/sab/pause' || url.pathname === '/sab/resume') {
         await sabCall({ mode: url.pathname === '/sab/pause' ? 'pause' : 'resume' });
+        return send(res, 200, { ok: true });
+      }
+      if (url.pathname === '/sab/clear-warnings') {
+        await sabCall({ mode: 'warnings', name: 'clear' });
+        recordAudit(auditBy, 'Cleared the SABnzbd warnings');
         return send(res, 200, { ok: true });
       }
       if (url.pathname === '/sab/limit') {

@@ -88,6 +88,9 @@ input:focus-visible,button:focus-visible,.drop:focus-within { outline:2px solid 
 .big { font-size:1.9rem; font-weight:900; letter-spacing:-.02em; font-variant-numeric:tabular-nums; line-height:1.1; } .big small { font-size:.45em; color:var(--muted); font-weight:700; letter-spacing:0; }
 .disk { height:10px; border-radius:99px; background:rgba(255,255,255,.07); overflow:hidden; margin:10px 0 8px; } .disk i { display:block; height:100%; border-radius:99px; background:linear-gradient(90deg,#46d369,#2ad4d0); } .disk.low i { background:linear-gradient(90deg,#ff6b81,#ffd479); }
 select { padding:9px 12px; border-radius:10px; border:1px solid var(--line); background:#0a1126; color:#fff; font:inherit; max-width:100%; }
+.fresh { display:inline-flex; align-items:center; gap:8px; font-size:.85rem; color:var(--muted); margin:0 0 12px; } .fresh i { width:9px; height:9px; border-radius:50%; background:var(--green); box-shadow:0 0 0 0 rgba(70,211,105,.6); animation:ping 1.6s ease-out infinite; } .fresh.slow i { background:#ffd479; animation:none; } .fresh.dead i { background:var(--red); animation:none; } .fresh.dead { color:var(--red); }
+@keyframes ping { to { box-shadow:0 0 0 9px rgba(70,211,105,0); } } @media (prefers-reduced-motion:reduce) { .fresh i { animation:none; } }
+.errcard { border:1px solid rgba(255,107,129,.5); background:rgba(255,107,129,.08); margin:0 0 14px; } .errcard b { color:var(--red); } .errcard ul { margin:8px 0 0; padding-left:18px; } .errcard li { margin:5px 0; font-size:.9rem; overflow-wrap:anywhere; color:#ffd5db; } .errcard .btn { margin-top:10px; }
 .warn { border-color:rgba(255,212,121,.35); } .warn li { margin:6px 0; color:#f1e3b5; overflow-wrap:anywhere; font-size:.9rem; } .warn ul { margin:8px 0 0; padding-left:20px; }
 .chip.pf { background:rgba(255,107,129,.14); color:var(--red); } .chip.ph { background:rgba(255,212,121,.14); color:var(--amber); } .chip.pl { background:rgba(255,255,255,.04); color:var(--dim); }
 .acts select { padding:6px 10px; font-size:.8rem; border-radius:10px; } .sm-label { font-size:.72rem; color:var(--dim); align-self:center; }
@@ -118,6 +121,7 @@ select { padding:9px 12px; border-radius:10px; border:1px solid var(--line); bac
 
   <div id="app" hidden>
     <h1>Down<em>loader</em></h1><p class="sub" id="sub">Loading...</p>
+    <div class="fresh" id="fresh" role="status" aria-live="polite"></div><div id="errbox"></div>
     <div id="setup" class="card" hidden><b>Almost there. SABnzbd isn't connected to the Aurora Guard yet.</b><p class="hint" style="margin:10px 0 0">On the PC that runs the Guard, open <code>config.json</code> and add <code>"sabnzbdUrl": "http://127.0.0.1:8080"</code> and <code>"sabnzbdApiKey": "your key"</code> (SABnzbd &rarr; Config &rarr; General &rarr; API Key). Restart the Guard, then reload this page. Needs Guard 1.42.0 or newer.</p></div>
 
     <div id="main" hidden>
@@ -154,9 +158,9 @@ select { padding:9px 12px; border-radius:10px; border:1px solid var(--line); bac
   try { session = JSON.parse(sessionStorage.getItem('aurora.sab.session') || 'null'); } catch (e) { session = null; }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function ic(n) { return '<svg><use href="#i-' + n + '"/></svg>'; }
-  function api(m, p, b) { var h = {}; if (b) h['Content-Type'] = 'application/json'; if (session) h['X-Emby-Token'] = session.token; if (session && m !== 'GET') p += (p.indexOf('?') >= 0 ? '&' : '?') + 'by=' + encodeURIComponent(String(session.name || '').replace(/[^\x20-\x7E]/g, '').slice(0, 40));
-    return fetch(G + p, { method: m, headers: h, body: b ? JSON.stringify(b) : undefined }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { j.__s = r.status; return j; }); }); }
-  function show(on) { $('login').hidden = on; $('app').hidden = !on; $('out').hidden = !on; if (!on && timer) { clearInterval(timer); timer = null; } }
+  function api(m, p, b, sig) { var h = {}; if (b) h['Content-Type'] = 'application/json'; if (session) h['X-Emby-Token'] = session.token; if (session && m !== 'GET') p += (p.indexOf('?') >= 0 ? '&' : '?') + 'by=' + encodeURIComponent(String(session.name || '').replace(/[^\x20-\x7E]/g, '').slice(0, 40));
+    return fetch(G + p, { method: m, headers: h, body: b ? JSON.stringify(b) : undefined, cache: 'no-store', signal: sig }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { j.__s = r.status; return j; }); }); }
+  function show(on) { $('login').hidden = on; $('app').hidden = !on; $('out').hidden = !on; if (!on && timer) { clearTimeout(timer); timer = null; } }
   function signOut(msg) { session = null; try { sessionStorage.removeItem('aurora.sab.session'); } catch (e) {} show(false); if (msg) { $('lerr').hidden = false; $('lerr').textContent = msg; } }
   function say(t, bad) { var m = $('msg'); m.className = bad ? 'err' : 'ok'; m.textContent = t; m.style.marginTop = t ? '2px' : '0'; }
 
@@ -174,7 +178,7 @@ select { padding:9px 12px; border-radius:10px; border:1px solid var(--line); bac
       '<div class="card mini"><h3>Downloaded</h3><div class="kv"><span>Today</span><b>' + esc(t.day || '–') + '</b></div><div class="kv"><span>This week</span><b>' + esc(t.week || '–') + '</b></div><div class="kv"><span>This month</span><b>' + esc(t.month || '–') + '</b></div><div class="kv"><span>All time</span><b>' + esc(t.all || '–') + '</b></div></div>' +
       '<div class="card mini"><h3>Speed limit</h3><select id="limit" aria-label="Speed limit">' + opts + '</select><div class="kv" style="margin-top:10px"><span>Now</span><b>' + esc(j.paused ? 'Paused' : (j.speed || '0') + 'B/s') + '</b></div><div class="kv"><span>Size of the queue</span><b>' + gb(j.mb != null ? j.mb / 1024 : null) + '</b></div></div>' +
       '<div class="card mini"><h3>SABnzbd</h3><div class="kv"><span>Version</span><b>' + esc(j.version || '–') + '</b></div><div class="kv"><span>Finish around</span><b>' + esc(j.eta || '–') + '</b></div><div class="kv"><span>Computer load</span><b>' + esc(j.load || '–') + '</b></div><div class="kv"><span>Warnings</span><b>' + (j.warningCount ? '<span class="chip warn">' + j.warningCount + '</span>' : 'None') + '</b></div></div>';
-    $('warnbox').innerHTML = j.warnings && j.warnings.length ? '<div class="card warn" style="margin-top:14px"><b>Warnings from SABnzbd</b><ul>' + j.warnings.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul></div>' : '';
+    $('warnbox').innerHTML = ''; // warnings and errors are in the red boxes at the top
   }
   // the speed graph: the last 60 readings (one every 5 seconds = 5 minutes)
   function spark() {
@@ -211,15 +215,43 @@ select { padding:9px 12px; border-radius:10px; border:1px solid var(--line); bac
       return '<div class="item" data-id="' + esc(x.id) + '" data-kind="history"><div class="row"><div class="ico ' + (good ? 'ok' : badx ? 'bad' : '') + '">' + ic(good ? 'check' : badx ? 'x' : 'down') + '</div><div class="main"><div class="name">' + esc(x.name) + '</div><div class="chips" style="margin-top:6px"><span class="chip ' + (good ? 'good' : badx ? 'bad' : '') + '">' + esc(x.status) + '</span><span class="chip">' + esc(x.size) + '</span>' + (x.cat ? '<span class="chip">' + esc(x.cat) + '</span>' : '') + (x.at ? '<span class="chip">' + new Date(x.at * 1000).toLocaleString() + '</span>' : '') + (x.dl ? '<span class="chip">downloaded in ' + dur(x.dl) + '</span>' : '') + (x.pp ? '<span class="chip">unpacked in ' + dur(x.pp) + '</span>' : '') + (x.fail ? '<span class="chip bad">' + esc(x.fail) + '</span>' : '') + '</div>' + (x.folder && good ? '<div class="folder">Saved in ' + esc(x.folder) + '</div>' : '') + '</div>' +
         '<div class="acts" style="margin:0;flex-direction:column">' + (badx ? '<button class="btn line sm" data-act="retry">' + ic('down') + 'Retry</button>' : '') + '<button class="btn line sm danger" data-act="delete" aria-label="Remove">' + ic('trash') + '</button></div></div></div>'; }).join('') : '<div class="empty">' + ic('check') + '<div>Nothing finished yet.</div></div>';
   }
-  function load() {
-    api('GET', '/sab/status').then(function (j) {
-      if (j.__s === 401 || j.__s === 403) return signOut('Your sign-in ended. Please sign in again.');
-      if (j.__s === 404) { $('main').hidden = true; $('sub').textContent = 'Update the Aurora Guard to 1.42.0 or newer.'; return; }
-      if (j.__s !== 200) { $('main').hidden = true; $('sub').textContent = j.error || 'Could not reach SABnzbd.'; return; }
-      draw(j);
-    }).catch(function () { $('sub').textContent = 'Could not reach the Aurora Guard.'; });
+  // Live: ask again 5 seconds after the last answer arrived (a slow answer never piles up another request), give up on one that hangs after 12 seconds,
+  // ask at once when the tab comes back to the front, and always say how fresh the numbers are and what is wrong.
+  var loading = false, okAt = 0, connErr = '';
+  function schedule(ms) { if (timer) clearTimeout(timer); timer = setTimeout(load, ms == null ? 5000 : ms); }
+  function freshen() {
+    var f = $('fresh'); if (!f || !session) return;
+    var age = okAt ? Math.round((Date.now() - okAt) / 1000) : null, cls = 'fresh', txt;
+    if (age == null) txt = connErr ? 'No answer yet' : 'Connecting…';
+    else if (age <= 12 && !connErr) txt = 'Live · updated ' + (age < 2 ? 'just now' : age + ' s ago');
+    else { cls += age > 30 || connErr ? ' dead' : ' slow'; txt = 'Last update ' + (age < 60 ? age + ' s' : Math.round(age / 60) + ' min') + ' ago' + (connErr ? ' · trying again' : ''); }
+    f.className = cls; f.innerHTML = '<i></i><span>' + esc(txt) + '</span>';
   }
-  function start() { samples = []; load(); if (timer) clearInterval(timer); timer = setInterval(function () { if (!document.hidden) load(); }, 5000); }
+  function drawErrors(j) {
+    var h = [];
+    if (connErr) h.push('<div class="card errcard"><b>' + esc(connErr) + '</b><p class="hint" style="margin:6px 0 0">The numbers below are the last ones received. Aurora keeps trying every 5 seconds.</p></div>');
+    if (j) {
+      var bad = (j.history || []).filter(function (x) { return /fail/i.test(x.status) || x.fail; }).slice(0, 5), ws = j.warnings || [];
+      if (bad.length) h.push('<div class="card errcard"><b>' + bad.length + (bad.length === 1 ? ' download failed' : ' downloads failed') + '</b><ul>' + bad.map(function (x) { return '<li>' + esc(x.name) + (x.fail ? ': ' + esc(x.fail) : '') + '</li>'; }).join('') + '</ul></div>');
+      if (ws.length) h.push('<div class="card errcard"><b>' + (/error/i.test(ws.join(' ')) ? 'Errors and warnings from SABnzbd' : 'Warnings from SABnzbd') + '</b><ul>' + ws.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul><button class="btn line sm" id="clearwarn">Clear these</button></div>');
+    }
+    $('errbox').innerHTML = h.join('');
+  }
+  function load() {
+    if (loading || !session) return; loading = true;
+    var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null, to = setTimeout(function () { if (ctl) ctl.abort(); }, 12000);
+    api('GET', '/sab/status', null, ctl && ctl.signal).then(function (j) {
+      if (j.__s === 401 || j.__s === 403) return signOut('Your sign-in ended. Please sign in again.');
+      if (j.__s === 404) { $('main').hidden = true; connErr = ''; $('sub').textContent = 'Update the Aurora Guard to 1.42.0 or newer.'; return; }
+      if (j.__s !== 200) { connErr = j.error || 'Could not reach SABnzbd.'; drawErrors(last); return; }
+      connErr = ''; okAt = Date.now(); draw(j); if (j.configured) drawErrors(j);
+    }).catch(function () { connErr = 'Could not reach the Aurora Guard.'; drawErrors(last); })
+      .then(function () { clearTimeout(to); loading = false; freshen(); if (session) schedule(); });
+  }
+  function start() { samples = []; okAt = 0; connErr = ''; loading = false; load(); }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && session) { loading = false; schedule(0); } });
+  setInterval(freshen, 1000);
+  document.addEventListener('click', function (e) { if (e.target && e.target.id === 'clearwarn') { e.target.disabled = true; api('POST', '/sab/clear-warnings', {}).then(function () { load(); }); } });
   document.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('[data-act]'); if (!b) return; var it = b.closest('.item'); if (!it) return;
     if (b.dataset.act === 'delete' && b.dataset.ask !== '1') { b.dataset.ask = '1'; b.innerHTML = ic('trash') + 'Tap again'; return; }

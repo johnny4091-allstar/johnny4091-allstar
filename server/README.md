@@ -402,6 +402,10 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.70.0
+
+**Downloader page: live, and it shows the errors.** `GET /sab/status` now asks SABnzbd its three questions (queue, history, warnings) at the same time instead of one after another, and always reads SABnzbd's warnings and errors (it used to skip them when SABnzbd's own count said none). Newer SABnzbd answers warnings as `{ type, text }` objects, which used to turn into "[object Object]"; both kinds are now read as text. New `POST /sab/clear-warnings`. The Downloader page on the website asks again 5 seconds after each answer, gives up on a request that hangs after 12 seconds, refreshes at once when you come back to the tab, says how fresh the numbers are, and shows red boxes for a lost connection, failed downloads (with SABnzbd's reason) and SABnzbd errors and warnings (with a Clear button).
+
 ## 1.69.0
 
 **Download progress on Requests.** `POST /requests/progress` takes the titles a signed-in person requested and answers, for those titles only, how far SABnzbd has got (percent, speed, time left, episodes done, or the error). Other people's release names are never sent. SABnzbd is asked at most once every 3 seconds however many people are watching. Needs `sabnzbdUrl` and `sabnzbdApiKey` in `config.json`.
