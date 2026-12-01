@@ -498,6 +498,7 @@ public class LivePlayerActivity extends Activity {
     }
 
     private void releasePlayer() {
+        if (multi != null) { multi.release(); if (rootFrame != null) rootFrame.removeView(multi); multi = null; if (playerView != null) playerView.setVisibility(View.VISIBLE); }
         handler.removeCallbacks(statsTick);
         handler.removeCallbacks(retryRunnable);
         handler.removeCallbacks(watchdog);
@@ -1026,6 +1027,7 @@ public class LivePlayerActivity extends Activity {
         root.addView(listPanel, panelLp);
 
         // Phones: a Back button that shows with the channel banner (tap the picture to bring it up).
+        rootFrame = root;
         backButton = PlayerUi.backButton(this, this::finishWithResult);
         if (backButton != null) {
             backButton.setVisibility(View.GONE);
@@ -1038,7 +1040,61 @@ public class LivePlayerActivity extends Activity {
             root.addView(favButton);
         }
 
+        lastButton = PlayerUi.pillButton(this, "\u21BA  Last", 72, () -> goLastChannel());
+        if (lastButton != null) { lastButton.setVisibility(View.GONE); root.addView(lastButton); }
+        screensButton = PlayerUi.pillButton(this, "\u25A6  Screens", 128, this::enterMulti);
+        if (screensButton != null) { screensButton.setVisibility(View.GONE); root.addView(screensButton); }
+        // A TV: the channel list (Left, or the Menu key) starts with a button for it.
+        TextView screensRow = text(15, Color.WHITE, true);
+        screensRow.setText("\u25A6  Watch several channels at once");
+        screensRow.setPadding(dp(18), dp(10), dp(18), dp(10));
+        screensRow.setFocusable(true);
+        screensRow.setClickable(true);
+        screensRow.setBackground(rowSelector());
+        screensRow.setOnClickListener(v -> { hideList(); enterMulti(); });
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.setMargins(dp(10), 0, dp(10), dp(8));
+        listPanel.addView(screensRow, 1, rowLp);
+        listScreensRow = screensRow;
+
         setContentView(root);
+    }
+
+    // ---------- Several channels at once ----------
+
+    private void enterMulti() {
+        if (multi != null || player == null || channels.size() < 2) return;
+        hideList();
+        handler.removeCallbacks(watchdog);
+        handler.removeCallbacks(retryRunnable);
+        handler.removeCallbacks(reportChannel);
+        handler.removeCallbacks(markWatched);
+        handler.removeCallbacks(hideBanner);
+        banner.setAlpha(0f);
+        if (backButton != null) backButton.setVisibility(View.GONE);
+        if (favButton != null) favButton.setVisibility(View.GONE);
+        if (lastButton != null) lastButton.setVisibility(View.GONE);
+        if (screensButton != null) screensButton.setVisibility(View.GONE);
+        loader.hide();
+        status.setVisibility(View.GONE);
+        // The single picture lets go of its stream and decoder while the screens are up.
+        player.stop();
+        playerView.setVisibility(View.INVISIBLE);
+        multi = new MultiScreen(this, channels, index, httpFactory, softwareDecoders, new MultiScreen.Host() {
+            @Override public void onFull(int channelIndex) { exitMulti(channelIndex); }
+            @Override public void onClose() { exitMulti(index); }
+        });
+        rootFrame.addView(multi, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        multi.requestFocus();
+    }
+
+    private void exitMulti(int channelIndex) {
+        if (multi == null) return;
+        multi.release();
+        rootFrame.removeView(multi);
+        multi = null;
+        playerView.setVisibility(View.VISIBLE);
+        if (player != null) tune(channelIndex);
     }
 
     private StateListDrawable rowSelector() {
@@ -1055,6 +1111,12 @@ public class LivePlayerActivity extends Activity {
     }
 
     private TextView backButton, favButton; // null on a TV
+    /** Phones: "Last" and "Screens" buttons under the star (the remote has keys for them); null on a TV. */
+    private TextView lastButton, screensButton;
+    private FrameLayout rootFrame;
+    private TextView listScreensRow;
+    /** Several channels at once; null while the single picture is showing. */
+    private MultiScreen multi;
     private final Runnable hideBanner = () -> {
         banner.animate().alpha(0f).setDuration(300).start();
         if (favButton != null && !listOpen()) {
@@ -1066,6 +1128,9 @@ public class LivePlayerActivity extends Activity {
             backButton.animate().alpha(0f).setDuration(300).withEndAction(() -> {
                 if (backButton.getAlpha() == 0f) backButton.setVisibility(View.GONE);
             }).start();
+        }
+        for (final TextView b : new TextView[]{lastButton, screensButton}) {
+            if (b != null && !listOpen()) b.animate().alpha(0f).setDuration(300).withEndAction(() -> { if (b.getAlpha() == 0f) b.setVisibility(View.GONE); }).start();
         }
     };
 
@@ -1092,6 +1157,12 @@ public class LivePlayerActivity extends Activity {
             backButton.animate().cancel();
             backButton.setAlpha(1f);
             backButton.setVisibility(View.VISIBLE);
+        }
+        for (TextView b : new TextView[]{lastButton, screensButton}) {
+            if (b == null) continue;
+            b.animate().cancel();
+            b.setAlpha(1f);
+            b.setVisibility(View.VISIBLE);
         }
         handler.removeCallbacks(hideBanner);
         handler.postDelayed(hideBanner, 4500);
@@ -1323,6 +1394,8 @@ public class LivePlayerActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        // The screens (several channels at once) have the remote while they are up.
+        if (multi != null) return multi.onKey(event) || super.dispatchKeyEvent(event);
         // Closing early (no channels): nothing on screen to steer.
         if (listPanel == null || event.getAction() != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event);
         int code = event.getKeyCode();
@@ -1335,6 +1408,9 @@ public class LivePlayerActivity extends Activity {
             }
             if (code == KeyEvent.KEYCODE_CHANNEL_UP) { tune(index + 1); return true; }
             if (code == KeyEvent.KEYCODE_CHANNEL_DOWN) { tune(index - 1); return true; }
+            // Up from the first channel reaches the "several channels" button, Down from it goes back to the list.
+            if (listScreensRow != null && code == KeyEvent.KEYCODE_DPAD_UP && listView.hasFocus() && listView.getSelectedItemPosition() <= 0) { listScreensRow.requestFocus(); return true; }
+            if (listScreensRow != null && code == KeyEvent.KEYCODE_DPAD_DOWN && listScreensRow.hasFocus()) { listView.requestFocus(); return true; }
             return super.dispatchKeyEvent(event); // the list handles up/down/OK
         }
         if (code >= KeyEvent.KEYCODE_0 && code <= KeyEvent.KEYCODE_9) {
@@ -1409,6 +1485,7 @@ public class LivePlayerActivity extends Activity {
     @SuppressWarnings("deprecation")
     @Override
     public void onBackPressed() {
+        if (multi != null) { exitMulti(index); return; }
         if (listPanel != null && listOpen()) { hideList(); return; }
         finishWithResult();
     }
