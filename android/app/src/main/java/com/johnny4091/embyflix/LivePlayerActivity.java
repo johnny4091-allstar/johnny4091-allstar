@@ -646,7 +646,8 @@ public class LivePlayerActivity extends Activity {
         }
     }
     /** Some sticks (Fire TV Stick 4K, MediaTek decoder) show one picture and stand still when the TS parser is told to guess keyframes. Once a channel shows that, plain parsing is used. */
-    private boolean plainTs = false;
+    // Fire TV sticks on Fire OS 6 and older (MediaTek decoder) start with the plain parser: it is where the stuck picture was seen.
+    private boolean plainTs = android.os.Build.VERSION.SDK_INT <= 25 && android.os.Build.MODEL != null && android.os.Build.MODEL.startsWith("AFT");
     private androidx.media3.exoplayer.source.DefaultMediaSourceFactory plainFactory;
     private void setSource(MediaItem item) {
         if (!plainTs) { player.setMediaItem(item); return; }
