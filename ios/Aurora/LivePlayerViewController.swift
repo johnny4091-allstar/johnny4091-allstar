@@ -58,6 +58,9 @@ final class LivePlayerViewController: UIViewController, UITableViewDataSource, U
     private var rateObservation: NSKeyValueObservation?
     private var endObserver: NSObjectProtocol?
     private var visited: [Int] = []
+    private var lastIndex = -1                 // the channel watched before this one (the Last button goes back to it)
+    private var multi: MultiScreenView?        // several channels at once, while it is up
+    private var pickTarget: ((Int) -> Void)?   // set while the channel list is open to choose a channel for a screen
     private var failures = 0
     private var altUsed = 0          // backups used since this channel was tuned
     private var currentURL = ""      // the address being played (the main one, or a backup)
@@ -136,10 +139,12 @@ final class LivePlayerViewController: UIViewController, UITableViewDataSource, U
         bottomBar.backgroundColor = UIColor.black.withAlphaComponent(0.55)
         bottomBar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(bottomBar)
-        let prev = button(title: "\u{25C0}\u{FE0E}  Channel", action: #selector(previousTapped))
+        let prev = button(title: "\u{25C0}\u{FE0E}", action: #selector(previousTapped))
         let list = button(title: "Channels", action: #selector(listTapped))
-        let next = button(title: "Channel  \u{25B6}\u{FE0E}", action: #selector(nextTapped))
-        let bottomRow = UIStackView(arrangedSubviews: [prev, list, next])
+        let next = button(title: "\u{25B6}\u{FE0E}", action: #selector(nextTapped))
+        let last = button(title: "\u{21BA} Last", action: #selector(lastTapped))
+        let screens = button(title: "\u{25A6} Screens", action: #selector(screensTapped))
+        let bottomRow = UIStackView(arrangedSubviews: [prev, last, list, screens, next])
         bottomRow.distribution = .equalSpacing
         bottomRow.translatesAutoresizingMaskIntoConstraints = false
         bottomBar.addSubview(bottomRow)
@@ -231,6 +236,7 @@ final class LivePlayerViewController: UIViewController, UITableViewDataSource, U
         retries = 0
         altUsed = 0 // the main address is always tried first
         tunedAt = Date(); awaitingFirstPicture = true; wasPlaying = false // timing a fresh channel (not a retry)
+        if newIndex != index { lastIndex = index }
         index = newIndex
         if visited.last != newIndex { visited.append(newIndex) }
         let channel = channels[newIndex]
@@ -368,6 +374,7 @@ final class LivePlayerViewController: UIViewController, UITableViewDataSource, U
     // MARK: Controls
 
     @objc private func toggleBars() {
+        if multi != nil { return }
         if topBar.alpha < 0.5 { showBars(autoHide: true) } else { hideBars() }
     }
 
@@ -386,11 +393,67 @@ final class LivePlayerViewController: UIViewController, UITableViewDataSource, U
     }
 
     @objc private func swiped(_ gesture: UISwipeGestureRecognizer) {
+        if multi != nil { return }
         gesture.direction == .up ? nextTapped() : previousTapped()
     }
 
     @objc private func nextTapped() { play(index: (index + 1) % channels.count); showBars(autoHide: true) }
     @objc private func previousTapped() { play(index: (index - 1 + channels.count) % channels.count); showBars(autoHide: true) }
+
+    /// Back to the channel watched before this one; pressed again it goes forward again.
+    @objc private func lastTapped() {
+        guard channels.indices.contains(lastIndex), lastIndex != index else {
+            statusLabel.text = "No earlier channel yet"
+            statusLabel.isHidden = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
+                guard let self = self, self.statusLabel.text == "No earlier channel yet" else { return }
+                self.statusLabel.isHidden = true
+            }
+            return
+        }
+        play(index: lastIndex)
+        showBars(autoHide: true)
+    }
+
+    // MARK: Several channels at once
+
+    @objc private func screensTapped() {
+        guard multi == nil, channels.count > 1 else { return }
+        hideTimer?.invalidate()
+        retryWork?.cancel(); startWork?.cancel(); startWatch?.cancel(); stableWork?.cancel(); reportWork?.cancel()
+        retryPending = false
+        spinner.stopAnimating()
+        statusLabel.isHidden = true
+        // The single picture lets go of its stream while the screens are up.
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        topBar.isHidden = true
+        bottomBar.isHidden = true
+        let view = MultiScreenView(channels: channels, start: index, userAgent: userAgent,
+                                   onFull: { [weak self] channel in self?.leaveScreens(to: channel) },
+                                   onClose: { [weak self] in self?.leaveScreens(to: nil) },
+                                   onPick: { [weak self] choose in self?.pickForScreens(choose) })
+        view.frame = self.view.bounds
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        self.view.addSubview(view)
+        multi = view
+    }
+
+    private func leaveScreens(to channel: Int?) {
+        guard let view = multi else { return }
+        view.release()
+        view.removeFromSuperview()
+        multi = nil
+        topBar.isHidden = false
+        bottomBar.isHidden = false
+        play(index: channel ?? index, immediate: true)
+        showBars(autoHide: true)
+    }
+
+    private func pickForScreens(_ choose: @escaping (Int) -> Void) {
+        pickTarget = choose
+        listTapped()
+    }
 
     @objc private func listTapped() {
         hideTimer?.invalidate()
@@ -409,7 +472,7 @@ final class LivePlayerViewController: UIViewController, UITableViewDataSource, U
         }
     }
 
-    @objc private func listDone() { dismiss(animated: true) { self.showBars(autoHide: true) } }
+    @objc private func listDone() { pickTarget = nil; dismiss(animated: true) { if self.multi == nil { self.showBars(autoHide: true) } } }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { channels.count }
 
@@ -425,6 +488,11 @@ final class LivePlayerViewController: UIViewController, UITableViewDataSource, U
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        if let choose = pickTarget {
+            pickTarget = nil
+            dismiss(animated: true) { choose(indexPath.row) }
+            return
+        }
         dismiss(animated: true) {
             self.play(index: indexPath.row)
             self.showBars(autoHide: true)
@@ -438,6 +506,9 @@ final class LivePlayerViewController: UIViewController, UITableViewDataSource, U
     private func finish() {
         guard !closed else { return }
         closed = true
+        multi?.release()
+        multi?.removeFromSuperview()
+        multi = nil
         hideTimer?.invalidate()
         heartbeat?.invalidate()
         retryWork?.cancel()
