@@ -2386,3 +2386,19 @@ html.tv .rd-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } html.tv .
 .al-user > summary small { color: var(--muted); flex-basis: 100%; }
 .al-body { padding: 0 .9rem .9rem; } .al-dev { margin: .8rem 0 .3rem; }
 .kbd-nav .al-user > summary:focus { outline: 3px solid #fff; outline-offset: 2px; }
+
+/* Live download progress on Requests */
+.rq-live { font-size: 13px; margin: 0 0 12px; color: #6fd08c; }
+.rq-prog { margin-top: 8px; font-size: 12.5px; }
+.rq-prog[hidden] { display: none; }
+.rq-row { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; margin-bottom: 4px; }
+.rq-bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.14); overflow: hidden; }
+.rq-bar i { display: block; height: 100%; background: #3da5ff; border-radius: 3px; transition: width .6s ease; }
+.rq-waiting .rq-bar i, .rq-paused .rq-bar i, .rq-none .rq-bar i { background: #8a8f98; }
+.rq-finishing .rq-bar i, .rq-ready .rq-bar i { background: #6fd08c; }
+.rq-failed .rq-bar i { background: #ff5d5d; }
+.rq-failed .rq-state, .rq-err { color: #ff8a8a; }
+.rq-none .rq-state { color: #9aa0a8; font-weight: 400; }
+.rq-stats, .rq-eps { color: #aeb4bc; margin-top: 4px; }
+.rq-prog, .rq-prog * { white-space: normal; overflow: visible; text-overflow: clip; }
+.rq-err { font-weight: 400; margin-top: 4px; line-height: 1.3; }

@@ -5212,7 +5212,10 @@
         <span class="seerr-type ${isTv ? 'tv' : 'movie'}">${isTv ? 'SERIES' : 'MOVIE'}</span>
         ${status ? `<span class="seerr-badge s-${esc(status.split(' ')[0].toLowerCase())}">${esc(status)}</span>` : ''}
       </div>
-      <div class="card-info"><div>${esc(seerrTitle(m))}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>`;
+      <div class="card-info"><div>${esc(seerrTitle(m))}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}${req && req.requestedBy?.id === seerrMeId && (m.mediaInfo?.status || 0) < 4 && req.status !== 3 ? '<div class="rq-prog" data-rq-prog hidden></div>' : ''}</div>`;
+    card.dataset.rqKey = `${m.mediaType}:${m.id}`;
+    card.dataset.rqTitle = seerrTitle(m); card.dataset.rqYear = seerrYear(m);
+    if (req?.seasons?.length) card.dataset.rqSeason = req.seasons.length === 1 ? String(req.seasons[0].seasonNumber || '') : '';
     card.addEventListener('click', () => openSeerrItem(m.mediaType, m.id));
     return card;
   }
@@ -5271,6 +5274,46 @@
       }
     };
     await Promise.all([0, 1, 2, 3, 4, 5].map(worker));
+  }
+
+  // Live download progress on the person's own requests, from the downloader through the Guard, every 5 seconds while the list is open.
+  const RQ_LABEL = { downloading: 'Downloading', waiting: 'Waiting in line', paused: 'Paused', finishing: 'Getting it ready', ready: 'Almost ready', failed: 'Problem' };
+  function paintRequestProgress(grid, items) {
+    $$('.seerr-card[data-rq-key]', grid).forEach((card) => {
+      const box = $('[data-rq-prog]', card);
+      if (!box) return;
+      const p = items[card.dataset.rqKey];
+      box.hidden = false;
+      if (!p) { box.className = 'rq-prog rq-none'; box.innerHTML = '<span class="rq-state">Waiting for the downloader</span>'; return; }
+      const dl = p.state === 'downloading';
+      const stats = [dl && p.mbs ? `${p.mbs} MB/s` : '', dl && p.left ? `${p.left} left` : '', dl && p.eta && p.eta !== '0:00:00' ? p.eta : ''].filter(Boolean).join(' · ');
+      const eps = p.eps && p.eps.total > 1 ? `<div class="rq-eps">${p.eps.done} of ${p.eps.total} episodes done</div>` : '';
+      box.className = `rq-prog rq-${p.state}`;
+      box.innerHTML = `<div class="rq-row"><span class="rq-state">${esc(RQ_LABEL[p.state] || p.state)}</span><span class="rq-pct">${p.state === 'failed' ? '' : p.pct + '%'}</span></div>
+        <div class="rq-bar"><i style="width:${p.state === 'failed' ? 100 : p.pct}%"></i></div>${stats ? `<div class="rq-stats">${esc(stats)}</div>` : ''}${eps}${p.error ? `<div class="rq-err">${esc(p.error)}</div>` : ''}`;
+    });
+  }
+  function watchRequestProgress(grid, isCurrent) {
+    let last = 0, timer = 0, clock = 0;
+    const note = document.createElement('div');
+    note.className = 'rq-live muted'; note.hidden = true;
+    grid.before(note);
+    const stop = () => { clearTimeout(timer); clearInterval(clock); };
+    const tick = async () => {
+      if (!isCurrent() || !grid.isConnected) return stop();
+      if (!document.hidden) {
+        const cards = $$('.seerr-card[data-rq-key]', grid).filter((c) => $('[data-rq-prog]', c));
+        if (cards.length) {
+          try {
+            const r = await guard('/requests/progress', { method: 'POST', params: { userId: state.userId }, body: { items: cards.map((c) => ({ key: c.dataset.rqKey, title: c.dataset.rqTitle, year: c.dataset.rqYear, type: c.dataset.rqKey.split(':')[0], season: c.dataset.rqSeason || '' })) } });
+            if (r.configured) { paintRequestProgress(grid, r.items || {}); last = Date.now(); note.hidden = false; note.textContent = '● Live · updated just now'; }
+          } catch { /* the next try is in 5 seconds */ }
+        }
+      }
+      if (isCurrent()) timer = setTimeout(tick, 5000); else stop();
+    };
+    clock = setInterval(() => { if (!isCurrent() || !grid.isConnected) return stop(); if (last) note.textContent = `● Live · updated ${Math.round((Date.now() - last) / 1000)} s ago`; }, 1000);
+    timer = setTimeout(tick, 1200);
   }
 
   const REQUEST_TABS = [['discover', 'Discover'], ['requested', 'Requested'], ['available', 'Available']];
@@ -5351,7 +5394,9 @@
       body.innerHTML = `<p class="req-list-note">${tab === 'requested'
         ? 'Requested titles stay here until they arrive in the library.'
         : 'Requested titles that are now in the library. Open one to watch it in Aurora.'}</p><div class="grid seerr-grid"></div>`;
-      fillRequestGrid($('.grid', body), entries, isCurrent);
+      const gridEl = $('.grid', body);
+      fillRequestGrid(gridEl, entries, isCurrent);
+      if (tab === 'requested') watchRequestProgress(gridEl, isCurrent);
       return;
     }
 
