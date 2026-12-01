@@ -402,6 +402,10 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.68.0
+
+**Downloader page: live, and it shows the errors.** `GET /sab/status` now asks SABnzbd its three questions (queue, history, warnings) at the same time instead of one after another, and always reads SABnzbd's warnings and errors (it used to skip them when SABnzbd's own count said none). Newer SABnzbd answers warnings as `{ type, text }` objects, which used to turn into "[object Object]"; both kinds are now read as text. New `POST /sab/clear-warnings`. The Downloader page on the website asks again 5 seconds after each answer, gives up on a request that hangs after 12 seconds, refreshes at once when you come back to the tab, says how fresh the numbers are, and shows red boxes for a lost connection, failed downloads (with SABnzbd's reason) and SABnzbd errors and warnings (with a Clear button).
+
 ## 1.67.0
 
 **Customers' app logs.** Each device now sends its recent app log (errors and warnings, plus a little of what led up to them) to the guard by itself, a minute or so after something goes wrong and once shortly after the app opens, so an administrator can read any customer's log without asking for it. Admin, App log has a new **Customers' app logs** section: find a customer, open them and read each device's lines (about 14 days, up to 80 lines per device, 3 devices per account). Keys, tokens and passwords are removed on the device and again on the guard. Stored in `data/applogs.json`. New endpoints: `POST /applog` (a signed-in account, its own log), and for administrators `GET /applogs`, `GET /applogs/<userId>`, `DELETE /applogs/<userId>`. Devices only send after they update to this version.
