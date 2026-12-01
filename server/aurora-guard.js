@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.67.0';
+const VERSION = '1.69.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -1342,6 +1342,50 @@ function publicDiscount(d) {
 }
 const genDiscountCode = () => { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = ''; for (let i = 0; i < 8; i++) c += a[crypto.randomInt(a.length)]; return c; };
 const smallLimit = new Map(); // per internet address counters for the public website endpoints
+// ---- Request progress (guard 1.69.0) ----
+let sabSnap = { at: 0, v: null };
+async function sabSnapshot() {
+  if (sabSnap.v && Date.now() - sabSnap.at < 3000) return sabSnap.v;
+  const [q, h] = await Promise.all([sabCall({ mode: 'queue' }), sabCall({ mode: 'history', limit: 100 })]);
+  sabSnap = { at: Date.now(), v: { q: q.queue || {}, h: h.history || {} } };
+  return sabSnap.v;
+}
+const normName = (s) => ' ' + String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/['’`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+function requestProgress(items, snap) {
+  const out = {}, slots = snap.q.slots || [], hist = snap.h.slots || [], kb = Number(snap.q.kbpersec) || 0;
+  const seasonOf = (n) => { const m = n.match(/ s(\d{1,2}) ?e\d{1,3}/) || n.match(/ s(\d{1,2}) /) || n.match(/ season (\d{1,2}) /); return m ? Number(m[1]) : null; };
+  const yearOf = (n) => { const m = n.match(/ (19\d\d|20\d\d) /); return m ? Number(m[1]) : null; };
+  for (const it of items) {
+    const key = String(it?.key || '').slice(0, 40), title = normName(cleanText(String(it?.title || ''), 120));
+    if (!key || title.trim().length < 2) continue;
+    const isTv = it.type === 'tv', year = Number(it.year) || 0, want = Number(it.season) || 0;
+    const fits = (name) => {
+      const n = normName(name);
+      const at = n.indexOf(title);
+      if (at < 0 || (at > 0 && n.slice(0, at).trim().length > 0 && !/^ (the|a) $/.test(n.slice(0, at)))) return false;
+      if (isTv) { const s = seasonOf(n); return !want || s === null || s === want; }
+      const y = yearOf(n); return !year || !y || Math.abs(y - year) <= 1;
+    };
+    let run = slots.filter((x) => fits(x.filename)), done = hist.filter((x) => fits(x.name));
+    if (!isTv) { run = run.slice(0, 1); done = run.length ? [] : done.slice(0, 1); } // a movie is one download
+    if (!run.length && !done.length) continue;
+    const failed = done.filter((x) => /fail/i.test(x.status || '')), ok = done.filter((x) => /complete/i.test(x.status || ''));
+    const total = Math.max(1, run.length + ok.length);
+    const pctOf = (x) => Number(x.percentage) || 0;
+    const sum = run.reduce((a, x) => a + pctOf(x), 0) + ok.length * 100;
+    const active = run.find((x) => /download/i.test(x.status || '')) || null;
+    const finishing = !run.length && done.some((x) => /extract|verify|repair|move|running|queued/i.test(x.status || ''));
+    let state = 'downloading';
+    if (!run.length) state = failed.length && !ok.length ? 'failed' : finishing ? 'finishing' : 'ready';
+    else if (!active) state = run.every((x) => /paus/i.test(x.status || '')) ? 'paused' : 'waiting';
+    out[key] = { state, pct: Math.min(100, Math.round(sum / total)), mbs: active ? Math.round(kb / 1024 * 10) / 10 : 0,
+      left: active ? String(active.sizeleft || '') : '', eta: active ? String(active.timeleft || '') : '',
+      eps: isTv ? { done: ok.length, total: ok.length + run.length, cur: active ? pctOf(active) : 0 } : undefined,
+      error: state === 'failed' ? cleanText(String(failed[0].fail_message || 'The download failed.'), 160) : '' };
+  }
+  return out;
+}
+
 function overLimit(bucket, ip, max, windowMs) {
   const k = bucket + '|' + ip, now = Date.now(), e = smallLimit.get(k);
   if (!e || now - e.since > windowMs) { smallLimit.set(k, { n: 1, since: now }); if (smallLimit.size > 20000) smallLimit.delete(smallLimit.keys().next().value); return false; }
@@ -4913,6 +4957,21 @@ async function handle(req, res) {
     if (!me.Policy?.IsAdministrator && !radioAllowed(store.users[me.Id])) return send(res, 200, { enabled: false, stations: [] });
     const c = radioCfg();
     return send(res, 200, { enabled: c.enabled, stations: c.enabled ? c.stations.filter((s) => (s.teams || []).length).map((s) => radioPublic(s, true)) : [] });
+  }
+
+  // Download progress for a person's own requests (guard 1.69.0). The app sends the titles the person asked for; the guard matches them
+  // against SABnzbd and answers only about those titles, never the other release names in the queue.
+  if (url.pathname === '/requests/progress' && req.method === 'POST') {
+    const me = await userOfToken(token, url.searchParams.get('userId'));
+    if (!me) return send(res, 401, { error: 'Not signed in' });
+    if (overLimit('reqprog', me.Id, 1500, 3600000)) return send(res, 429, { error: 'Slow down.' });
+    let body;
+    try { body = await readBody(req, 64 * 1024); } catch (e) { return send(res, 400, { error: e.message }); }
+    if (!sabBase()) return send(res, 200, { configured: false, items: {} });
+    try {
+      const snap = await sabSnapshot();
+      return send(res, 200, { configured: true, at: Date.now(), items: requestProgress(Array.isArray(body.items) ? body.items.slice(0, 60) : [], snap) });
+    } catch (e) { return send(res, 502, { configured: true, error: 'The downloader did not answer.' }); }
   }
 
   // A device sends its recent app log (guard 1.67.0).
