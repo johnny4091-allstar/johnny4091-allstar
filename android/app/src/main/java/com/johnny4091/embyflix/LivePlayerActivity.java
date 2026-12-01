@@ -449,7 +449,14 @@ public class LivePlayerActivity extends Activity {
             public void onPlaybackStateChanged(int state) {
                 // Count stalls while watching (not the start of a channel), for the app log.
                 boolean midPlay = wasReady;
-                if (state == Player.STATE_BUFFERING && wasReady) stalls++;
+                if (state == Player.STATE_BUFFERING && wasReady) {
+                    stalls++;
+                    // Stopping to buffer every few seconds with a fast connection is usually the video decoder starving, not the network.
+                    long nowMs = System.currentTimeMillis();
+                    stallTimes.addLast(nowMs);
+                    while (!stallTimes.isEmpty() && nowMs - stallTimes.peekFirst() > 20000) stallTimes.removeFirst();
+                    if (stallTimes.size() >= 6) { stallTimes.clear(); escalateVideo("buffering again and again"); }
+                }
                 wasReady = state == Player.STATE_READY;
                 if (state == Player.STATE_BUFFERING && status.getVisibility() != View.VISIBLE) showLoader(midPlay);
                 else if (state != Player.STATE_BUFFERING) loader.hide();
@@ -552,7 +559,7 @@ public class LivePlayerActivity extends Activity {
         loadStartedAt = System.currentTimeMillis();
         tunedAt = android.os.SystemClock.elapsedRealtime();
         awaitingStart = true;
-        player.setMediaItem(mediaItem(c.url));
+        setSource(mediaItem(c.url));
         player.prepare();
         player.setPlayWhenReady(true);
         loader.hide(); // so the words and the "taking longer" timer start afresh for this channel
@@ -587,7 +594,7 @@ public class LivePlayerActivity extends Activity {
         // A real reconnect: load the channel afresh. (prepare() alone does nothing while the player is still "buffering" on a
         // stream that went silent.) And start timing again, so if it stays silent the watchdog tries again, then switches format.
         bufferingSince = System.currentTimeMillis();
-        player.setMediaItem(mediaItem(channels.get(index).url));
+        setSource(mediaItem(channels.get(index).url));
         player.prepare();
         player.setPlayWhenReady(true);
     };
@@ -634,10 +641,35 @@ public class LivePlayerActivity extends Activity {
         long now = System.currentTimeMillis(), n = dc.renderedOutputBufferCount;
         if (lastRendered < 0 || n != lastRendered) { lastRendered = n; renderedChangedAt = now; return; }
         if (now - renderedChangedAt > FROZEN_VIDEO_MS) {
-            if (softwareVideoOff) useSoftwareVideoNow("picture stopped moving for 4 s");
+            escalateVideo("picture stopped moving for 4 s");
             renderedChangedAt = now; // wait another stretch before looking again
         }
     }
+    /** Some sticks (Fire TV Stick 4K, MediaTek decoder) show one picture and stand still when the TS parser is told to guess keyframes. Once a channel shows that, plain parsing is used. */
+    // Fire TV sticks on Fire OS 6 and older (MediaTek decoder) start with the plain parser: it is where the stuck picture was seen.
+    private boolean plainTs = android.os.Build.VERSION.SDK_INT <= 25 && android.os.Build.MODEL != null && android.os.Build.MODEL.startsWith("AFT");
+    private androidx.media3.exoplayer.source.DefaultMediaSourceFactory plainFactory;
+    private void setSource(MediaItem item) {
+        if (!plainTs) { player.setMediaItem(item); return; }
+        if (plainFactory == null) plainFactory = new androidx.media3.exoplayer.source.DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, httpFactory), new DefaultExtractorsFactory());
+        player.setMediaSource(plainFactory.createMediaSource(item));
+    }
+    /** First the plain parser (the picture stays on the device's decoder); if that is not enough, the software decoder. */
+    private void escalateVideo(String why) {
+        if (player == null || channels.isEmpty()) return;
+        if (!plainTs) {
+            plainTs = true;
+            noteVideo("retry with the plain TS parser (" + why + ")");
+            android.util.Log.i("AuroraLive", "Plain TS parser: " + why);
+            frameShown = false; playingSince = 0; lastRendered = -1; loadStartedAt = System.currentTimeMillis();
+            setSource(mediaItem(channels.get(index).url));
+            player.prepare();
+            player.setPlayWhenReady(true);
+        } else {
+            useSoftwareVideoNow(why);
+        }
+    }
+    private final java.util.ArrayDeque<Long> stallTimes = new java.util.ArrayDeque<>();
     private void useSoftwareVideoNow(String why) {
         if (!softwareVideoOff || player == null) return;
         softwareVideoOff = false;
@@ -673,7 +705,7 @@ public class LivePlayerActivity extends Activity {
             checkVideoMoving();
             if (!noPictureNoted && !frameShown && playingSince > 0 && System.currentTimeMillis() - playingSince > 10000) { noPictureNoted = true; noteVideo("sound for 10 s and still no picture"); }
             // Sound but no picture: the stick's own decoder can't show this channel (or is stuck), so try the software one.
-            if (softwareVideoOff && !frameShown && playingSince > 0 && System.currentTimeMillis() - playingSince > SOFT_VIDEO_AFTER_MS) useSoftwareVideoNow("sound for 5 s and no picture");
+            if ((!plainTs || softwareVideoOff) && !frameShown && playingSince > 0 && System.currentTimeMillis() - playingSince > SOFT_VIDEO_AFTER_MS) escalateVideo("sound for 5 s and no picture");
             if (player.getPlayWhenReady() && player.getPlaybackState() == Player.STATE_BUFFERING
                     && bufferingSince > 0 && System.currentTimeMillis() - bufferingSince > stallLimit()) {
                 stallSwitch = backupLeft; // no picture for 8 s and a backup waiting: switch now, no second try of the dead main address
@@ -744,7 +776,7 @@ public class LivePlayerActivity extends Activity {
             c.url = other;
             status.setText("Reconnecting…");
             status.setVisibility(View.VISIBLE);
-            player.setMediaItem(mediaItem(other));
+            setSource(mediaItem(other));
             handler.postDelayed(retryRunnable, 1000);
             return;
         }
@@ -761,7 +793,7 @@ public class LivePlayerActivity extends Activity {
             failed = false;
             status.setText("Switching to a backup…");
             status.setVisibility(View.VISIBLE);
-            player.setMediaItem(mediaItem(alt));
+            setSource(mediaItem(alt));
             handler.postDelayed(retryRunnable, 200);
             return;
         }
