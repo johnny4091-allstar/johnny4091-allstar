@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <title>Aurora Reseller Panel</title>
-<meta name="theme-color" content="#070c1c">
+<meta name="theme-color" content="#f2f6ff">
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<script>(function(){var h=document.documentElement,t="day",z="";try{t=localStorage.getItem("aurora.resTheme")||"day";z=localStorage.getItem("aurora.resText")||""}catch(e){}h.setAttribute("data-theme",t==="dark"?"dark":"day");if(z==="large")h.setAttribute("data-text","large")})()</script>
 <script src="../config.js"></script>
 <style>
 @font-face { font-family: 'Inter'; src: url('../assets/fonts/inter-variable.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
@@ -255,6 +256,107 @@ textarea { width:100%; padding:11px 12px; border-radius:10px; border:1px solid v
 #gd-text { min-height:200px; } @media (max-width:560px) { .help-link { display:none; } }
 @media (max-width:560px) { .mrow { flex-wrap:wrap; } }
 
+/* ================= Daylight: the light, friendly look (default). Dark stays one tap away. ================= */
+html[data-text="large"] { font-size:118%; }
+html[data-theme="day"] { color-scheme:light;
+  --bg:#f2f6ff; --bg-2:#ffffff; --bg-3:#e4ebfb; --text:#0f1a3a; --muted:#4b5a85; --dim:#6b7aa3; --line:#d7e0f5; --accent:#0b8fa0; --green:#12a150; --amber:#b7791f; --live:#e0314f;
+  --accent-grad:linear-gradient(100deg,#0fb5c4 0%,#2f63e8 55%,#6b4de6 100%); --shadow:0 8px 24px rgba(37,62,130,.10); }
+html[data-theme="day"] body { background:#f2f6ff; color:var(--text);
+  background-image:radial-gradient(60% 30% at 8% 0%,rgba(15,181,196,.18),transparent 70%),radial-gradient(50% 30% at 100% 0%,rgba(107,77,230,.15),transparent 70%); background-repeat:no-repeat; background-attachment:fixed; }
+html[data-theme="day"] .top-bar { background:rgba(242,246,255,.92); box-shadow:0 0 0 100vmax rgba(242,246,255,.92); }
+html[data-theme="day"] .pill { background:#14204a; border-color:#14204a; box-shadow:0 6px 16px rgba(20,32,74,.25); }
+html[data-theme="day"] .credchip { background:#e3f6f8; border-color:#a9dde3; color:#0b5f6b; } html[data-theme="day"] .credchip b { color:#06454f; }
+html[data-theme="day"] .credchip.low { background:#fff3d6; border-color:#f0c76a; color:#7a5200; }
+html[data-theme="day"] .eyebrow { color:#0a8a99; }
+html[data-theme="day"] .login-copy h1 { background:linear-gradient(100deg,#0f1a3a 25%,#0b8fa0 65%,#6b4de6 100%); -webkit-background-clip:text; background-clip:text; }
+html[data-theme="day"] .perks li { background:#fff; border-color:var(--line); color:var(--muted); box-shadow:var(--shadow); } html[data-theme="day"] .perks b { color:var(--text); }
+html[data-theme="day"] .login-wrap .login { box-shadow:0 24px 60px rgba(37,62,130,.16); }
+html[data-theme="day"] .btn.line { color:#1a2750; border-color:#c3cfee; background:#fff; }
+html[data-theme="day"] .btn.gray { background:#e4ebfb; color:#1a2750; text-shadow:none; }
+html[data-theme="day"] .btn.danger { color:#c42341; }
+html[data-theme="day"] .btn.red { box-shadow:0 8px 22px rgba(47,99,232,.30); }
+html[data-theme="day"] input, html[data-theme="day"] select, html[data-theme="day"] textarea { background:#f6f8ff; color:var(--text); border-color:#c9d4f0; }
+html[data-theme="day"] input::placeholder, html[data-theme="day"] textarea::placeholder { color:#8d99bb; }
+html[data-theme="day"] label { color:#1a2750; }
+html[data-theme="day"] .card { background:#fff; box-shadow:var(--shadow); border-color:var(--line); }
+html[data-theme="day"] .credits { background:var(--accent-grad); color:#fff; border:0; box-shadow:0 14px 34px rgba(47,99,232,.32); }
+html[data-theme="day"] .credits small { color:rgba(255,255,255,.92); } html[data-theme="day"] .credits .n { background:none; color:#fff; -webkit-text-fill-color:#fff; }
+html[data-theme="day"] .credits .low { background:rgba(255,255,255,.22); color:#fff; }
+html[data-theme="day"] .menubtn { background:#fff; color:var(--text); border-color:#c9d4f0; box-shadow:var(--shadow); } html[data-theme="day"] .burger i { background:#1a2750; } html[data-theme="day"] .chev { border-color:#4b5a85; }
+html[data-theme="day"] .tabs { background:#fff; border-color:#c9d4f0; box-shadow:0 18px 50px rgba(37,62,130,.22); }
+html[data-theme="day"] .tabbtn { color:#2c3a66; } html[data-theme="day"] .tabbtn:hover, html[data-theme="day"] .tabbtn:focus-visible { background:#eef2ff; color:#0f1a3a; }
+html[data-theme="day"] .tabbtn[aria-selected="true"] { background:var(--accent-grad); color:#fff; }
+html[data-theme="day"] .menuextra { color:#0a7d8c; } html[data-theme="day"] .menuextra:hover { background:#eef2ff; color:#0f1a3a; }
+html[data-theme="day"] .tcount { background:#e4ebfb; color:#1a2750; } html[data-theme="day"] .tcount.hot { background:#ff5470; color:#fff; }
+html[data-theme="day"] .announce .ann { background:#e9f0ff; border-color:#b9ccf7; color:var(--text); } html[data-theme="day"] .announce .ann-x { color:#4b5a85; }
+html[data-theme="day"] .announce .ann.warn { background:#fff6dd; border-color:#f0c76a; } html[data-theme="day"] .announce .ann.bad { background:#ffe8ec; border-color:#f3a3b1; }
+html[data-theme="day"] .sysstat { background:#fff; } html[data-theme="day"] .sysstat span { color:var(--muted); }
+html[data-theme="day"] .sysstat.warn { background:#fff6dd; border-color:#f0c76a; } html[data-theme="day"] .sysstat.bad { background:#ffe8ec; border-color:#f3a3b1; }
+html[data-theme="day"] .pulse { background:linear-gradient(180deg,#eaf1ff,#fff 70%); box-shadow:var(--shadow); }
+html[data-theme="day"] .pl-live { color:var(--muted); } html[data-theme="day"] .pl-t { background:#fff; border-color:var(--line); }
+html[data-theme="day"] .kpi { background:#fff; box-shadow:var(--shadow); } html[data-theme="day"] .kpi::before { background:#b7c6ee; }
+html[data-theme="day"] .mstats div { background:#f3f6fe; }
+html[data-theme="day"] .goodnews { background:#e8f8ee; border-color:#a9e0bd; } html[data-theme="day"] .goodnews b { color:#0e7a3d; }
+html[data-theme="day"] .rules-card { background:linear-gradient(180deg,#fff6dd,#fff); border-color:#f0c76a; } html[data-theme="day"] .rules-card label { color:var(--text); }
+html[data-theme="day"] .warn-card { background:linear-gradient(180deg,#ffe8ec,#fff); border-color:#f3a3b1; } html[data-theme="day"] .warn-card h2 { color:#b01f3b; }
+html[data-theme="day"] .cust, html[data-theme="day"] .sr, html[data-theme="day"] .req, html[data-theme="day"] .tk { background:#fff; border-color:var(--line); box-shadow:var(--shadow); }
+html[data-theme="day"] .cust:hover { border-color:#9fb4ee; } html[data-theme="day"] .cust.open { border-color:#2f63e8; background:linear-gradient(180deg,#eef3ff,#fff); }
+html[data-theme="day"] .cust .act { background:#f3f6fe; } html[data-theme="day"] .act { border-top-color:var(--line); } html[data-theme="day"] .req .act { border-top-color:var(--line); }
+html[data-theme="day"] .chip, html[data-theme="day"] .chan .c { background:#fff; color:#2c3a66; border-color:#c9d4f0; } html[data-theme="day"] .chip:hover { border-color:#8ea6ea; }
+html[data-theme="day"] .chip[aria-pressed="true"], html[data-theme="day"] .chan .c[aria-pressed="true"] { background:#1a2750; color:#fff; border-color:#1a2750; }
+html[data-theme="day"] .tag.on { background:#e0f6e8; color:#0e7a3d; } html[data-theme="day"] .tag.soon { background:#fff1cf; color:#8a5a00; } html[data-theme="day"] .tag.exp { background:#ffe1e6; color:#b01f3b; }
+html[data-theme="day"] .tag.trial { background:#e3ebff; color:#2f4fbf; } html[data-theme="day"] .tag.hold { background:#eceff8; color:#4b5a85; }
+html[data-theme="day"] .pbox { background:#f6f8ff; border-color:var(--line); } html[data-theme="day"] .req .quote { background:#f3f6fe; color:var(--muted); }
+html[data-theme="day"] .sr .nums b { color:var(--text); } html[data-theme="day"] .stat { background:#f3f6fe; }
+html[data-theme="day"] .callout { background:#e9f0ff; border-color:#b9ccf7; color:#1a2750; }
+html[data-theme="day"] .made { background:#f3f6fe; border-color:#a9c0f5; }
+html[data-theme="day"] .bulkbar { background:#e9f0ff; border-color:#b9ccf7; } html[data-theme="day"] .bulkbar .bk-count { color:#1a2750; }
+html[data-theme="day"] .bub { background:#f3f6fe; } html[data-theme="day"] .bub.me { background:#e3ebff; border-color:#b9ccf7; }
+html[data-theme="day"] .mlist { background:#f6f8ff; } html[data-theme="day"] .mrow { color:var(--text); }
+html[data-theme="day"] .bstack { background:#e9eefb; } html[data-theme="day"] .pr-m, html[data-theme="day"] .bmoney { color:#0e7a3d; }
+html[data-theme="day"] .empty { background:#fff; }
+html[data-theme="day"] .toast { background:#1a2750; color:#fff; border-color:#2f63e8; }
+html[data-theme="day"] .newscard { background:#fff; border-color:var(--line); box-shadow:0 30px 80px rgba(37,62,130,.30); } html[data-theme="day"] .newscard li b { color:var(--text); } html[data-theme="day"] .newscard ul { color:var(--muted); }
+html[data-theme="day"] .newsx { background:#eef2ff; color:#1a2750; } html[data-theme="day"] .newsback { background:rgba(15,26,58,.55); }
+html[data-theme="day"] .rules-ok a, html[data-theme="day"] .sub a { color:#0a7d8c; }
+
+/* friendlier everywhere: bigger targets, softer corners */
+.btn { min-height:44px; border-radius:12px; } .btn.sm { min-height:38px; }
+input, select { min-height:46px; border-radius:12px; }
+input[type=checkbox], input[type=radio], input[type=file] { min-height:0; }
+.row > input { flex:1 1 140px; width:auto; }
+html[data-theme="dark"] .tabbtn { color:#d5dcf7; } html[data-theme="dark"] .tabbtn[aria-selected="true"] { color:#fff; } .card, .kpi, .pulse { border-radius:18px; }
+.cust, .sr, .req, .tk { border-radius:16px; }
+
+/* shortcut tiles on Overview */
+.quick { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin:0 0 16px; }
+.qa { all:unset; box-sizing:border-box; cursor:pointer; display:flex; flex-direction:column; gap:4px; padding:16px; border-radius:18px; background:var(--bg-2); border:1px solid var(--line); box-shadow:var(--shadow,none); transition:transform .12s, border-color .12s; }
+.qa:hover { transform:translateY(-2px); border-color:var(--accent); } .qa:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.qa .i { width:44px; height:44px; border-radius:13px; background:var(--accent-grad); display:grid; place-items:center; color:#fff; font-size:1.25rem; font-weight:800; margin-bottom:6px; }
+.qa b { font-size:1.02rem; } .qa .s { color:var(--muted); font-size:.85rem; }
+@media (prefers-reduced-motion:reduce) { .qa { transition:none; } }
+
+/* top bar look switches */
+.lookbtn { white-space:nowrap; font:700 .8rem var(--font); padding:7px 12px; border-radius:999px; border:1px solid var(--line); background:transparent; color:inherit; cursor:pointer; min-height:38px; }
+.lookbtn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+html[data-theme="day"] .lookbtn { background:#fff; color:#1a2750; border-color:#c3cfee; }
+@media (max-width:560px) { .lookbtn.txt { display:none; } }
+
+/* a side menu on wide screens (the dropdown stays on phones and tablets) */
+@media (min-width:1100px) {
+  .wrap { max-width:1360px; }
+  #app { display:grid; grid-template-columns:230px minmax(0,1fr); column-gap:28px; align-items:start; }
+  #app > * { grid-column:2; }
+  #app > #menuwrap { grid-column:1; grid-row:1 / span 40; position:sticky; top:84px; margin:0; align-self:start; }
+  .menubtn { display:none; }
+  .menuwrap .tabs { display:flex !important; position:static; width:auto; max-height:none; overflow:visible; box-shadow:none; background:transparent; border:0; padding:0; gap:2px; }
+  .tabbtn { padding:12px 14px; border-radius:12px; } .menuextra { padding:10px 14px; }
+  html[data-theme="dark"] .menuwrap .tabs { background:transparent; }
+  html[data-theme="day"] .menuwrap .tabs { background:transparent; box-shadow:none; }
+  .menuwrap .tabs { border-radius:0; }
+  #app .pane, #app .welcome { max-width:none; }
+}
+
 </style>
 </head>
 <body>
@@ -262,7 +364,7 @@ textarea { width:100%; padding:11px 12px; border-radius:10px; border:1px solid v
 <div class="wrap">
   <header class="top-bar">
     <div class="pill"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -6 776 112" fill="none" stroke="#fff" stroke-width="14" stroke-linejoin="miter" stroke-miterlimit="10" role="img" aria-label="Aurora"><path d="M7.0 100 L51.0 15.4 L95.0 100 M155.0 0 V57.0 A36 36 0 0 0 227.0 57.0 V0 M287.0 100 V7.0 H317.0 A24.5 24.5 0 0 1 317.0 56.0 H287.0 M319.0 56.0 L351.0 100 M411.0 50 A43.0 43.0 0 1 0 497.0 50 A43.0 43.0 0 1 0 411.0 50 Z M557.0 100 V7.0 H587.0 A24.5 24.5 0 0 1 587.0 56.0 H557.0 M589.0 56.0 L621.0 100 M681.0 100 L725.0 15.4 L769.0 100"/></svg><span>Reseller panel</span></div>
-    <div class="top-right"><a class="btn line sm help-link" href="help/" target="_blank" rel="noopener">Help</a><span class="credchip" id="credchip" hidden title="Your credits"><b id="credchipn">0</b> credits</span><button class="btn line sm" id="out" hidden>Sign out</button></div>
+    <div class="top-right"><a class="btn line sm help-link" href="help/" target="_blank" rel="noopener">Help</a><span class="credchip" id="credchip" hidden title="Your credits"><b id="credchipn">0</b> credits</span><button class="lookbtn txt" id="textbtn" type="button" aria-pressed="false" title="Make the text bigger">A+</button><button class="lookbtn" id="themebtn" type="button" title="Switch between the light and dark look">Dark</button><button class="btn line sm" id="out" hidden>Sign out</button></div>
   </header>
 
   <div class="login-wrap" id="loginwrap">
@@ -311,6 +413,12 @@ textarea { width:100%; padding:11px 12px; border-radius:10px; border:1px solid v
     <section class="pane" data-pane="overview" id="pane-overview">
       <div class="welcome"><div><p class="eyebrow">Reseller panel</p><h1 id="welcome">Welcome back</h1><p class="sub" style="margin:4px 0 0" id="welcomesub"></p></div>
         <div class="row" style="gap:8px"><button class="btn line sm" type="button" id="tourbtn">Take the tour</button><button class="btn red" type="button" data-go="add">+ Add a customer</button></div></div>
+    <div class="quick" id="quick">
+      <button class="qa" type="button" data-go="add"><span class="i">+</span><b>Add a customer</b><span class="s">Ready in a minute</span></button>
+      <button class="qa" type="button" data-go="customers"><span class="i">&#8635;</span><b>Renew customers</b><span class="s" id="qa-renew">See who is due</span></button>
+      <button class="qa" type="button" data-go="messages"><span class="i">&#9993;</span><b>Message customers</b><span class="s">Send one notice</span></button>
+      <button class="qa" type="button" data-go="money"><span class="i">$</span><b>Record a payment</b><span class="s">Keep track of money</span></button>
+    </div>
     <div class="sysstat" id="sysstat" role="status" hidden></div>
     <div class="pulse" id="pulse" hidden></div>
     <div class="hero">
@@ -592,6 +700,14 @@ textarea { width:100%; padding:11px 12px; border-radius:10px; border:1px solid v
     $('menucount').hidden = !n; $('menucount').textContent = n;
   }
   $('menubtn').addEventListener('click', function () { menuOpen(!$('menuwrap').classList.contains('open')); });
+  // The look: light (Daylight) by default, dark and bigger text one tap away, remembered on this device.
+  (function () {
+    var h = document.documentElement, tb = $('themebtn'), zb = $('textbtn');
+    function paint() { var dark = h.getAttribute('data-theme') === 'dark', big = h.getAttribute('data-text') === 'large'; tb.textContent = dark ? 'Light' : 'Dark'; zb.setAttribute('aria-pressed', big ? 'true' : 'false'); zb.textContent = big ? 'A-' : 'A+'; zb.title = big ? 'Back to normal text' : 'Make the text bigger'; var m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', dark ? '#070c1c' : '#f2f6ff'); }
+    tb.addEventListener('click', function () { var dark = h.getAttribute('data-theme') !== 'dark'; h.setAttribute('data-theme', dark ? 'dark' : 'day'); try { localStorage.setItem('aurora.resTheme', dark ? 'dark' : 'day'); } catch (e) { /* private window */ } paint(); });
+    zb.addEventListener('click', function () { var big = h.getAttribute('data-text') !== 'large'; if (big) h.setAttribute('data-text', 'large'); else h.removeAttribute('data-text'); try { localStorage.setItem('aurora.resText', big ? 'large' : ''); } catch (e) { /* private window */ } paint(); });
+    paint();
+  })();
   document.addEventListener('click', function (e) { if (!$('menuwrap').classList.contains('open')) return; if (!$('menuwrap').contains(e.target) || e.target.closest('.tabbtn, .menuextra')) menuOpen(false); });
   $('menuwrap').addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && $('menuwrap').classList.contains('open')) { menuOpen(false); $('menubtn').focus(); return; }
@@ -706,6 +822,7 @@ textarea { width:100%; padding:11px 12px; border-radius:10px; border:1px solid v
     var first = String(me.name || '').split(/\s+/)[0] || 'there', h = new Date().getHours();
     $('welcome').textContent = (h < 12 ? 'Good morning, ' : h < 18 ? 'Good afternoon, ' : 'Good evening, ') + first;
     var needN = cs.filter(function (c) { return !c.hold && (c.expired || (c.daysLeft != null && c.daysLeft <= 7)); }).length;
+    if ($('qa-renew')) $('qa-renew').textContent = needN ? needN + (needN === 1 ? ' customer is due' : ' customers are due') : 'Nobody is due';
     $('welcomesub').textContent = needN ? needN + (needN === 1 ? ' customer needs' : ' customers need') + ' your attention today.' : 'Everything looks good. Nobody is due for a renewal this week.';
     $('credchip').hidden = false; $('credchipn').textContent = me.credits; $('credchip').classList.toggle('low', !!me.low);
     $('kpis').innerHTML = [
