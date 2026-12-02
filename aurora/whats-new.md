@@ -1,3 +1,4 @@
+- Fixed: on a slow Wi-Fi link (for example a small TV stick) Live TV no longer keeps restarting the channel with a different decoder setting when the picture is only late. It now waits for the data to arrive.
 - New (Apple TV): **Last channel and Multiple screens** in Live TV. In a channel, press Left for the last channel and Right for 2 or 4 channels at once; the focused screen has the sound and a click takes it full screen.
 - New (iPhone): **Last channel and Multiple screens** in Live TV. The bottom bar has ↺ Last and ▦ Screens. Screens shows 2 or 3 channels at once; tap one for the sound, tap it again for full screen, swipe up or down on it to change its channel, or use Channels to pick one.
 - New: **Last channel.** In Live TV, press Last (the 0 key, or the Last button) to jump back to the channel you were just on, and press it again to go forward again. On a phone there is a Last button on the picture.
