@@ -357,6 +357,42 @@ html[data-theme="day"] .lookbtn { background:#fff; color:#1a2750; border-color:#
   #app .pane, #app .welcome { max-width:none; }
 }
 
+/* ---- Phones: a bottom bar for the jobs used most, and a More sheet for the rest ---- */
+.bottombar, .bbscrim, .bbsheet { display:none; }
+@media (max-width:700px) {
+  .menuwrap { display:none; }
+  .lookbtn { display:none; }
+  .wrap { padding-bottom:140px; }
+  .bottombar { display:flex; justify-content:space-around; align-items:flex-end; position:fixed; left:0; right:0; bottom:0; z-index:48; background:var(--bg-2); border-top:1px solid var(--line); box-shadow:0 -8px 24px rgba(37,62,130,.10);
+    padding:8px max(6px,env(safe-area-inset-left,0px)) calc(10px + env(safe-area-inset-bottom,0px)) max(6px,env(safe-area-inset-right,0px)); }
+  .bottombar[hidden] { display:none; }
+  .bb { all:unset; box-sizing:border-box; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:2px; min-width:58px; min-height:48px; padding:4px 6px; border-radius:12px; font:700 .7rem var(--font); color:var(--dim); position:relative; -webkit-tap-highlight-color:transparent; }
+  .bb[hidden] { display:none; }
+  .bb .ic { font-size:1.3rem; line-height:1.1; }
+  .bb[aria-current="page"] { color:#2f63e8; } html[data-theme="dark"] .bb[aria-current="page"] { color:#9fe8e5; }
+  .bb:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .bb .n { position:absolute; top:-1px; right:6px; min-width:16px; padding:0 5px; border-radius:999px; background:#ff5470; color:#fff; font-size:.62rem; font-weight:800; text-align:center; line-height:1.5; }
+  .bb.fab { margin-top:-26px; }
+  .bb.fab .ic { width:54px; height:54px; border-radius:50%; background:var(--accent-grad); color:#fff; display:grid; place-items:center; font-size:1.9rem; box-shadow:0 10px 22px rgba(47,99,232,.45); border:4px solid var(--bg-2); }
+  .bb.fab .l { color:var(--muted); }
+  .bbscrim { display:block; position:fixed; inset:0; z-index:46; background:rgba(15,26,58,.45); }
+  .bbscrim[hidden] { display:none; }
+  .bbsheet { display:block; position:fixed; left:0; right:0; bottom:0; z-index:47; max-height:82vh; overflow:auto; background:var(--bg-2); border-radius:24px 24px 0 0; padding:10px 16px calc(110px + env(safe-area-inset-bottom,0px)); box-shadow:0 -20px 50px rgba(15,26,58,.28); }
+  .bbsheet[hidden] { display:none; }
+  .bbgrab { width:40px; height:4px; border-radius:2px; background:var(--line); margin:0 auto 12px; }
+  .bbsheet h3 { font-size:1.05rem; margin:0 0 10px; }
+  .bbtiles { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+  .bbtile { all:unset; box-sizing:border-box; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:6px; padding:12px 6px; border-radius:16px; background:var(--inset,#f3f6fe); border:1px solid var(--line); font:700 .8rem var(--font); text-align:center; position:relative; }
+  html[data-theme="day"] .bbtile { background:#f3f6fe; }
+  .bbtile:focus-visible, .bbrow:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .bbtile .i { width:42px; height:42px; border-radius:12px; background:var(--accent-grad); display:grid; place-items:center; color:#fff; font-size:1.2rem; }
+  .bbtile .n { position:absolute; top:6px; right:8px; min-width:18px; padding:0 6px; border-radius:999px; background:#ff5470; color:#fff; font-size:.68rem; font-weight:800; text-align:center; }
+  .bbrow { all:unset; box-sizing:border-box; cursor:pointer; display:flex; justify-content:space-between; align-items:center; width:100%; padding:14px 4px; border-top:1px solid var(--line); font:600 .95rem var(--font); margin-top:0; min-height:48px; }
+  .bbrows { margin-top:12px; }
+  .toast { bottom:calc(96px + env(safe-area-inset-bottom,0px)); }
+}
+@media (prefers-reduced-motion:reduce) { .bb { transition:none; } }
+
 </style>
 </head>
 <body>
@@ -615,6 +651,16 @@ html[data-theme="day"] .lookbtn { background:#fff; color:#1a2750; border-color:#
     </div>
 
     </section>
+
+    <nav class="bottombar" id="bottombar" aria-label="Sections">
+      <button class="bb" type="button" data-bb="overview" data-go="overview"><span class="ic" aria-hidden="true">&#8962;</span><span class="l">Home</span></button>
+      <button class="bb" type="button" data-bb="customers" data-go="customers"><span class="ic" aria-hidden="true">&#9786;</span><span class="l">Customers</span></button>
+      <button class="bb fab" type="button" data-bb="add" data-go="add" aria-label="Add a customer"><span class="ic" aria-hidden="true">+</span><span class="l">Add</span></button>
+      <button class="bb" type="button" data-bb="money" data-go="money"><span class="ic" aria-hidden="true">$</span><span class="l">Money</span><span class="n" id="bb-n-money" hidden></span></button>
+      <button class="bb" type="button" data-bb="more" id="bb-more" aria-haspopup="dialog" aria-expanded="false"><span class="ic" aria-hidden="true">&#9776;</span><span class="l">More</span><span class="n" id="bb-n-more" hidden></span></button>
+    </nav>
+    <div class="bbscrim" id="bbscrim" hidden></div>
+    <div class="bbsheet" id="bbsheet" role="dialog" aria-label="More sections" hidden></div>
   </div>
 </div>
 <script>
@@ -716,6 +762,46 @@ html[data-theme="day"] .lookbtn { background:#fff; color:#1a2750; border-color:#
       e.preventDefault(); (items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length] || items[0]).focus();
     }
   });
+  // Phones: the bottom bar (Home, Customers, Add, Money, More) follows the menu. It reads what the menu knows, so a limited
+  // account sees only what it may use, and the red numbers match the ones in the menu.
+  (function () {
+    var bar = $('bottombar'), sheet = $('bbsheet'), scrim = $('bbscrim'), more = $('bb-more'), MAIN = ['overview', 'customers', 'add', 'money'];
+    var ICON = { requests: '&#8635;', support: '&#9993;', messages: '&#9993;', reports: '&#9636;', sales: '&#9733;', guides: '?', team: '&#9786;', settings: '&#9881;' };
+    function tab(p) { return document.querySelector('#tabs .tabbtn[data-pane="' + p + '"]'); }
+    function cnt(el) { var c = el && el.querySelector('.tcount.hot'); return c && !c.hidden && /^\d+$/.test(c.textContent.trim()) ? Number(c.textContent) : 0; }
+    function name(el) { var c = el.cloneNode(true); [].forEach.call(c.querySelectorAll('.tcount'), function (x) { x.remove(); }); return c.textContent.trim(); }
+    function isOpen() { return !sheet.hidden; }
+    function open(on) { sheet.hidden = !on; scrim.hidden = !on; more.setAttribute('aria-expanded', on ? 'true' : 'false'); if (on) { var f = sheet.querySelector('.bbtile, .bbrow'); if (f) f.focus(); } sync(); }
+    function sync() {
+      var cur = document.querySelector('#tabs .tabbtn[aria-current="page"]'), curPane = cur ? cur.getAttribute('data-pane') : 'overview', extra = [], moreN = 0;
+      [].forEach.call(bar.querySelectorAll('[data-bb]'), function (b) {
+        var p = b.getAttribute('data-bb'); if (p === 'more') return;
+        var t = tab(p); b.hidden = !t || t.hidden;
+        if (isOpen()) b.removeAttribute('aria-current'); else if (p === curPane) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+      });
+      var mn = cnt(tab('money')); $('bb-n-money').hidden = !mn; $('bb-n-money').textContent = mn;
+      [].forEach.call(document.querySelectorAll('#tabs .tabbtn'), function (t) { var p = t.getAttribute('data-pane'); if (MAIN.indexOf(p) < 0 && !t.hidden) { extra.push(t); moreN += cnt(t); } });
+      $('bb-n-more').hidden = !moreN; $('bb-n-more').textContent = moreN;
+      if (isOpen() || MAIN.indexOf(curPane) < 0) more.setAttribute('aria-current', 'page'); else more.removeAttribute('aria-current');
+      var rows = [['menu-tour', 'Take the tour'], ['menu-news', 'What’s new']].filter(function (r) { var e = $(r[0]); return e && !e.hidden; });
+      sheet.innerHTML = '<div class="bbgrab"></div><h3>More</h3><div class="bbtiles">' + extra.map(function (t) { var p = t.getAttribute('data-pane'), n = cnt(t); return '<button class="bbtile" type="button" data-go="' + p + '"><span class="i" aria-hidden="true">' + (ICON[p] || '&#8226;') + '</span>' + name(t) + (n ? '<span class="n">' + n + '</span>' : '') + '</button>'; }).join('') + '</div><div class="bbrows">'
+        + rows.map(function (r) { return '<button class="bbrow" type="button" data-bbact="' + r[0] + '"><span>' + r[1] + '</span><span aria-hidden="true">&rsaquo;</span></button>'; }).join('')
+        + '<button class="bbrow" type="button" data-bbact="themebtn"><span>' + ($('themebtn').textContent === 'Dark' ? 'Dark mode' : 'Light mode') + '</span><span aria-hidden="true">&rsaquo;</span></button>'
+        + '<button class="bbrow" type="button" data-bbact="textbtn"><span>' + ($('textbtn').getAttribute('aria-pressed') === 'true' ? 'Normal text size' : 'Larger text') + '</span><span aria-hidden="true">&rsaquo;</span></button></div>';
+    }
+    more.addEventListener('click', function () { open(!isOpen()); });
+    scrim.addEventListener('click', function () { open(false); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && isOpen()) { open(false); more.focus(); } });
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('#bbsheet [data-bbact], #bbsheet [data-go], #bottombar [data-go]');
+      if (!b) return;
+      if (b.hasAttribute('data-bbact')) { var target = $(b.getAttribute('data-bbact')); open(false); if (target) target.click(); setTimeout(sync, 0); return; }
+      if (isOpen()) open(false);
+    });
+    new MutationObserver(sync).observe($('tabs'), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'aria-current'] });
+    new MutationObserver(sync).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-text'] });
+    sync();
+  })();
   new MutationObserver(menuSync).observe($('tabs'), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'aria-current'] });
   function setPane(name, quiet) {
     if (PANES.indexOf(name) < 0 || (name === 'team' && me && !me.canAddSubs)) name = 'overview';
@@ -1271,7 +1357,7 @@ html[data-theme="day"] .lookbtn { background:#fff; color:#1a2750; border-color:#
   }
   var TOUR = [
     { t: 'Welcome to your panel', x: 'This short tour shows every part of your panel and what you can do in it. It takes about 3 minutes. Use Next or the arrow keys, and Esc to close it. You can start it again any time from the menu.' },
-    { sec: 'Menu', pane: 'overview', sel: '#menubtn', t: 'The menu', x: 'Every section is behind this button. Small numbers next to Customers, Requests, Money and Support count what is waiting for you. At the bottom is "What’s new" and "Take the tour".' },
+    { sec: 'Menu', pane: 'overview', sel: ['#menubtn', '#bottombar', '#menuwrap'], t: 'The menu', x: 'Every section is reached from here. Small numbers next to Customers, Requests, Money and Support count what is waiting for you. On a phone, the More button holds the rest, including "What’s new" and "Take the tour".' },
     { sec: 'Overview', pane: 'overview', sel: '.credits', t: 'Your credits', x: '1 credit is 1 connection for 1 month. Adding and renewing customers uses credits. A warning shows here when you are running low.' },
     { sec: 'Overview', pane: 'overview', sel: '#askcard', t: 'Need more credits?', x: 'Press Ask to send your provider a request. They add the credits for you. You do not need to message them separately.' },
     { sec: 'Overview', pane: 'overview', sel: '#sysstat', t: 'Is it us?', x: 'A one-line check of the streaming server and Live TV. When it shows a problem, your customers are not at fault and you do not need to message them one by one.' },
