@@ -670,6 +670,15 @@ public class LivePlayerActivity extends Activity {
             useSoftwareVideoNow(why);
         }
     }
+    /**
+     * Sound with no picture is only the decoder's fault when the video was found and the data is arriving. Without a video format yet,
+     * the video simply has not arrived (a slow Wi-Fi link delivers the sound first), and restarting the stream with another parser
+     * throws away what has downloaded and makes it worse. So wait, unless the data is plainly flowing and 20 seconds have gone by.
+     */
+    private boolean decoderMayBeAtFault() {
+        if (player != null && player.getVideoFormat() != null) return true;
+        return playingSince > 0 && System.currentTimeMillis() - playingSince > 20000 && lastBps >= 4_000_000L;
+    }
     private final java.util.ArrayDeque<Long> stallTimes = new java.util.ArrayDeque<>();
     private void useSoftwareVideoNow(String why) {
         if (!softwareVideoOff || player == null) return;
@@ -706,7 +715,7 @@ public class LivePlayerActivity extends Activity {
             checkVideoMoving();
             if (!noPictureNoted && !frameShown && playingSince > 0 && System.currentTimeMillis() - playingSince > 10000) { noPictureNoted = true; noteVideo("sound for 10 s and still no picture"); }
             // Sound but no picture: the stick's own decoder can't show this channel (or is stuck), so try the software one.
-            if ((!plainTs || softwareVideoOff) && !frameShown && playingSince > 0 && System.currentTimeMillis() - playingSince > SOFT_VIDEO_AFTER_MS) escalateVideo("sound for 5 s and no picture");
+            if ((!plainTs || softwareVideoOff) && !frameShown && playingSince > 0 && System.currentTimeMillis() - playingSince > SOFT_VIDEO_AFTER_MS && decoderMayBeAtFault()) escalateVideo("sound for 5 s and no picture");
             if (player.getPlayWhenReady() && player.getPlaybackState() == Player.STATE_BUFFERING
                     && bufferingSince > 0 && System.currentTimeMillis() - bufferingSince > stallLimit()) {
                 stallSwitch = backupLeft; // no picture for 8 s and a backup waiting: switch now, no second try of the dead main address
