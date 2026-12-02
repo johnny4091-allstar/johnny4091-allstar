@@ -7,7 +7,7 @@
 <title>Aurora Reseller Panel</title>
 <meta name="theme-color" content="#f2f6ff">
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
-<script>(function(){var h=document.documentElement,t="day",z="";try{t=localStorage.getItem("aurora.resTheme")||"day";z=localStorage.getItem("aurora.resText")||""}catch(e){}h.setAttribute("data-theme",t==="dark"?"dark":"day");if(z==="large")h.setAttribute("data-text","large")})()</script>
+<script>(function(){var h=document.documentElement,t="day",z="";try{t=localStorage.getItem("aurora.theme")||localStorage.getItem("aurora.resTheme")||"day";z=localStorage.getItem("aurora.resText")||""}catch(e){}h.setAttribute("data-theme",t==="dark"?"dark":"day");if(z==="large")h.setAttribute("data-text","large")})()</script>
 <script src="../config.js"></script>
 <style>
 @font-face { font-family: 'Inter'; src: url('../assets/fonts/inter-variable.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
@@ -750,7 +750,7 @@ html[data-theme="day"] .lookbtn { background:#fff; color:#1a2750; border-color:#
   (function () {
     var h = document.documentElement, tb = $('themebtn'), zb = $('textbtn');
     function paint() { var dark = h.getAttribute('data-theme') === 'dark', big = h.getAttribute('data-text') === 'large'; tb.textContent = dark ? 'Light' : 'Dark'; zb.setAttribute('aria-pressed', big ? 'true' : 'false'); zb.textContent = big ? 'A-' : 'A+'; zb.title = big ? 'Back to normal text' : 'Make the text bigger'; var m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', dark ? '#070c1c' : '#f2f6ff'); }
-    tb.addEventListener('click', function () { var dark = h.getAttribute('data-theme') !== 'dark'; h.setAttribute('data-theme', dark ? 'dark' : 'day'); try { localStorage.setItem('aurora.resTheme', dark ? 'dark' : 'day'); } catch (e) { /* private window */ } paint(); });
+    tb.addEventListener('click', function () { var dark = h.getAttribute('data-theme') !== 'dark'; h.setAttribute('data-theme', dark ? 'dark' : 'day'); try { localStorage.setItem('aurora.resTheme', dark ? 'dark' : 'day'); localStorage.setItem('aurora.theme', dark ? 'dark' : 'day'); } catch (e) { /* private window */ } paint(); });
     zb.addEventListener('click', function () { var big = h.getAttribute('data-text') !== 'large'; if (big) h.setAttribute('data-text', 'large'); else h.removeAttribute('data-text'); try { localStorage.setItem('aurora.resText', big ? 'large' : ''); } catch (e) { /* private window */ } paint(); });
     paint();
   })();

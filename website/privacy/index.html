@@ -10,7 +10,7 @@
 <script src="../config.js"></script>
 <style>
 @font-face { font-family: 'Inter'; src: url('../assets/fonts/inter-variable.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
-:root { --bg: #070c1c; --bg-2: #0e1530; --text: #fff; --muted: #b3b3b3; --line: #232f58; --accent: #2ad4d0; --font: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif; color-scheme: dark; }
+:root { --bg: #070c1c; --bg-2: var(--bg-2); --text: #fff; --muted: #b3b3b3; --line: #232f58; --accent: #2ad4d0; --font: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif; color-scheme: dark; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.65 var(--font); -webkit-font-smoothing: antialiased;
   background-image: radial-gradient(60% 30% at 8% 0%, rgba(42,212,208,.12), transparent 70%), radial-gradient(50% 30% at 100% 0%, rgba(122,92,255,.18), transparent 70%); background-repeat: no-repeat; }
@@ -18,16 +18,18 @@ a { color: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .wrap { max-width: 760px; margin: 0 auto; padding: 28px max(18px, env(safe-area-inset-left, 0px)) 80px; }
 .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 28px; }
-.top a.home { color: #fff; text-decoration: none; font-weight: 700; letter-spacing: .12em; }
+.top a.home { color:var(--text); text-decoration: none; font-weight: 700; letter-spacing: .12em; }
 .top a.back { font-size: .9rem; color: var(--muted); }
 h1 { font-size: clamp(1.9rem, 5vw, 2.6rem); margin: 0 0 6px; line-height: 1.15; }
 .updated { color: var(--muted); margin: 0 0 26px; font-size: .92rem; }
 h2 { font-size: 1.2rem; margin: 30px 0 8px; }
-p, li { color: #dfe3f1; }
+p, li { color: var(--t2); }
 ul { padding-left: 1.2rem; } li { margin: 4px 0; }
 .card { background: var(--bg-2); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; margin: 14px 0; }
 .small { color: var(--muted); font-size: .9rem; }
 </style>
+<link rel="stylesheet" href="/daylight.css">
+<script src="/daylight.js"></script>
 </head>
 <body>
 <div class="wrap">
