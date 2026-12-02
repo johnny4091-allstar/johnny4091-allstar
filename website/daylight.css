@@ -1,0 +1,30 @@
+/* Daylight: the light look for Aurora's website pages (the dark look stays one tap away). Shared by the pages that link it.
+   The pages use these tokens; the values below are the dark ones, and html[data-theme="day"] swaps them. */
+:root { --t2:#cfd6f5; --t3:#e5e5e5; --inset:#0a1126; --link:#9fe8e5; --tint:rgba(255,255,255,.07); --tintline:rgba(255,255,255,.1); --pillbg:rgba(12,19,44,.76); --shadowc:rgba(0,0,0,.4); --line2:#3b4a85; --blue-t:#9fb2ff; --green-t:#9ff0b3; --red-t:#ffb0bb; --amber-t:#ffd479; --glass:rgba(13,20,49,.9); }
+html[data-theme="day"] { color-scheme:light;
+  --bg:#f2f6ff; --bg-2:#ffffff; --bg-3:#e4ebfb; --text:#0f1a3a; --muted:#4b5a85; --dim:#6b7aa3; --line:#d7e0f5; --accent:#0b8fa0; --red:#c42341; --green:#12a150; --amber:#b7791f;
+  --t2:#3d4b78; --t3:#1a2750; --inset:#f6f8ff; --link:#0a7d8c; --tint:rgba(47,99,232,.06); --tintline:#d7e0f5; --pillbg:#14204a; --shadowc:rgba(37,62,130,.14); --line2:#b9ccf7; --blue-t:#2f4fbf; --green-t:#0e7a3d; --red-t:#b01f3b; --amber-t:#8a5a00; --glass:rgba(255,255,255,.92); }
+html[data-theme="day"] body { background:#f2f6ff; color:var(--text);
+  background-image:radial-gradient(60% 30% at 8% 0%,rgba(15,181,196,.18),transparent 70%),radial-gradient(50% 30% at 100% 0%,rgba(107,77,230,.15),transparent 70%); background-repeat:no-repeat; background-attachment:fixed; }
+/* text colours the pages set on plain tags */
+:where(html[data-theme="day"]) p, :where(html[data-theme="day"]) li { color:var(--t2); }
+html[data-theme="day"] .pill { box-shadow:0 6px 16px rgba(20,32,74,.22); }
+html[data-theme="day"] .pill span { color:#cfd6f5; }
+html[data-theme="day"] .card, html[data-theme="day"] details { box-shadow:0 8px 24px rgba(37,62,130,.10); }
+html[data-theme="day"] input, html[data-theme="day"] select, html[data-theme="day"] textarea { color:var(--text); border-color:#c9d4f0; }
+html[data-theme="day"] input::placeholder, html[data-theme="day"] textarea::placeholder { color:#8d99bb; }
+html[data-theme="day"] ::selection { background:#cfe0ff; }
+
+/* the look switch (bottom corner) */
+.daybtn { position:fixed; left:max(14px,env(safe-area-inset-left,0px)); bottom:max(14px,env(safe-area-inset-bottom,0px)); z-index:80; font:700 .8rem 'Inter','Helvetica Neue',Arial,sans-serif; padding:9px 14px; min-height:40px; border-radius:999px; border:1px solid var(--line); background:var(--bg-2); color:var(--text); cursor:pointer; box-shadow:0 8px 24px rgba(0,0,0,.25); }
+.daybtn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+html[data-theme="day"] .daybtn { box-shadow:0 8px 24px rgba(37,62,130,.18); }
+@media print { .daybtn { display:none; } }
+
+/* page details */
+html[data-theme="day"] .kinds input:checked + span { background:var(--grad); color:#fff; border-color:transparent; }
+html[data-theme="day"] .kinds input:checked + span small { color:rgba(255,255,255,.9); }
+html[data-theme="day"] .top .logo svg, html[data-theme="day"] .top a.logo svg { stroke:#14204a; }
+html[data-theme="day"] .brand { color:#14204a; } html[data-theme="day"] .brand small { color:#0b8fa0; }
+html[data-theme="day"] { --btnbg:linear-gradient(100deg,#0fb5c4 0%,#2f63e8 55%,#6b4de6 100%); --btnfg:#fff; }
+html[data-theme="day"] { --gray:#cdd7ef; }

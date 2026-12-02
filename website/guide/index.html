@@ -13,25 +13,27 @@
 * { box-sizing:border-box; }
 body { margin:0; background:var(--bg); color:var(--text); font:16px/1.65 var(--font); -webkit-font-smoothing:antialiased; background-image:radial-gradient(60% 30% at 8% 0%,rgba(42,212,208,.14),transparent 70%),radial-gradient(50% 30% at 100% 0%,rgba(122,92,255,.2),transparent 70%); background-repeat:no-repeat; }
 .wrap { max-width:860px; margin:0 auto; padding:0 max(16px,env(safe-area-inset-left,0px)) 80px; }
-.bar { padding:18px 0; } .bar a { color:#cfd6f5; text-decoration:none; font-weight:600; font-size:.85rem; letter-spacing:.06em; text-transform:uppercase; }
+.bar { padding:18px 0; } .bar a { color:var(--t2); text-decoration:none; font-weight:600; font-size:.85rem; letter-spacing:.06em; text-transform:uppercase; }
 h1 { font-size:2.2rem; line-height:1.15; margin:8px 0 12px; font-weight:800; }
 h2 { font-size:1.5rem; margin:44px 0 10px; padding-top:8px; font-weight:800; scroll-margin-top:12px; border-top:1px solid var(--line); }
-h3 { font-size:1.1rem; margin:26px 0 6px; font-weight:700; color:#e8ecff; }
-p { margin:10px 0; color:#dfe4fa; } p.lead { font-size:1.1rem; color:var(--muted); }
-ul,ol { margin:10px 0; padding-left:22px; color:#dfe4fa; } li { margin:6px 0; }
-code { background:#0a1126; border:1px solid var(--line); border-radius:5px; padding:1px 6px; font-size:.88em; color:#9fe9e6; }
+h3 { font-size:1.1rem; margin:26px 0 6px; font-weight:700; color:var(--t2); }
+p { margin:10px 0; color:var(--t2); } p.lead { font-size:1.1rem; color:var(--muted); }
+ul,ol { margin:10px 0; padding-left:22px; color:var(--t2); } li { margin:6px 0; }
+code { background:var(--inset); border:1px solid var(--line); border-radius:5px; padding:1px 6px; font-size:.88em; color:var(--link); }
 .toc { display:flex; flex-wrap:wrap; gap:8px; margin:20px 0 0; }
-.toc a { padding:6px 12px; border:1px solid var(--line); border-radius:999px; background:#0a1126; color:#cfd6f5; text-decoration:none; font-size:.82rem; font-weight:600; }
-.toc a:hover { border-color:var(--accent); color:#fff; }
+.toc a { padding:6px 12px; border:1px solid var(--line); border-radius:999px; background:var(--inset); color:var(--t2); text-decoration:none; font-size:.82rem; font-weight:600; }
+.toc a:hover { border-color:var(--accent); color:var(--text); }
 .tw { overflow-x:auto; margin:14px 0; border:1px solid var(--line); border-radius:12px; background:var(--bg-2); }
 table { border-collapse:collapse; width:100%; font-size:.9rem; line-height:1.45; }
 th,td { text-align:left; vertical-align:top; padding:10px 12px; border-bottom:1px solid var(--line); min-width:110px; }
-th { font-size:.75rem; letter-spacing:.06em; text-transform:uppercase; color:#cfd6f5; background:rgba(255,255,255,.03); }
+th { font-size:.75rem; letter-spacing:.06em; text-transform:uppercase; color:var(--t2); background:var(--tint); }
 tr:last-child td { border-bottom:0; }
 .top { position:fixed; right:16px; bottom:16px; padding:10px 14px; border-radius:999px; background:var(--grad); color:#fff; font-weight:700; font-size:.8rem; text-decoration:none; }
 @media (max-width:600px) { h1 { font-size:1.7rem; } h2 { font-size:1.25rem; } th,td { min-width:90px; padding:8px; } }
 @media print { body { background:#fff; color:#000; } .top,.toc,.bar { display:none; } p,li,td { color:#000; } }
 </style>
+<link rel="stylesheet" href="/daylight.css">
+<script src="/daylight.js"></script>
 </head>
 <body>
 <div class="wrap">
