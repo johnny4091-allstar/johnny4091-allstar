@@ -28,3 +28,14 @@ html[data-theme="day"] .top .logo svg, html[data-theme="day"] .top a.logo svg { 
 html[data-theme="day"] .brand { color:#14204a; } html[data-theme="day"] .brand small { color:#0b8fa0; }
 html[data-theme="day"] { --btnbg:linear-gradient(100deg,#0fb5c4 0%,#2f63e8 55%,#6b4de6 100%); --btnfg:#fff; }
 html[data-theme="day"] { --gray:#cdd7ef; }
+
+/* the big picture banner on the home and About pages stays dark, with light text */
+html[data-theme="day"] .hero:has(.hero-art) { --text:#fff; --muted:#d7dcf3; --t2:#cfd6f5; --t3:#e5e5e5; --link:#9fe8e5; --dim:#aab3d6; color:#fff; }
+html[data-theme="day"] .hero:has(.hero-art) .btn-gray { background:rgba(255,255,255,.22); color:#fff; }
+
+/* About page */
+html[data-theme="day"] .top { background:rgba(242,246,255,.88); }
+html[data-theme="day"] .top .logo svg { stroke:#14204a; }
+html[data-theme="day"] .top nav a.cta { background:var(--grad); color:#fff; }
+html[data-theme="day"] .fact { background:#fff; box-shadow:0 8px 24px rgba(37,62,130,.10); }
+html[data-theme="day"] .btn-a.listen { background:#e3f6f8; border-color:#a9dde3; }
