@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<title>Aurora Feedback Survey</title>
+<title>Aurora Customer Survey</title>
 <meta name="theme-color" content="#070c1c">
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
 <script src="../config.js"></script>
@@ -15,68 +15,108 @@
 * { box-sizing:border-box; }
 [hidden] { display:none !important; }
 body { margin:0; background:var(--bg); color:var(--text); font:16px/1.55 var(--font); -webkit-font-smoothing:antialiased; background-image:radial-gradient(60% 30% at 8% 0%,rgba(42,212,208,.14),transparent 70%),radial-gradient(50% 30% at 100% 0%,rgba(122,92,255,.2),transparent 70%); background-repeat:no-repeat; }
-.wrap { max-width:720px; margin:0 auto; padding:0 max(16px,env(safe-area-inset-left,0px)) 80px; }
+.wrap { max-width:720px; margin:0 auto; padding:0 max(16px,env(safe-area-inset-left,0px)) 90px; }
 .bar { padding:18px 0; } .pill { display:inline-flex; align-items:center; gap:.9rem; padding:.45rem 1.1rem; border-radius:999px; background:var(--pillbg); border:1px solid var(--tintline); }
 .pill svg { height:20px; width:auto; display:block; } .pill span { font-size:.8rem; color:var(--t2); letter-spacing:.06em; text-transform:uppercase; font-weight:600; }
-h1 { font-size:clamp(1.6rem,5vw,2.2rem); line-height:1.15; margin:10px 0 8px; font-weight:800; text-wrap:balance; }
-.lead { color:var(--muted); margin:0 0 18px; }
-.prog { position:sticky; top:0; z-index:5; padding:10px 0 12px; background:linear-gradient(var(--bg) 75%,transparent); }
-.prog div { height:6px; border-radius:6px; background:var(--line); overflow:hidden; } .prog i { display:block; height:100%; width:0; background:var(--grad); transition:width .25s; }
-.prog small { display:block; margin-top:6px; color:var(--dim); font-size:.78rem; font-variant-numeric:tabular-nums; }
-h2 { font-size:.8rem; letter-spacing:.1em; text-transform:uppercase; color:var(--accent); font-weight:700; margin:30px 0 10px; }
-.q { background:var(--bg-2); border:1px solid var(--line); border-radius:14px; padding:18px; margin:0 0 12px; }
-.q > b { display:block; font-size:1rem; margin-bottom:12px; line-height:1.35; } .q > b span { color:var(--dim); font-weight:600; margin-right:6px; font-variant-numeric:tabular-nums; }
-.scale { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; } .scale.ten { grid-template-columns:repeat(11,1fr); gap:4px; }
-.scale label, .opts label { margin:0; cursor:pointer; }
+h1 { font-size:clamp(1.7rem,5vw,2.4rem); line-height:1.12; margin:6px 0 10px; font-weight:800; text-wrap:balance; }
+h2 { font-size:1.35rem; line-height:1.2; margin:0 0 6px; font-weight:800; }
+.eyebrow { font-size:.74rem; letter-spacing:.12em; text-transform:uppercase; font-weight:800; color:var(--link); margin:14px 0 4px; }
+.lead { color:var(--t2); margin:0 0 18px; font-size:1.05rem; }
+.card { background:var(--bg-2); border:1px solid var(--line); border-radius:18px; padding:22px; box-shadow:0 20px 50px var(--shadowc); }
+.facts { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:0 0 18px; padding:0; list-style:none; }
+.facts li { padding:12px 14px; border-radius:14px; background:var(--tint); border:1px solid var(--tintline); font-size:.88rem; color:var(--t2); } .facts b { display:block; color:var(--text); font-size:.98rem; }
+label.f { display:block; font-size:.82rem; font-weight:700; color:var(--t3); margin:0 0 6px; }
+.txt, textarea { width:100%; padding:13px 14px; border-radius:12px; border:1px solid var(--line); background:var(--inset); color:var(--text); font:inherit; min-height:48px; }
+textarea { min-height:110px; resize:vertical; } .txt::placeholder, textarea::placeholder { color:var(--dim); }
+.txt:focus, textarea:focus { outline:2px solid #4f7bff; border-color:#4f7bff; }
+.btn { border:0; border-radius:12px; padding:14px 22px; min-height:48px; font:800 1rem var(--font); color:#fff; background:var(--grad); cursor:pointer; box-shadow:0 10px 28px rgba(79,123,255,.32); }
+.btn:disabled { opacity:.6; cursor:default; } .btn:focus-visible, .ghost:focus-visible, .seg:focus-visible, .lnk:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.ghost { border:1px solid var(--line); background:transparent; color:var(--t2); border-radius:12px; padding:14px 20px; min-height:48px; font:700 1rem var(--font); cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; }
+.err { color:var(--red); margin-top:12px; font-size:.92rem; } .hint { color:var(--dim); font-size:.84rem; margin:12px 0 0; }
+.resume { margin:0 0 16px; padding:12px 14px; border-radius:12px; background:var(--tint); border:1px solid var(--tintline); font-size:.92rem; color:var(--t2); display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:space-between; }
+.lnk { background:none; border:0; color:var(--link); font:700 .92rem var(--font); cursor:pointer; padding:4px 2px; text-decoration:underline; }
+/* progress */
+.steps { position:sticky; top:0; z-index:5; padding:10px 0 14px; background:linear-gradient(var(--bg) 80%,transparent); }
+.segs { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:6px; }
+.seg { height:8px; border:0; border-radius:6px; background:var(--line); padding:0; cursor:pointer; } .seg.done { background:var(--grad); } .seg.on { background:var(--grad); box-shadow:0 0 0 3px rgba(79,123,255,.28); } .seg[disabled] { cursor:default; }
+.stepline { display:flex; justify-content:space-between; gap:10px; margin-top:8px; color:var(--dim); font-size:.8rem; font-variant-numeric:tabular-nums; } .stepline b { color:var(--text); font-weight:700; }
+/* questions */
+.part-d { color:var(--t2); margin:0 0 16px; }
+.q { background:var(--bg-2); border:1px solid var(--line); border-radius:16px; padding:18px; margin:0 0 12px; border-left:4px solid transparent; }
+.q.has { border-left-color:var(--accent); }
+.q legend { float:left; width:100%; } .q legend + * { clear:both; }
+.q legend, .q .qt { display:block; padding:0; font-size:1.02rem; font-weight:700; line-height:1.35; margin-bottom:12px; } .q .n { color:var(--dim); font-weight:600; margin-right:6px; font-variant-numeric:tabular-nums; }
+.q fieldset { border:0; margin:0; padding:0; min-width:0; }
+.scale { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; } .scale.ten { grid-template-columns:repeat(11,1fr); gap:5px; }
+.scale label, .opts label { margin:0; cursor:pointer; display:block; }
 .scale input, .opts input { position:absolute; opacity:0; pointer-events:none; }
-.scale span { display:grid; place-items:center; height:48px; border:1px solid var(--line); border-radius:10px; background:var(--inset); font-weight:700; color:var(--t2); }
-.scale.ten span { height:42px; border-radius:8px; font-size:.85rem; }
-.ends { display:flex; justify-content:space-between; color:var(--dim); font-size:.74rem; margin-top:6px; }
-.opts { display:grid; gap:8px; } .opts span { display:block; padding:12px 14px; border:1px solid var(--line); border-radius:10px; background:var(--inset); color:var(--t2); }
-input:checked + span { background:#fff; color:var(--inset); border-color:#fff; }
+.scale span { display:grid; place-items:center; height:52px; border:1px solid var(--line); border-radius:12px; background:var(--inset); font-weight:800; color:var(--t2); transition:transform .1s, background .12s; }
+.scale.ten span { height:46px; border-radius:10px; font-size:.9rem; } .scale label:hover span, .opts label:hover span { border-color:var(--accent); }
+.ends { display:flex; justify-content:space-between; gap:12px; color:var(--dim); font-size:.76rem; margin-top:7px; }
+.opts { display:grid; gap:8px; } .opts span { display:block; padding:13px 14px; border:1px solid var(--line); border-radius:12px; background:var(--inset); color:var(--t2); }
+input:checked + span { background:var(--grad); color:#fff; border-color:transparent; box-shadow:0 6px 16px rgba(79,123,255,.28); }
 input:focus-visible + span { outline:2px solid var(--accent); outline-offset:2px; }
-textarea, .txt { width:100%; padding:12px; border-radius:10px; border:1px solid var(--line); background:var(--inset); color:var(--text); font:inherit; } textarea { min-height:110px; resize:vertical; }
-textarea::placeholder, .txt::placeholder { color:var(--dim); }
-label.f { display:block; font-size:.8rem; font-weight:700; color:var(--t3); margin:0 0 6px; }
+.count { color:var(--dim); font-size:.76rem; text-align:right; margin-top:4px; }
+/* footer buttons */
+.nav { display:flex; justify-content:space-between; gap:10px; margin-top:18px; } .nav .btn { flex:1; } .nav .ghost { flex:0 0 auto; }
+/* review */
+.rv { display:grid; gap:8px; margin:0 0 18px; } .rv-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 14px; border-radius:12px; background:var(--tint); border:1px solid var(--tintline); }
+.rv-row b { display:block; font-size:.96rem; } .rv-row small { color:var(--dim); } .rv-row .ok { color:var(--green); font-weight:700; }
 .two { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
-.btn { width:100%; margin-top:18px; border:0; border-radius:10px; padding:15px; font:800 1rem var(--font); color:#fff; background:var(--grad); cursor:pointer; text-shadow:0 1px 2px var(--shadowc); }
-.btn:disabled { opacity:.55; cursor:default; } .err { color:var(--red); margin-top:12px; font-size:.92rem; } .hint { color:var(--dim); font-size:.82rem; margin:10px 0 0; }
-.done { text-align:center; padding:48px 8px; } .done .tick { width:64px; height:64px; margin:0 auto 14px; border-radius:50%; background:var(--grad); display:grid; place-items:center; font-size:1.8rem; }
 .hp { position:absolute; left:-9999px; }
-@media (max-width:520px) { .two { grid-template-columns:1fr; } .scale.ten span { height:38px; font-size:.78rem; } }
-@media (prefers-reduced-motion:reduce) { .prog i { transition:none; } }
+.finish { text-align:center; padding:30px 0 10px; } .tick { width:72px; height:72px; margin:0 auto 14px; border-radius:50%; background:var(--grad); display:grid; place-items:center; font-size:2.2rem; color:#fff; box-shadow:0 14px 34px rgba(79,123,255,.4); }
+.finish .acts { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin-top:20px; }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+@media (max-width:560px) { .facts { grid-template-columns:1fr; } .two { grid-template-columns:1fr; } .scale.ten { grid-template-columns:repeat(6,1fr); } .nav { flex-direction:column-reverse; } .nav .ghost { width:100%; } }
+@media (prefers-reduced-motion:reduce) { .scale span { transition:none; } }
 </style>
 <link rel="stylesheet" href="/daylight.css">
 <script src="/daylight.js"></script>
 </head>
 <body>
 <div class="wrap">
-  <div class="bar"><div class="pill"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -6 776 112" fill="none" stroke="#fff" stroke-width="14" stroke-linejoin="miter" stroke-miterlimit="10" role="img" aria-label="Aurora"><path d="M7.0 100 L51.0 15.4 L95.0 100 M155.0 0 V57.0 A36 36 0 0 0 227.0 57.0 V0 M287.0 100 V7.0 H317.0 A24.5 24.5 0 0 1 317.0 56.0 H287.0 M319.0 56.0 L351.0 100 M411.0 50 A43.0 43.0 0 1 0 497.0 50 A43.0 43.0 0 1 0 411.0 50 Z M557.0 100 V7.0 H587.0 A24.5 24.5 0 0 1 587.0 56.0 H557.0 M589.0 56.0 L621.0 100 M681.0 100 L725.0 15.4 L769.0 100"/></svg><span>Feedback</span></div></div>
-  <div id="form">
-    <h1>Tell us how Aurora is working for you</h1>
-    <p class="lead">Thirty questions, in six short parts. It takes about six minutes, you can skip any of them, and every answer helps us make the app better.</p>
-    <div class="prog" aria-live="polite" id="prog" hidden><div><i id="pb"></i></div><small id="pt">0 of 30 answered</small></div>
-    <div class="q" id="start"><b>Before you start: what is your Aurora username?</b><label class="f" for="user">Username</label><input class="txt" id="user" maxlength="60" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="The name you sign in to Aurora with"><button class="btn" id="begin" type="button">Start the survey</button><div class="err" id="uerr" role="alert" hidden></div><p class="hint">We use it only to know who sent the answers. Sending again replaces your earlier answers.</p></div>
-    <form id="sv" novalidate hidden>
-      <div id="qs"></div>
-      <h2>About you (optional)</h2>
-      <p class="hint" style="margin:0 0 10px">Answering as <b id="who"></b></p>
-      <div class="q"><div class="two">
-        <div><label class="f" for="reseller">Who set up your account?</label><input class="txt" id="reseller" maxlength="60" placeholder="Your provider's name" autocomplete="off"></div>
-        <div><label class="f" for="contact">Email or phone, if we may reply</label><input class="txt" id="contact" maxlength="120" placeholder="Leave blank to stay anonymous" autocomplete="off"></div>
-      </div></div>
-      <input class="hp" id="website" tabindex="-1" autocomplete="off" aria-hidden="true">
-      <button class="btn" id="go" type="submit">Send my answers</button>
-      <div class="err" id="err" role="alert" hidden></div>
-      <p class="hint">You can skip any question. We never share your answers.</p>
-    </form>
-  </div>
-  <div id="thanks" class="done" hidden><div class="tick">&#10003;</div><h1>Thank you</h1><p class="lead">Your answers were sent. They help us decide what to fix and build next.</p></div>
+  <div class="bar"><div class="pill"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -6 776 112" fill="none" stroke="#fff" stroke-width="14" stroke-linejoin="miter" stroke-miterlimit="10" role="img" aria-label="Aurora"><path d="M7.0 100 L51.0 15.4 L95.0 100 M155.0 0 V57.0 A36 36 0 0 0 227.0 57.0 V0 M287.0 100 V7.0 H317.0 A24.5 24.5 0 0 1 317.0 56.0 H287.0 M319.0 56.0 L351.0 100 M411.0 50 A43.0 43.0 0 1 0 497.0 50 A43.0 43.0 0 1 0 411.0 50 Z M557.0 100 V7.0 H587.0 A24.5 24.5 0 0 1 587.0 56.0 H557.0 M589.0 56.0 L621.0 100 M681.0 100 L725.0 15.4 L769.0 100"/></svg><span>Customer survey</span></div></div>
+
+  <main id="intro">
+    <p class="eyebrow">Customer survey</p>
+    <h1>Help us make Aurora better</h1>
+    <p class="lead">Your answers decide what we fix and build next. It is short, and every question is optional.</p>
+    <ul class="facts">
+      <li><b id="f-parts">7 short parts</b>One topic at a time</li>
+      <li><b>About 6 minutes</b>Stop and come back any time</li>
+      <li><b>Private</b>We never share your answers</li>
+    </ul>
+    <div class="card">
+      <div class="resume" id="resume" hidden><span>You have answers saved on this device.</span><span><button class="lnk" type="button" id="cont">Continue where I left off</button> &middot; <button class="lnk" type="button" id="fresh">Start again</button></span></div>
+      <h2>Before you begin</h2>
+      <p class="part-d">Enter the username you sign in to Aurora with, so we know whose answers these are.</p>
+      <label class="f" for="user">Aurora username</label>
+      <input class="txt" id="user" maxlength="60" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="For example: mike_t">
+      <div class="err" id="uerr" role="alert" hidden></div>
+      <div class="nav"><button class="btn" id="begin" type="button">Start the survey</button></div>
+      <p class="hint">Sending the survey again replaces your earlier answers.</p>
+    </div>
+  </main>
+
+  <form id="sv" novalidate hidden>
+    <div class="steps" id="steps"><div class="segs" id="segs"></div><div class="stepline"><span id="stepname"></span><span id="stepcount"></span></div></div>
+    <section id="part" aria-live="polite"></section>
+    <div class="err" id="err" role="alert" hidden></div>
+    <input class="hp" id="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+  </form>
+
+  <section id="thanks" class="finish" hidden>
+    <div class="tick" aria-hidden="true">&#10003;</div>
+    <h1>Thank you</h1>
+    <p class="lead" id="thx">Your answers were sent. They help us decide what to fix and build next.</p>
+    <div class="acts"><a class="btn" href="../" style="text-decoration:none;display:inline-flex;align-items:center">Back to Aurora</a><a class="ghost" href="../requests/">Ask for a feature or channel</a></div>
+  </section>
 </div>
 <script>
 (function () {
   var G = ((window.AURORA_SITE || {}).guardUrl || '').replace(/\/+$/, '');
   var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   var GROUPS = [
     { t: 'How well it works for you', q: [
       { id: 'q1', k: 'rate', t: 'Overall, how well does Aurora do what you expect for what you pay?', lo: 'Poorly', hi: 'Perfectly' },
@@ -116,52 +156,101 @@ label.f { display:block; font-size:.8rem; font-weight:700; color:var(--t3); marg
       { id: 'q29', k: 'text', t: 'Has anything nearly made you stop using Aurora? What was it?', ph: 'Be as honest as you like' },
       { id: 'q30', k: 'text', t: 'What else would you tell the person who runs Aurora?', ph: 'Anything at all' } ] }
   ];
-  var n = 0, html = '';
-  GROUPS.forEach(function (g) {
-    html += '<h2>' + g.t + '</h2>';
-    g.q.forEach(function (q) {
-      n++; html += '<div class="q" data-q="' + q.id + '"><b><span>' + n + '.</span>' + q.t + '</b>';
-      if (q.k === 'rate' || q.k === 'nps') {
-        var from = q.k === 'nps' ? 0 : 1, to = q.k === 'nps' ? 10 : 5;
-        html += '<div class="scale' + (q.k === 'nps' ? ' ten' : '') + '" role="radiogroup" aria-label="' + q.t + '">';
-        for (var v = from; v <= to; v++) html += '<label><input type="radio" name="' + q.id + '" value="' + v + '"><span>' + v + '</span></label>';
-        html += '</div><div class="ends"><span>' + q.lo + '</span><span>' + q.hi + '</span></div>';
-      } else if (q.k === 'one') {
-        html += '<div class="opts" role="radiogroup">' + q.o.map(function (o) { return '<label><input type="radio" name="' + q.id + '" value="' + o + '"><span>' + o + '</span></label>'; }).join('') + '</div>';
-      } else html += '<textarea name="' + q.id + '" maxlength="1000" placeholder="' + q.ph + '"></textarea>';
-      html += '</div>';
-    });
-  });
-  $('qs').innerHTML = html; var TOTAL = n;
-  function collect() {
-    var a = {}, count = 0;
-    GROUPS.forEach(function (g) { g.q.forEach(function (q) {
-      var v;
-      if (q.k === 'text') { v = ($('sv').elements[q.id].value || '').trim(); if (v) a[q.id] = v; }
-      else { var c = $('sv').querySelector('input[name="' + q.id + '"]:checked'); if (c) a[q.id] = (q.k === 'one') ? c.value : Number(c.value); }
-      if (a[q.id] !== undefined) count++;
-    }); });
-    return { a: a, count: count };
+
+  // A short line under each part's title.
+  var INTRO = ['How Aurora does day to day.', 'Your devices and what you run into.', 'Tell us in your own words.', 'The TV guide, channels and games.', 'What you watch and how you find it.', 'Help, price and how many screens.', 'Anything we have missed.'];
+  var KEY = 'aurora.survey', TOTAL = 0, step = -1, answers = {}, extra = { reseller: '', contact: '' };
+  GROUPS.forEach(function (g, gi) { g.d = INTRO[gi] || ''; g.q.forEach(function (q) { TOTAL++; q.no = TOTAL; }); });
+  var REVIEW = GROUPS.length;             // the last step: check and send
+  $('f-parts').textContent = GROUPS.length + ' short parts';
+
+  function save() { try { localStorage.setItem(KEY, JSON.stringify({ user: $('user').value, answers: answers, extra: extra, step: step })); } catch (e) { /* private window */ } }
+  function load() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }
+  function wipe() { try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ } }
+  function answered(q) { return answers[q.id] !== undefined && answers[q.id] !== ''; }
+  function countIn(g) { return g.q.filter(answered).length; }
+  function total() { var n = 0; GROUPS.forEach(function (g) { n += countIn(g); }); return n; }
+
+  function bar() {
+    $('segs').innerHTML = GROUPS.concat([{ t: 'Review' }]).map(function (g, i) {
+      var cls = 'seg' + (i === step ? ' on' : i < step ? ' done' : '');
+      return '<button type="button" class="' + cls + '" data-seg="' + i + '" aria-label="' + (i === GROUPS.length ? 'Review and send' : 'Part ' + (i + 1) + ': ' + esc(g.t)) + '"' + (i > step + 1 && !(i === GROUPS.length && total()) ? ' disabled' : '') + '></button>';
+    }).join('');
+    $('stepname').innerHTML = step === REVIEW ? '<b>Review and send</b>' : 'Part <b>' + (step + 1) + '</b> of ' + GROUPS.length;
+    $('stepcount').textContent = total() + ' of ' + TOTAL + ' answered';
   }
-  function progress() { var c = collect().count; $('pb').style.width = Math.round(c / TOTAL * 100) + '%'; $('pt').textContent = c + ' of ' + TOTAL + ' answered'; }
-  $('begin').onclick = function () {
-    var u = $('user').value.trim(); if (!u) { $('uerr').hidden = false; $('uerr').textContent = 'Please enter your username to begin.'; $('user').focus(); return; }
-    $('uerr').hidden = true; $('start').hidden = true; $('sv').hidden = false; $('prog').hidden = false; $('who').textContent = u; window.scrollTo(0, 0);
-  };
-  $('user').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); $('begin').click(); } };
-  $('sv').addEventListener('input', progress); $('sv').addEventListener('change', progress);
+  function qHtml(q) {
+    var h = '<fieldset class="q' + (answered(q) ? ' has' : '') + '" data-q="' + q.id + '"><legend><span class="n">' + q.no + '.</span>' + esc(q.t) + '</legend>';
+    if (q.k === 'rate' || q.k === 'nps') {
+      var from = q.k === 'nps' ? 0 : 1, to = q.k === 'nps' ? 10 : 5;
+      h += '<div class="scale' + (q.k === 'nps' ? ' ten' : '') + '">';
+      for (var v = from; v <= to; v++) h += '<label><input type="radio" name="' + q.id + '" value="' + v + '"' + (answers[q.id] === v ? ' checked' : '') + '><span>' + v + '</span></label>';
+      h += '</div><div class="ends"><span>' + (from + ' = ' + esc(q.lo)) + '</span><span>' + (to + ' = ' + esc(q.hi)) + '</span></div>';
+    } else if (q.k === 'one') {
+      h += '<div class="opts">' + q.o.map(function (o) { return '<label><input type="radio" name="' + q.id + '" value="' + esc(o) + '"' + (answers[q.id] === o ? ' checked' : '') + '><span>' + esc(o) + '</span></label>'; }).join('') + '</div>';
+    } else {
+      h += '<textarea name="' + q.id + '" maxlength="1000" placeholder="' + esc(q.ph) + '" aria-label="' + esc(q.t) + '">' + esc(answers[q.id] || '') + '</textarea><div class="count"><span data-c="' + q.id + '">' + String(answers[q.id] || '').length + '</span> / 1000</div>';
+    }
+    return h + '</fieldset>';
+  }
+  function showPart() {
+    var g = GROUPS[step], last = step === GROUPS.length - 1;
+    $('part').innerHTML = '<p class="eyebrow">Part ' + (step + 1) + ' of ' + GROUPS.length + '</p><h2 id="ph" tabindex="-1">' + esc(g.t) + '</h2><p class="part-d">' + esc(g.d) + ' All questions are optional.</p>' + g.q.map(qHtml).join('')
+      + '<div class="nav">' + (step > 0 ? '<button class="ghost" type="button" data-back>Back</button>' : '<button class="ghost" type="button" data-back>Back</button>') + '<button class="btn" type="button" data-next>' + (countIn(g) ? (last ? 'Review my answers' : 'Next') : (last ? 'Skip to review' : 'Skip this part')) + '</button></div>';
+  }
+  function reviewHtml() {
+    var rows = GROUPS.map(function (g, i) { var c = countIn(g); return '<div class="rv-row"><span><b>' + esc(g.t) + '</b><small>' + c + ' of ' + g.q.length + ' answered</small></span><button class="lnk" type="button" data-edit="' + i + '">' + (c ? 'Edit' : 'Answer') + '</button></div>'; }).join('');
+    $('part').innerHTML = '<p class="eyebrow">Almost done</p><h2 id="ph" tabindex="-1">Review and send</h2><p class="part-d">You answered <b>' + total() + ' of ' + TOTAL + '</b> questions. You can go back to any part, or send now.</p><div class="rv">' + rows + '</div>'
+      + '<div class="card"><h2 style="font-size:1.05rem">About you (optional)</h2><p class="hint" style="margin:0 0 12px">Answering as <b>' + esc($('user').value.trim()) + '</b></p><div class="two"><div><label class="f" for="reseller">Who set up your account?</label><input class="txt" id="reseller" maxlength="60" autocomplete="off" placeholder="Your provider\'s name" value="' + esc(extra.reseller) + '"></div><div><label class="f" for="contact">Email or phone, if we may reply</label><input class="txt" id="contact" maxlength="120" autocomplete="off" placeholder="Leave blank to stay anonymous" value="' + esc(extra.contact) + '"></div></div></div>'
+      + '<div class="nav"><button class="ghost" type="button" data-back>Back</button><button class="btn" type="submit" id="go">Send my answers</button></div><p class="hint">We never share your answers, and you can skip anything you like.</p>';
+  }
+  function go(n) {
+    if (step === REVIEW) { extra.reseller = ($('reseller') || {}).value || ''; extra.contact = ($('contact') || {}).value || ''; }
+    step = Math.max(0, Math.min(REVIEW, n)); $('err').hidden = true;
+    bar(); if (step === REVIEW) reviewHtml(); else showPart();
+    save(); window.scrollTo(0, 0); var h = $('ph'); if (h) h.focus({ preventScroll: true });
+  }
+  function begin(from) {
+    var u = $('user').value.trim();
+    if (!u) { $('uerr').hidden = false; $('uerr').textContent = 'Please enter your username to begin.'; $('user').focus(); return; }
+    $('uerr').hidden = true; $('intro').hidden = true; $('sv').hidden = false; go(from || 0);
+  }
+  $('begin').onclick = function () { begin(0); };
+  $('user').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); begin(0); } };
+  $('cont').onclick = function () { var s = load(); if (!s) return; $('user').value = s.user || ''; answers = s.answers || {}; extra = s.extra || extra; begin(Math.min(Math.max(s.step || 0, 0), REVIEW)); };
+  $('fresh').onclick = function () { wipe(); answers = {}; extra = { reseller: '', contact: '' }; $('resume').hidden = true; };
+  var saved = load(); if (saved && saved.answers && Object.keys(saved.answers).length) { $('resume').hidden = false; $('user').value = saved.user || ''; }
+
+  function record(el) {
+    var q = null; GROUPS.forEach(function (g) { g.q.forEach(function (x) { if (x.id === el.name) q = x; }); }); if (!q) return;
+    var v = el.value;
+    if (q.k === 'text') { v = v.trim(); if (v) answers[q.id] = el.value; else delete answers[q.id]; var c = document.querySelector('[data-c="' + q.id + '"]'); if (c) c.textContent = el.value.length; }
+    else answers[q.id] = (q.k === 'one') ? v : Number(v);
+    var f = el.closest('.q'); if (f) f.classList.toggle('has', answered(q));
+    $('stepcount').textContent = total() + ' of ' + TOTAL + ' answered'; nextLabel(); save();
+  }
+  function nextLabel() { var b = document.querySelector('[data-next]'); if (!b || step < 0 || step >= GROUPS.length) return; var g = GROUPS[step], last = step === GROUPS.length - 1; b.textContent = countIn(g) ? (last ? 'Review my answers' : 'Next') : (last ? 'Skip to review' : 'Skip this part'); }
+  $('sv').addEventListener('change', function (e) { if (e.target.name) record(e.target); });
+  $('sv').addEventListener('input', function (e) { if (e.target.tagName === 'TEXTAREA') record(e.target); });
+  $('sv').addEventListener('click', function (e) {
+    var t = e.target.closest('[data-next],[data-back],[data-edit],[data-seg]'); if (!t) return;
+    if (t.hasAttribute('data-next')) go(step + 1); else if (t.hasAttribute('data-back')) { if (step === 0) { $('sv').hidden = true; $('intro').hidden = false; window.scrollTo(0, 0); } else go(step - 1); }
+    else if (t.hasAttribute('data-edit')) go(Number(t.getAttribute('data-edit'))); else go(Number(t.getAttribute('data-seg')));
+  });
   $('sv').addEventListener('submit', function (e) {
     e.preventDefault();
-    var r = collect(), err = $('err'); err.hidden = true;
-    if (!r.count) { err.hidden = false; err.textContent = 'Please answer at least one question.'; return; }
-    if (!G) { err.hidden = false; err.textContent = 'The survey is not connected yet.'; return; }
+    extra.reseller = ($('reseller') || {}).value || ''; extra.contact = ($('contact') || {}).value || '';
+    var err = $('err'); err.hidden = true;
+    var out = {}; GROUPS.forEach(function (g) { g.q.forEach(function (q) { if (answered(q)) out[q.id] = (typeof answers[q.id] === 'string') ? answers[q.id].trim() : answers[q.id]; }); });
+    if (!Object.keys(out).length) { err.hidden = false; err.textContent = 'Please answer at least one question before sending.'; return; }
+    if (!G) { err.hidden = false; err.textContent = 'The survey is not connected yet. Please try again later.'; return; }
     var b = $('go'); b.disabled = true; b.textContent = 'Sending...';
-    fetch(G + '/survey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user: $('user').value, answers: r.a, reseller: $('reseller').value, contact: $('contact').value, website: $('website').value }) })
+    fetch(G + '/survey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user: $('user').value, answers: out, reseller: extra.reseller, contact: extra.contact, website: $('website').value }) })
       .then(function (res) { return res.json().catch(function () { return {}; }).then(function (j) { return { s: res.status, j: j }; }); })
       .then(function (x) {
-        if (x.s === 200) { $('form').hidden = true; $('thanks').hidden = false; window.scrollTo(0, 0); return; }
+        if (x.s === 200) { wipe(); $('sv').hidden = true; $('thanks').hidden = false; $('thx').textContent = 'Your ' + Object.keys(out).length + ' answers were sent. They help us decide what to fix and build next.'; window.scrollTo(0, 0); return; }
         b.disabled = false; b.textContent = 'Send my answers'; err.hidden = false; err.textContent = x.j.error || 'Could not send. Please try again.';
-      }).catch(function () { b.disabled = false; b.textContent = 'Send my answers'; err.hidden = false; err.textContent = 'Could not reach Aurora. Check your connection and try again.'; });
+      }).catch(function () { b.disabled = false; b.textContent = 'Send my answers'; err.hidden = false; err.textContent = 'Could not reach Aurora. Check your connection and try again. Your answers are saved on this device.'; });
   });
 })();
 </script>
