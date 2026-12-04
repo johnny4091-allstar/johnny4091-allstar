@@ -1227,6 +1227,15 @@ public class LivePlayerActivity extends Activity {
         handler.post(() -> listView.setSelection(index));
     }
 
+    /** Jumps the channel list to a position and says so for a moment (the list wraps around at both ends). */
+    private void wrapList(int position, String note) {
+        listView.setSelection(position);
+        numberEntry.setText(note);
+        numberEntry.setVisibility(View.VISIBLE);
+        handler.removeCallbacks(hideNumber);
+        handler.postDelayed(hideNumber, 1400);
+    }
+
     private void hideList() {
         listPanel.setVisibility(View.GONE);
         playerView.requestFocus();
@@ -1449,8 +1458,14 @@ public class LivePlayerActivity extends Activity {
             }
             if (code == KeyEvent.KEYCODE_CHANNEL_UP) { tune(index + 1); return true; }
             if (code == KeyEvent.KEYCODE_CHANNEL_DOWN) { tune(index - 1); return true; }
-            // Up from the first channel reaches the "several channels" button, Down from it goes back to the list.
-            if (listScreensRow != null && code == KeyEvent.KEYCODE_DPAD_UP && listView.hasFocus() && listView.getSelectedItemPosition() <= 0) { listScreensRow.requestFocus(); return true; }
+            // The list wraps around: Down at the last channel goes to the first, Up at the first goes to the last (a fresh press, so holding the
+            // key does not spin past the end). Last channel and Several screens are reached with Left.
+            if ((code == KeyEvent.KEYCODE_DPAD_DOWN || code == KeyEvent.KEYCODE_DPAD_UP) && listView.hasFocus() && event.getRepeatCount() == 0) {
+                int n = adapter.getCount(), pos = listView.getSelectedItemPosition();
+                if (n > 1 && code == KeyEvent.KEYCODE_DPAD_DOWN && pos >= n - 1) { wrapList(0, "Back at the top"); return true; }
+                if (n > 1 && code == KeyEvent.KEYCODE_DPAD_UP && pos <= 0) { wrapList(n - 1, "Last channel in the list"); return true; }
+            }
+            // From the Several screens button, Down goes back to the list.
             if (listScreensRow != null && code == KeyEvent.KEYCODE_DPAD_DOWN && listScreensRow.hasFocus()) { listView.requestFocus(); return true; }
             return super.dispatchKeyEvent(event); // the list handles up/down/OK
         }
