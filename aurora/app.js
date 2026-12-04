@@ -10219,7 +10219,7 @@
 
     // ----- setup guides
     const GUIDES = {
-      firetv: ['Fire TV Stick or Android TV', ['On the TV, open the app store and install the free "Downloader" app.', 'Open Downloader and type this code: 3643447, then press Go.', 'Choose Install, then Open.', 'Sign in with your username and password.', 'Older Fire Stick 4K (1st generation)? Use Aurora Lite instead: in Downloader type aurora-streaming.org/lite']],
+      firetv: ['Fire TV Stick or Android TV', ['On the TV, open the app store and install the free "Downloader" app.', 'Open Downloader and type this code: 8224714, then press Go.', 'Choose Install, then Open.', 'Sign in with your username and password.', 'Older Fire Stick 4K (1st generation)? Use Aurora Lite instead: in Downloader type aurora-streaming.org/lite']],
       android: ['Android phone or tablet', ['Open this link on the phone: https://david-hall.b-cdn.net/Aurora.apk/Aurora%20(6).apk', 'Open the downloaded file and allow "install from this source" if asked.', 'Open Aurora and sign in with your username and password.']],
       iphone: ['iPhone or iPad', ['Install the free TestFlight app from the App Store.', 'Open this link on the iPhone: https://testflight.apple.com/join/appxqJyp', 'Tap Accept, then Install, then Open.', 'Sign in with your username and password.']],
       appletv: ['Apple TV', ['On the Apple TV, open the App Store and install the free TestFlight app.', 'Open TestFlight, choose Redeem and type this invite code: appxqJyp', 'Choose Accept, then Install, then Open.', 'Sign in with your username and password.']],
