@@ -1,6 +1,7 @@
 /* Aurora website: remembers the light (Daylight) or dark look on this device. Light is the default. Shared with the reseller panel. */
 (function () {
   var h = document.documentElement, t = 'day';
+  try { if (/[?&]embed=1/.test(location.search)) h.className += ' embed'; } catch (e) { /* shown normally */ }
   try { t = localStorage.getItem('aurora.theme') || localStorage.getItem('aurora.resTheme') || 'day'; } catch (e) { /* private window */ }
   h.setAttribute('data-theme', t === 'dark' ? 'dark' : 'day');
   function meta() { var m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', h.getAttribute('data-theme') === 'dark' ? '#070c1c' : '#f2f6ff'); }

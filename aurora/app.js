@@ -2,6 +2,9 @@
 (() => {
   'use strict';
 
+  // Inside the website's Admin page the app is shown without its own top bar and Admin menu (the page has its own menu).
+  try { if (new URLSearchParams(location.search).get('embed') === '1') document.documentElement.classList.add('embed'); } catch { /* old engine: shown normally */ }
+
   const DEFAULT_SERVER = 'https://emby4836.duckdns.org:8920';
   // Requests (Jellyseerr) are switched on and pointed at a server from aurora-config.json in the GitHub repo
   // (see loadRemoteConfig), so both can change without a new APK. Until then the tab says "Coming soon".
