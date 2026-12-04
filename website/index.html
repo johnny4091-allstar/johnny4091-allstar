@@ -373,6 +373,18 @@ footer { padding-block: 36px 52px; color: var(--dim); font-size: .85rem; display
         </ol>
         <a class="btn btn-red" id="testflight" href="https://testflight.apple.com/join/appxqJyp" rel="noopener">Get Aurora on TestFlight</a>
       </div>
+      <div class="panel" id="atvpanel">
+        <span class="tag">Apple TV</span>
+        <h3>Install with TestFlight</h3>
+        <p class="sub2">Aurora for Apple TV is also installed through Apple's free TestFlight app.</p>
+        <ol class="steps">
+          <li>On the Apple TV, open the App Store and install <strong>TestFlight</strong>.</li>
+          <li>Open TestFlight, choose <strong>Redeem</strong> and type the invite code below.</li>
+          <li>Choose Accept, then Install. Open Aurora and sign in.</li>
+        </ol>
+        <p class="small">Invite code: <b data-tfcode style="font-size:1.15rem;letter-spacing:.04em;color:var(--text)">appxqJyp</b></p>
+        <p class="small">Or open the iPhone link on a phone signed in with the same Apple ID, then install Aurora for Apple TV from the TestFlight app.</p>
+      </div>
       <div class="panel" id="winpanel">
         <span class="tag">Windows laptop and PC</span>
         <h3>Install Aurora for Windows</h3>
@@ -451,7 +463,8 @@ footer { padding-block: 36px 52px; color: var(--dim); font-size: .85rem; display
   [].forEach.call(document.querySelectorAll('[data-dl]'), function (e) { if (C.downloaderCode) e.textContent = C.downloaderCode; });
   var dl = document.querySelector('.code'); if (dl && C.downloaderCode) dl.setAttribute('aria-label', 'Downloader code ' + String(C.downloaderCode).split('').join(' '));
   if (C.apkUrl) $('apk').href = C.apkUrl;
-  if (C.testflightUrl) $('testflight').href = C.testflightUrl; else if (C.testflightUrl === '') $('iospanel').hidden = true;
+  if (C.testflightUrl) $('testflight').href = C.testflightUrl; else if (C.testflightUrl === '') { $('iospanel').hidden = true; $('atvpanel').hidden = true; }
+  if (C.testflightUrl) { var tfm = String(C.testflightUrl).match(/\/join\/([A-Za-z0-9]+)/); if (tfm) [].forEach.call(document.querySelectorAll('[data-tfcode]'), function (e) { e.textContent = tfm[1]; }); }
   if (C.winUrl) $('winlink').href = C.winUrl; else if (C.winUrl === '') $('winpanel').hidden = true;
   if (C.rokuUrl) $('rokulink').href = C.rokuUrl; else if (C.rokuUrl === '') $('rokupanel').hidden = true;
   if (C.webAppUrl) { $('weblink').href = C.webAppUrl; $('webcard').hidden = false; }
