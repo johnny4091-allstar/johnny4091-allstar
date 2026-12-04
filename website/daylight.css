@@ -39,3 +39,9 @@ html[data-theme="day"] .top .logo svg { stroke:#14204a; }
 html[data-theme="day"] .top nav a.cta { background:var(--grad); color:#fff; }
 html[data-theme="day"] .fact { background:#fff; box-shadow:0 8px 24px rgba(37,62,130,.10); }
 html[data-theme="day"] .btn-a.listen { background:#e3f6f8; border-color:#a9dde3; }
+
+/* admin pages: pages that name their accent colours differently */
+html[data-theme="day"] { --teal:#0b8fa0; --blue:#2f63e8; --violet:#6b4de6; --live:#e0314f; }
+html[data-theme="day"] .card { background:var(--bg-2); }
+html[data-theme="day"] .btn.red, html[data-theme="day"] .btn-red { color:#fff; }
+html[data-theme="day"] button[aria-pressed="true"] { background:#1a2750; color:#fff; border-color:#1a2750; }
