@@ -157,8 +157,8 @@
     if (store.get('ef.authMode') === 'key') ['ef.apiKey', 'ef.userId'].forEach(store.del);
     ['ef.authMode', 'ef.server'].forEach(store.del);
     state.apiKey = store.get('ef.apiKey') || '';
-    if (store.get('ef.requestsServer') && !/^https:\/\//i.test(store.get('ef.requestsServer'))) store.del('ef.requestsServer'); // an older plain-http address
-    state.requestsServer = /^https:\/\//i.test(store.get('ef.requestsServer') || '') ? store.get('ef.requestsServer') : '';
+    if (store.get('ef.requestsServer') && !/^https?:\/\//i.test(store.get('ef.requestsServer'))) store.del('ef.requestsServer'); // not a web address
+    state.requestsServer = /^https?:\/\//i.test(store.get('ef.requestsServer') || '') ? store.get('ef.requestsServer') : '';
     state.requestsEnabled = !!state.requestsServer && store.get('ef.requestsEnabled') === '1';
     state.userId = store.get('ef.userId') || '';
     let deviceId = store.get('ef.deviceId');
@@ -5833,12 +5833,12 @@
     return { saved, failed, total: (users || []).length };
   }
 
-  // Customers' sign-in details are sent to the Requests server, so only a secure (https) address is used. An http one, or a
-  // typo in the settings file, is ignored instead of sending passwords in the clear.
-  const secureAddress = (u) => /^https:\/\/[^\s/]+/i.test(String(u || ''));
+  // Customers' sign-in details are sent to the Requests server. The owner may use a plain http:// address (for example
+  // http://1.2.3.4:5055); the Android app allows it. Anything that is not an http:// or https:// address (a typo in the settings file) is ignored.
+  const secureAddress = (u) => /^https?:\/\/[^\s/]+/i.test(String(u || ''));
   function applyRequestsServer(value, enabled) {
     if (value && !secureAddress(value)) {
-      appLog.add('warn', 'Ignored a Requests address that does not start with https://');
+      appLog.add('warn', 'Ignored a Requests address that does not start with http:// or https://');
       value = ''; enabled = false;
     }
     if (value === state.requestsServer && enabled === state.requestsEnabled) return;
@@ -7637,8 +7637,8 @@
           <dt>In use now</dt><dd>${state.requestsServer ? esc(state.requestsServer) : 'None'} <span class="pill">${fromApp ? 'set here' : 'from the app settings file'}</span></dd>
         </dl>
         <label class="admin-field"><span>Jellyseerr address</span>
-          <input type="url" data-f="server" value="${esc(state.requestsServer)}" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://….trycloudflare.com">
-          <small>Using a Cloudflare quick tunnel? It gets a new address every time cloudflared restarts. Find the new one in cloudflared's output,
+          <input type="url" data-f="server" value="${esc(state.requestsServer)}" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="http://76.8.230.133:5055 or https://….trycloudflare.com">
+          <small>An IP address works, for example http://76.8.230.133:5055 (include the port). It does not change when something restarts. Using a Cloudflare quick tunnel instead? It gets a new address every time cloudflared restarts. Find the new one in cloudflared's output,
             on the line "Your quick Tunnel has been created! Visit it at https://….trycloudflare.com", and paste it here.</small></label>
         <label class="admin-check"><input type="checkbox" data-f="on"${state.requestsEnabled || !fromApp ? ' checked' : ''}> Show the Requests tab</label>
         <div class="m-actions">
@@ -7685,7 +7685,7 @@
     }
     const input = $('[data-f="server"]', body), on = $('[data-f="on"]', body), result = $('[data-result]', body);
     const say = (html, cls = '') => { result.className = 'live-result' + (cls ? ' ' + cls : ''); result.innerHTML = html; };
-    const value = () => { let v = input.value.trim().replace(/\/+$/, ''); if (v && !/^https?:\/\//i.test(v)) v = 'https://' + v; return v; };
+    const value = () => { let v = input.value.trim().replace(/\/+$/, ''); if (v && !/^https?:\/\//i.test(v)) v = (/^\d{1,3}(\.\d{1,3}){3}(:\d+)?(\/|$)/.test(v) ? 'http://' : 'https://') + v; return v; };
     const test = async (v) => {
       if (!v) throw new Error('Enter the Jellyseerr address first.');
       if (!nativeApp?.httpRequest) throw new Error('Testing works in the Aurora app for Android.');
@@ -7702,7 +7702,7 @@
     let confirmUnreachable = false;
     $('[data-save]', body).addEventListener('click', async () => {
       const v = value();
-      if (v && !secureAddress(v)) return say('The address must start with https:// (customers\' sign-in details are sent to it, so a plain http:// address is not allowed).', 'bad');
+      if (v && !secureAddress(v)) return say('The address must start with http:// or https://', 'bad');
       say('<div class="spinner"></div> Checking the address…');
       let note = '';
       try { note = await test(v); } catch (e) {
