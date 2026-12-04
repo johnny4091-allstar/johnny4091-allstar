@@ -795,7 +795,7 @@
       return r && Date.now() - r.t < 6 * 3600000 ? r : null;
     } catch { return null; }
   })();
-  if (liveReturn) {
+  if (liveReturn || document.documentElement.classList.contains('embed')) {
     splashDone = true;
     $('#splash')?.remove();
   }
