@@ -5541,6 +5541,27 @@ async function handle(req, res) {
     copyAppDefaults(user.Id).catch(() => {});
     return send(res, 200, { ok: true, password, reseller: publicReseller(r) });
   }
+  // Move a reseller's customers to another reseller (or to the owner): all of them, or just the ones named (guard 1.71.0). Administrators only.
+  const xm = url.pathname.match(/^\/resellers\/([\w-]{1,32})\/transfer$/);
+  if (xm && req.method === 'POST') {
+    let body;
+    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    const from = resellerList()[xm[1]];
+    if (!from) return send(res, 404, { error: 'No such reseller.' });
+    const toId = String(body.to || '').trim();
+    const to = toId ? resellerList()[toId] : null;
+    if (toId && !to) return send(res, 404, { error: 'No such reseller to move them to.' });
+    if (to && to.id === from.id) return send(res, 400, { error: 'Pick a different reseller.' });
+    const mine = Object.entries(store.users).filter(([, u]) => u.reseller === from.id).map(([id]) => id);
+    const wanted = Array.isArray(body.userIds) ? new Set(body.userIds.map(String)) : null; // no list = all of them
+    const ids = wanted ? mine.filter((id) => wanted.has(id)) : mine;
+    if (!ids.length) return send(res, 400, { error: wanted ? 'None of those customers belong to this reseller.' : `${from.name} has no customers to move.` });
+    const now = Date.now();
+    for (const id of ids) { const rec = store.users[id]; if (to) rec.reseller = to.id; else delete rec.reseller; rec.updated = now; }
+    identityCache.clear();
+    recordAudit(auditBy, `Moved ${ids.length === 1 ? store.users[ids[0]].name : ids.length + ' customers'} from ${from.name} to ${to ? to.name : 'your own customers'}${wanted ? '' : ' (all of them)'}`); saveStore();
+    return send(res, 200, { ok: true, moved: ids.length, name: to ? to.name : '' });
+  }
   // Warnings against a reseller (guard 1.49.0). Up to resellerWarningsMax count at once; one more suspends the reseller. Each lasts resellerWarningDays.
   const wm = url.pathname.match(/^\/resellers\/([\w-]{1,32})\/warnings(?:\/([0-9a-f]{10}))?$/);
   if (wm) {
