@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#f2f6ff">
+<meta name="theme-color" content="#070c1c">
 <title>Aurora Admin</title>
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
 <style>
@@ -20,8 +20,7 @@
 [hidden] { display: none !important; }
 html, body { height: 100%; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(--font); -webkit-font-smoothing: antialiased; display: flex; flex-direction: column;
-  padding-left: max(14px, env(safe-area-inset-left, 0px)); padding-right: max(14px, env(safe-area-inset-right, 0px));
-  background-image: radial-gradient(60% 30% at 8% 0%, rgba(42,212,208,.14), transparent 70%), radial-gradient(50% 30% at 100% 0%, rgba(122,92,255,.2), transparent 70%); background-repeat: no-repeat; }
+  padding-left: max(14px, env(safe-area-inset-left, 0px)); padding-right: max(14px, env(safe-area-inset-right, 0px)); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0 12px; max-width: 1500px; width: 100%; margin: 0 auto; }
 .brand { font-weight: 800; letter-spacing: .18em; font-size: 13px; } .brand span { color: var(--accent); }
@@ -29,8 +28,8 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(
 .btn { font: 700 13px var(--font); border-radius: 12px; padding: 9px 14px; min-height: 40px; cursor: pointer; border: 1px solid var(--line); background: var(--bg-2); color: var(--text); text-decoration: none; display: inline-flex; align-items: center; }
 .btn:hover { filter: brightness(1.1); }
 #menubtn { display: none; }
-.shell { flex: 1; min-height: 0; max-width: 1500px; width: 100%; margin: 0 auto 14px; display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 14px; }
-.side { background: var(--bg-2); border: 1px solid var(--line); border-radius: 18px; padding: 12px; overflow: auto; min-height: 0; }
+.shell { flex: 1; min-height: 0; max-width: 1500px; width: 100%; margin: 0 auto; display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 0; border-top: 1px solid var(--line); }
+.side { background: var(--bg); border-right: 1px solid var(--line); padding: 12px 12px 12px 0; overflow: auto; min-height: 0; }
 .find { position: relative; margin-bottom: 6px; }
 .find input { width: 100%; min-height: 42px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg-3); color: var(--text); padding: 9px 12px 9px 34px; font: inherit; }
 .find:before { content: "\2315"; position: absolute; left: 11px; top: 7px; color: var(--dim); font-size: 18px; }
@@ -40,24 +39,21 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(
 .nav button:focus-visible { outline: 2px solid var(--accent); }
 .nav button[aria-current="page"] { background: var(--grad); color: #fff; }
 .nav .site { margin-left: auto; font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; opacity: .65; font-weight: 700; }
-.stage { background: var(--bg-2); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; min-height: 0; display: flex; flex-direction: column; }
-.stage .head { padding: 10px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-.stage .head b { font-size: 17px; font-weight: 800; } .stage .head span { color: var(--muted); font-size: 13px; }
-iframe { flex: 1; width: 100%; border: 0; background: #070c1c; min-height: 0; }
+.stage { background: var(--bg); min-height: 0; display: flex; flex-direction: column; padding-left: 8px; }
+.stage .head { padding: 14px 16px 2px; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.stage .head b { font-size: 24px; font-weight: 800; } .stage .head span { color: var(--muted); font-size: 13px; }
+iframe { flex: 1; width: 100%; border: 0; display: block; background: var(--bg); color-scheme: dark; min-height: 0; }
 .empty { padding: 14px 10px; color: var(--muted); font-size: 14px; }
 @media (max-width: 860px) {
   #menubtn { display: inline-flex; }
   .shell { grid-template-columns: 1fr; position: relative; }
-  .side { position: absolute; z-index: 20; left: 0; right: 0; top: 0; max-height: 70vh; box-shadow: 0 20px 50px rgba(0,0,0,.45); }
+  .side { position: absolute; z-index: 20; left: 0; right: 0; top: 0; max-height: 70vh; padding: 12px; background: var(--bg-2); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 20px 50px rgba(0,0,0,.45); }
+  .stage { padding-left: 0; }
   .shell:not(.open) .side { display: none; }
 }
-/* the look switch sits at the bottom right here, so it does not cover the menu */
-.daybtn { left: auto !important; right: max(18px, env(safe-area-inset-right, 0px)); bottom: 18px; }
 @media print { .side { display: none; } }
 </style>
 <script src="../config.js"></script>
-<link rel="stylesheet" href="/daylight.css">
-<script src="/daylight.js"></script>
 </head>
 <body>
 <div class="top">
