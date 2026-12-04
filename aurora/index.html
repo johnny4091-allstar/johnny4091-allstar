@@ -23,6 +23,7 @@
 <body>
   <!-- Splash: shown while Aurora starts and loads; app.js fades it out. -->
   <div id="splash" aria-label="Aurora is loading" role="img"><canvas id="splash-cv"></canvas></div>
+  <script>/* Shown inside the website's Admin page (?embed=1): no opening screen and no sound. */ if (/[?&]embed=1/.test(location.search)) { var sp = document.getElementById('splash'); if (sp) sp.remove(); }</script>
   <script src="pwa.js"></script>
   <script src="splash.js"></script>
   <!-- Connect screen -->
