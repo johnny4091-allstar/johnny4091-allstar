@@ -8491,7 +8491,7 @@
     const row = (r) => `<div class="admin-row" data-r="${esc(r.id)}"><div class="admin-row-main"><strong>${esc(r.name)}</strong>
         <span class="pill${r.status !== 'active' ? ' bad' : r.low ? ' warn' : ''}">${r.status !== 'active' ? 'Suspended' : creditsWord(r.credits)}</span>${r.trialsUnlimited ? ' <span class="pill good">Unlimited trials</span>' : ''}${r.warnings ? ` <span class="pill bad">${r.warnings} ${r.warnings === 1 ? 'warning' : 'warnings'}</span>` : ''}${r.rulesOk === false ? ' <span class="pill warn">Rules not agreed</span>' : ''}
         <div class="muted">${esc(r.userName)}${r.contact ? ' · ' + esc(r.contact) : ''}${r.parentName ? ' · sub-reseller of ' + esc(r.parentName) : ''} · ${r.customers} ${r.customers === 1 ? 'customer' : 'customers'}${r.subs ? ` · ${r.subs} sub-${r.subs === 1 ? 'reseller' : 'resellers'}` : ''}${r.status === 'active' && r.low ? ' · low on credits' : ''}</div></div>
-        <div class="plan-actions"><button class="btn btn-gray" data-cr>Credits</button><button class="btn btn-gray" data-ed>Edit</button><button class="btn btn-gray" data-pw>New password</button><button class="btn btn-gray" data-wn>Warnings</button><button class="btn btn-gray" data-su>${r.status === 'active' ? 'Suspend' : 'Restore'}</button></div></div>`;
+        <div class="plan-actions"><button class="btn btn-gray" data-cr>Credits</button><button class="btn btn-gray" data-ed>Edit</button><button class="btn btn-gray" data-pw>New password</button><button class="btn btn-gray" data-wn>Warnings</button><button class="btn btn-gray" data-mv>Move customers</button><button class="btn btn-gray" data-su>${r.status === 'active' ? 'Suspend' : 'Restore'}</button></div></div>`;
     const logRow = (e) => `<div class="admin-row"><div class="admin-row-main"><strong>${esc(e.resellerName || '')}</strong> · ${esc(e.why)}${e.customer ? ' · ' + esc(e.customer) : ''}
         <div class="muted">${esc(e.by)} · balance ${e.balance}</div></div><div class="admin-row-time"><span class="pill${e.delta < 0 ? ' bad' : ''}">${e.delta > 0 ? '+' : ''}${e.delta}</span> ${esc(timeAgo(e.at))}</div></div>`;
     const viaResellers = d.resellers.reduce((n, r) => n + r.customers, 0);
@@ -8545,6 +8545,38 @@
         } catch (e) { say(esc(e.message), 'bad'); }
       });
       if (nav.on) focusEl($('[data-f="name"]', form)); else $('[data-f="name"]', form).scrollIntoView({ block: 'center' });
+    };
+    // Move some or all of a reseller's customers to another reseller (or back to you). Guard 1.71.0.
+    const openMove = async (r) => {
+      form.classList.remove('hidden');
+      form.innerHTML = `<h3 class="admin-sub">Move customers from ${esc(r.name)}</h3><div class="spinner"></div>`;
+      form.scrollIntoView({ block: 'center' });
+      let lim;
+      try { lim = (await guard('/limits')).users || {}; } catch (e) { form.innerHTML = `<div class="live-result bad">${esc(e.message)}</div>`; return; }
+      const mine = Object.entries(lim).filter(([, u]) => u.reseller === r.id).map(([id, u]) => ({ id, name: u.name || id, expires: u.expires || '' })).sort((a, b) => a.name.localeCompare(b.name));
+      if (!mine.length) { form.innerHTML = `<h3 class="admin-sub">Move customers from ${esc(r.name)}</h3><p class="muted">${esc(r.name)} has no customers to move.</p><div class="m-actions"><button class="btn btn-gray" data-cancel>Close</button></div>`; $('[data-cancel]', form).addEventListener('click', () => { form.classList.add('hidden'); form.innerHTML = ''; }); return; }
+      const others = d.resellers.filter((x) => x.id !== r.id);
+      form.innerHTML = `<h3 class="admin-sub">Move customers from ${esc(r.name)} <small>${mine.length} ${mine.length === 1 ? 'customer' : 'customers'}</small></h3>
+        <label class="admin-field"><span>Move them to</span><select data-xto>${others.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}${x.status !== 'active' ? ' (suspended)' : ''}</option>`).join('')}<option value="">Me (my own customers)</option></select></label>
+        <div class="seg-row"><label class="admin-check"><input type="radio" name="xmode" data-xmode="all" checked> All ${mine.length}</label><label class="admin-check"><input type="radio" name="xmode" data-xmode="some"> Choose which ones</label></div>
+        <div class="admin-list hidden" data-xlist style="max-height:260px;overflow:auto">${mine.map((c) => `<label class="admin-check"><input type="checkbox" data-xc="${esc(c.id)}"> ${esc(c.name)}${c.expires ? ` <span class="muted">· ends ${esc(c.expires)}</span>` : ''}</label>`).join('')}</div>
+        <p class="muted">Their plan, end date and device limit stay the same. The new reseller sees them in their panel and renews them with their own credits.</p>
+        <div class="m-actions"><button class="btn btn-red" data-save>Move</button><button class="btn btn-gray" data-cancel>Cancel</button></div><div class="live-result" data-result></div>`;
+      const list = $('[data-xlist]', form);
+      $$('[data-xmode]', form).forEach((x) => x.addEventListener('change', () => { list.classList.toggle('hidden', x.dataset.xmode !== 'some'); }));
+      $('[data-cancel]', form).addEventListener('click', () => { form.classList.add('hidden'); form.innerHTML = ''; });
+      $('[data-save]', form).addEventListener('click', async () => {
+        const some = $('[data-xmode="some"]', form).checked, picked = $$('[data-xc]:checked', form).map((x) => x.dataset.xc);
+        const to = $('[data-xto]', form).value, toName = to ? (d.resellers.find((x) => x.id === to)?.name || 'that reseller') : 'you';
+        if (some && !picked.length) return say('Tick at least one customer, or choose All.', 'bad');
+        const n = some ? picked.length : mine.length;
+        if (!(await confirmAction(`Move ${n} ${n === 1 ? 'customer' : 'customers'} to ${toName}?`, `${n === 1 ? mine.find((c) => c.id === picked[0])?.name || 'They' : 'They'} will move from ${r.name} to ${toName}. ${toName === 'you' ? '' : toName + ' will see them in their panel.'} Nothing about the accounts changes.`.replace('  ', ' '), 'Move'))) return;
+        say('<div class="spinner"></div>');
+        try {
+          const x = await guard(`/resellers/${encodeURIComponent(r.id)}/transfer`, { method: 'POST', body: { to, userIds: some ? picked : undefined } });
+          toast(`Moved ${x.moved} ${x.moved === 1 ? 'customer' : 'customers'} to ${toName}`, 3000); reload();
+        } catch (e) { say(e.status === 404 && /Not found|No such/i.test(e.message) && !/reseller/i.test(e.message) ? 'Update Aurora Guard to 1.71.0 first.' : esc(e.message), 'bad'); }
+      });
     };
     const openCredits = (r) => {
       form.classList.remove('hidden');
@@ -8616,6 +8648,7 @@
       $('[data-cr]', el).addEventListener('click', () => openCredits(r));
       $('[data-ed]', el).addEventListener('click', () => openEdit(r));
       $('[data-wn]', el).addEventListener('click', () => openWarnings(r));
+      $('[data-mv]', el).addEventListener('click', () => openMove(r));
       $('[data-su]', el).addEventListener('click', async () => {
         const stop = r.status === 'active';
         if (stop && !(await confirmAction(`Suspend ${r.name}?`, 'They can no longer create or renew customers or see the panel. Their customers keep working.', 'Suspend'))) return;
@@ -11177,7 +11210,8 @@
       devices = await activeDevices(userId).catch(() => []);
     } catch (e) { if (isCurrent()) body.innerHTML = `<p class="empty-msg">${esc(adminError(e))} <a href="#/admin?tab=users">Back to users</a></p>`; return; }
     let planData = null;
-    if (guardEnabled) { try { g = await guard('/limits'); lim = g.users?.[userId] || null; planData = await guard('/plans').catch(() => null); } catch (e) { guardError = e; } }
+    let resList = [];
+    if (guardEnabled) { try { g = await guard('/limits'); lim = g.users?.[userId] || null; planData = await guard('/plans').catch(() => null); if (isAdmin()) resList = (await guard('/resellers').catch(() => null))?.resellers || []; } catch (e) { guardError = e; } }
     if (!isCurrent()) return;
     const self = userId === state.userId, exempt = exemptFromLimits(user);
     const st = userStatus(user, lim);
@@ -11203,6 +11237,13 @@
         <div class="m-actions"><button class="btn btn-red" data-apply-plan>Apply plan</button></div>
         <p class="muted">Sets their device limit, end date and Live TV categories, switches the account back on if it had expired, and adds a line to the subscription history.</p>
         <div class="live-result" data-plan-result></div>` : '<p class="muted">No plans to choose from yet. Add them in Admin → Plans.</p>'}
+      </section>` : ''}
+      ${guardEnabled && !guardError && !exempt && isAdmin() && resList.length && !lim?.mod && !resList.some((x) => x.userId === userId) ? `<section class="admin-card">
+        <h2>Reseller <small>Administrators only</small></h2>
+        <p class="muted"><span data-xfer-now>${lim?.reseller ? `This is a customer of <strong>${esc(resList.find((x) => x.id === lim.reseller)?.name || 'a reseller')}</strong>.` : 'This is one of your own customers.'}</span> Move them to a reseller and that reseller sees them in their panel and renews them with their own credits. The account itself does not change: the plan, end date and device limit stay as they are.</p>
+        <label class="admin-field"><span>Belongs to</span><select data-xfer-pick><option value="">Me (my own customer)</option>${resList.map((x) => `<option value="${esc(x.id)}"${lim?.reseller === x.id ? ' selected' : ''}>${esc(x.name)}${x.status && x.status !== 'active' ? ' (suspended)' : ''}</option>`).join('')}</select></label>
+        <div class="m-actions"><button class="btn btn-red" data-xfer>Move customer</button></div>
+        <div class="live-result" data-xfer-result></div>
       </section>` : ''}
       ${guardEnabled && !guardError && !exempt ? `<section class="admin-card">
         <h2>Live TV</h2>
@@ -11349,6 +11390,20 @@
       const on = ev.target.checked; ev.target.disabled = true;
       try { await guard(`/limits/${userId}/radio`, { method: 'PUT', body: { on } }); say('[data-radio-result]', on ? 'Radio is on for this account.' : 'Radio is off for this account.', 'good'); }
       catch (e) { ev.target.checked = !on; say('[data-radio-result]', e.status === 404 ? 'Update Aurora Guard to 1.63.0 first.' : esc(e.message), 'bad'); }
+      ev.target.disabled = false;
+    });
+    $('[data-xfer]', body)?.addEventListener('click', async (ev) => {
+      const pick = $('[data-xfer-pick]', body), to = pick.value, before = lim?.reseller || '';
+      if (to === before) return say('[data-xfer-result]', 'They already belong there.', 'bad');
+      const toName = to ? (resList.find((x) => x.id === to)?.name || 'that reseller') : 'you';
+      if (!(await confirmAction(`Move ${user.Name} to ${toName}?`, to ? `${toName} will see ${user.Name} in their panel and can renew them with their own credits. Nothing about the account changes.` : `${user.Name} becomes one of your own customers again. Their reseller no longer sees them.`, 'Move'))) return;
+      ev.target.disabled = true;
+      try {
+        await guard(`/limits/${userId}/reseller`, { method: 'PUT', body: { reseller: to } });
+        lim = { ...(lim || {}), reseller: to || undefined };
+        say('[data-xfer-result]', to ? `Moved to ${esc(toName)}.` : 'Now one of your own customers.', 'good');
+        const now = $('[data-xfer-now]', body); if (now) now.innerHTML = to ? `This is a customer of <strong>${esc(toName)}</strong>.` : 'This is one of your own customers.';
+      } catch (e) { say('[data-xfer-result]', e.status === 404 && !/reseller/i.test(e.message) ? 'Update Aurora Guard to 1.71.0 first.' : esc(e.message), 'bad'); }
       ev.target.disabled = false;
     });
     $('[data-live]', body)?.addEventListener('change', async (ev) => {
