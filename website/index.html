@@ -184,8 +184,8 @@ footer { padding-block: 36px 52px; color: var(--dim); font-size: .85rem; display
   section { padding-block: 42px; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
-/* The row of buttons at the very bottom (About, My account, ...) is hidden. */
-.foot-links { display: none !important; }
+/* At the very bottom only the About button is shown; the other buttons in that row are hidden. */
+.foot-links a:not([href="about/"]) { display: none !important; }
 </style>
 <link rel="stylesheet" href="/daylight.css">
 <script src="/daylight.js"></script>
