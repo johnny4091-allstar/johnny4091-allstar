@@ -4,6 +4,9 @@
 
   // Inside the website's Admin page the app is shown without its own top bar and Admin menu (the page has its own menu).
   try { if (new URLSearchParams(location.search).get('embed') === '1') document.documentElement.classList.add('embed'); } catch { /* old engine: shown normally */ }
+  // aurora-streaming.org/admin is this same app, laid out as an admin page: a menu down the left and the section beside it.
+  const ADMIN_SHELL = /^\/admin(\/|$)/.test(location.pathname);
+  if (ADMIN_SHELL) document.documentElement.classList.add('adminshell');
 
   const DEFAULT_SERVER = 'https://emby4836.duckdns.org:8920';
   // Requests (Jellyseerr) are switched on and pointed at a server from aurora-config.json in the GitHub repo
@@ -795,7 +798,7 @@
       return r && Date.now() - r.t < 6 * 3600000 ? r : null;
     } catch { return null; }
   })();
-  if (liveReturn || document.documentElement.classList.contains('embed')) {
+  if (liveReturn || ADMIN_SHELL || document.documentElement.classList.contains('embed')) {
     splashDone = true;
     $('#splash')?.remove();
   }
@@ -1142,6 +1145,11 @@
     const [path, query] = hash.split('?');
     const params = new URLSearchParams(query || '');
     const name = path || 'home';
+    if (ADMIN_SHELL && name !== 'admin') { // the admin page only shows Admin; anyone else goes to the app
+      if (isStaff()) location.replace('#/admin?tab=' + (store.get('ef.adminTab') || 'overview'));
+      else location.replace('/app/#/' + (path || 'home'));
+      return;
+    }
     const token = ++routeToken;
     routeTimers.splice(0).forEach(clearInterval);
 
@@ -6957,10 +6965,11 @@
   }
 
   function renderAdmin(page, tab, isCurrent) {
-    if (!isStaff()) { location.replace('#/home'); return; }
+    if (!isStaff()) { if (ADMIN_SHELL) location.replace('/app/#/home'); else location.replace('#/home'); return; }
     if (isMod() && !MOD_TABS.includes(tab)) tab = 'inbox';
     if (!ADMIN_TABS.some(([id]) => id === tab)) tab = 'overview';
-    page.innerHTML = `
+    if (ADMIN_SHELL) { store.set('ef.adminTab', tab); seedToolSessions(); }
+    page.innerHTML = ADMIN_SHELL ? adminShellHtml(tab) : `
       <div class="page-pad admin-page">
         <div class="page-head">
           <h1>Admin</h1>
@@ -6972,8 +6981,54 @@
     const body = $('[data-admin-body]', page);
     $('[data-admin-refresh]', page).addEventListener('click', () => route());
     ({ overview: adminOverview, channels: adminChannels, livetv: adminLiveTv, requests: adminRequests, activity: adminActivity, devices: adminDevices, logs: adminLogs, applog: adminAppLog, feedback: adminFeedback, updates: adminUpdates, users: adminUsers, plans: adminPlans, playback: adminPlayback, reports: adminReports, problems: adminProblems, usage: adminUsage, sharing: adminSharing, server: adminServer, audit: adminAudit, sports: adminSports, radioov: adminRadioOverview, radio: adminRadio, danger: adminDanger, resellers: adminResellers, inbox: adminInbox, announce: adminAnnounce, support: adminSupport, maintenance: adminMaintenance })[tab](body, isCurrent);
+    if (ADMIN_SHELL) { bindAdminShell(page); return; }
     bindAdminMenu(page);
     autoFocus($('[data-admin-menu]', page));
+  }
+
+  // ----- The admin page (aurora-streaming.org/admin): the same sections, with the menu down the left side -----
+  const ADMIN_TOOLS = [['Discount codes', '/admin/codes/'], ['Survey results', '/survey/results/'], ['Feature requests', '/requests/manage/'], ['Downloader', '/sabnzbd/'], ['Channel editor', '/channels/'], ['Admin guide', '/guide/']];
+  let adminSideScroll = 0;
+  function adminShellHtml(tab) {
+    const label = (ADMIN_TABS.find(([id]) => id === tab) || ADMIN_TABS[0])[1];
+    const known = new Set(ADMIN_GROUPS.flatMap(([, ids]) => ids));
+    const groups = [...ADMIN_GROUPS, ['More', ADMIN_TABS.map(([id]) => id).filter((id) => !known.has(id))]]
+      .map(([name, ids]) => [name, isMod() ? ids.filter((id) => MOD_TABS.includes(id)) : ids]).filter(([, ids]) => ids.length);
+    const item = (id) => { const t = ADMIN_TABS.find(([x]) => x === id); return t ? `<a href="#/admin?tab=${id}" class="as-item${id === tab ? ' active' : ''}" data-as-item${id === tab ? ' aria-current="page"' : ''}>${esc(t[1])}</a>` : ''; };
+    const tools = isMod() ? '' : `<div class="as-group" data-as-group><div class="as-group-name">Website tools</div>${ADMIN_TOOLS.map(([n, u]) => `<a href="${u}?from=admin" class="as-item" data-as-item>${esc(n)}</a>`).join('')}</div>`;
+    return `<div class="admin-shell">
+      <header class="as-top"><button class="as-menubtn" data-as-menu aria-expanded="false" aria-controls="as-side">Menu</button><div class="as-brand">AURORA <span>ADMIN</span></div><a class="as-open" href="/app/#/home">Open Aurora</a></header>
+      <div class="as-body">
+        <aside class="as-side" id="as-side" aria-label="Admin sections"><input class="as-find" type="search" placeholder="Find a section" aria-label="Find a section" autocomplete="off" data-as-find>
+          <nav>${groups.map(([name, ids]) => `<div class="as-group" data-as-group><div class="as-group-name">${esc(name)}</div>${ids.map(item).join('')}</div>`).join('')}${tools}</nav>
+          <p class="as-none hidden" data-as-none>Nothing matches.</p></aside>
+        <main class="as-main"><div class="as-title"><h1>${esc(label)}</h1><button class="btn btn-gray admin-refresh" data-admin-refresh>Refresh</button></div>
+          <div data-admin-body><div class="spinner"></div></div></main>
+      </div></div>`;
+  }
+  function bindAdminShell(page) {
+    const side = $('.as-side', page), btn = $('[data-as-menu]', page), find = $('[data-as-find]', page);
+    side.scrollTop = adminSideScroll;
+    side.addEventListener('scroll', () => { adminSideScroll = side.scrollTop; });
+    btn.addEventListener('click', () => { const open = side.classList.toggle('open'); btn.setAttribute('aria-expanded', open ? 'true' : 'false'); });
+    find.addEventListener('input', () => {
+      const q = find.value.trim().toLowerCase(); let n = 0;
+      $$('[data-as-group]', side).forEach((g) => {
+        let any = 0;
+        $$('[data-as-item]', g).forEach((a) => { const hit = !q || a.textContent.toLowerCase().includes(q); a.classList.toggle('hidden', !hit); if (hit) any++; });
+        g.classList.toggle('hidden', !any); n += any;
+      });
+      $('[data-as-none]', side).classList.toggle('hidden', n > 0);
+    });
+    find.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const a = $('[data-as-item]:not(.hidden)', side); if (a) a.click(); } });
+  }
+  // The website's own tools (discount codes, survey results, ...) have their own sign-in pages. Signed in here (the same Emby sign-in), they open straight away.
+  function seedToolSessions() {
+    try {
+      const name = state.user?.Name || store.get('ef.username') || '', plain = JSON.stringify({ token: state.apiKey, name });
+      ['aurora.admin', 'aurora.survey.session', 'aurora.requests.session', 'aurora.sab.session'].forEach((k) => sessionStorage.setItem(k, plain));
+      sessionStorage.setItem('aurora.channels', JSON.stringify({ token: state.apiKey, userId: state.userId, name, mod: false }));
+    } catch { /* they sign in on the page */ }
   }
 
   // The admin sections live in one drop-down menu (no sideways scrolling), grouped by what they're about.
