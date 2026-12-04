@@ -49,3 +49,6 @@ html[data-theme="day"] button[aria-pressed="true"] { background:#1a2750; color:#
 /* Shown inside the Admin page (?embed=1): no page bar or look switch, the Admin page around it has its own */
 html.embed .bar, html.embed .daybtn { display:none !important; }
 html.embed body { background-image:none; }
+
+/* The floating Light / Dark mode button at the bottom of the pages is hidden (the Daylight look stays the default). */
+.daybtn { display: none !important; }
