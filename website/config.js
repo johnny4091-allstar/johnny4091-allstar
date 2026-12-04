@@ -7,7 +7,7 @@ window.AURORA_SITE = {
   // The TestFlight link for the iPhone and iPad app. Leave blank to hide that card.
   testflightUrl: 'https://testflight.apple.com/join/appxqJyp',
   // The code people type into the Downloader app on their TV.
-  downloaderCode: '3643447',
+  downloaderCode: '8224714',
   // Address of Aurora in a browser, for "Open on the web". Leave blank to hide that card.
   webAppUrl: 'https://aurora-streaming.org/app/',
   // The Windows installer. Leave blank to hide that card.
