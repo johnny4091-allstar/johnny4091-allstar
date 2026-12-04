@@ -11177,7 +11177,8 @@
       devices = await activeDevices(userId).catch(() => []);
     } catch (e) { if (isCurrent()) body.innerHTML = `<p class="empty-msg">${esc(adminError(e))} <a href="#/admin?tab=users">Back to users</a></p>`; return; }
     let planData = null;
-    if (guardEnabled) { try { g = await guard('/limits'); lim = g.users?.[userId] || null; planData = await guard('/plans').catch(() => null); } catch (e) { guardError = e; } }
+    let resList = [];
+    if (guardEnabled) { try { g = await guard('/limits'); lim = g.users?.[userId] || null; planData = await guard('/plans').catch(() => null); if (isAdmin()) resList = (await guard('/resellers').catch(() => null))?.resellers || []; } catch (e) { guardError = e; } }
     if (!isCurrent()) return;
     const self = userId === state.userId, exempt = exemptFromLimits(user);
     const st = userStatus(user, lim);
@@ -11203,6 +11204,13 @@
         <div class="m-actions"><button class="btn btn-red" data-apply-plan>Apply plan</button></div>
         <p class="muted">Sets their device limit, end date and Live TV categories, switches the account back on if it had expired, and adds a line to the subscription history.</p>
         <div class="live-result" data-plan-result></div>` : '<p class="muted">No plans to choose from yet. Add them in Admin → Plans.</p>'}
+      </section>` : ''}
+      ${guardEnabled && !guardError && !exempt && isAdmin() && resList.length && !lim?.mod && !resList.some((x) => x.userId === userId) ? `<section class="admin-card">
+        <h2>Reseller <small>Administrators only</small></h2>
+        <p class="muted"><span data-xfer-now>${lim?.reseller ? `This is a customer of <strong>${esc(resList.find((x) => x.id === lim.reseller)?.name || 'a reseller')}</strong>.` : 'This is one of your own customers.'}</span> Move them to a reseller and that reseller sees them in their panel and renews them with their own credits. The account itself does not change: the plan, end date and device limit stay as they are.</p>
+        <label class="admin-field"><span>Belongs to</span><select data-xfer-pick><option value="">Me (my own customer)</option>${resList.map((x) => `<option value="${esc(x.id)}"${lim?.reseller === x.id ? ' selected' : ''}>${esc(x.name)}${x.status && x.status !== 'active' ? ' (suspended)' : ''}</option>`).join('')}</select></label>
+        <div class="m-actions"><button class="btn btn-red" data-xfer>Move customer</button></div>
+        <div class="live-result" data-xfer-result></div>
       </section>` : ''}
       ${guardEnabled && !guardError && !exempt ? `<section class="admin-card">
         <h2>Live TV</h2>
@@ -11349,6 +11357,20 @@
       const on = ev.target.checked; ev.target.disabled = true;
       try { await guard(`/limits/${userId}/radio`, { method: 'PUT', body: { on } }); say('[data-radio-result]', on ? 'Radio is on for this account.' : 'Radio is off for this account.', 'good'); }
       catch (e) { ev.target.checked = !on; say('[data-radio-result]', e.status === 404 ? 'Update Aurora Guard to 1.63.0 first.' : esc(e.message), 'bad'); }
+      ev.target.disabled = false;
+    });
+    $('[data-xfer]', body)?.addEventListener('click', async (ev) => {
+      const pick = $('[data-xfer-pick]', body), to = pick.value, before = lim?.reseller || '';
+      if (to === before) return say('[data-xfer-result]', 'They already belong there.', 'bad');
+      const toName = to ? (resList.find((x) => x.id === to)?.name || 'that reseller') : 'you';
+      if (!(await confirmAction(`Move ${user.Name} to ${toName}?`, to ? `${toName} will see ${user.Name} in their panel and can renew them with their own credits. Nothing about the account changes.` : `${user.Name} becomes one of your own customers again. Their reseller no longer sees them.`, 'Move'))) return;
+      ev.target.disabled = true;
+      try {
+        await guard(`/limits/${userId}/reseller`, { method: 'PUT', body: { reseller: to } });
+        lim = { ...(lim || {}), reseller: to || undefined };
+        say('[data-xfer-result]', to ? `Moved to ${esc(toName)}.` : 'Now one of your own customers.', 'good');
+        const now = $('[data-xfer-now]', body); if (now) now.innerHTML = to ? `This is a customer of <strong>${esc(toName)}</strong>.` : 'This is one of your own customers.';
+      } catch (e) { say('[data-xfer-result]', e.status === 404 && !/reseller/i.test(e.message) ? 'Update Aurora Guard to 1.71.0 first.' : esc(e.message), 'bad'); }
       ev.target.disabled = false;
     });
     $('[data-live]', body)?.addEventListener('change', async (ev) => {

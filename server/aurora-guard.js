@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.70.0';
+const VERSION = '1.71.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -6053,7 +6053,30 @@ async function handle(req, res) {
     recordAudit(auditBy, `${on ? 'Switched on' : 'Switched off'} adult channels for ${user.Name}`); saveStore();
     return send(res, 200, { ok: true, adult: rec.adult });
   }
-  // Make an account a moderator, or take it back (guard 1.27.0). Admins only.
+  // Move a customer to a reseller, or back to the owner's own customers (guard 1.71.0). Admins only (not in MOD_ROUTES, and resellers
+  // only reach /reseller/...). Nothing about the account changes: plan, end date and limits stay; the reseller sees them from now on.
+  const trm = url.pathname.match(/^\/limits\/([\w-]{1,64})\/reseller$/);
+  if (trm && req.method === 'PUT') {
+    let body;
+    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    let user;
+    try { user = await emby('GET', `/Users/${trm[1]}`); } catch (e) { return send(res, e.status === 404 ? 404 : 502, { error: e.status === 404 ? 'No such user' : e.message }); }
+    if (user.Policy?.IsAdministrator) return send(res, 400, { error: 'An administrator can\'t be moved to a reseller.' });
+    if (resellerOfUser(user.Id)) return send(res, 400, { error: 'That account is a reseller, not a customer.' });
+    const rec0 = store.users[trm[1]];
+    if (rec0 && rec0.mod) return send(res, 400, { error: 'A moderator can\'t be moved to a reseller.' });
+    const to = String(body.reseller || '').trim();
+    const target = to ? resellerList()[to] : null;
+    if (to && !target) return send(res, 404, { error: 'No such reseller.' });
+    const rec = store.users[trm[1]] || (store.users[trm[1]] = { limit: cfg.defaultLimit, expires: null, name: user.Name, updated: Date.now() });
+    const from = rec.reseller ? (resellerList()[rec.reseller]?.name || 'a reseller') : 'your own customers';
+    if ((rec.reseller || '') === (target ? target.id : '')) return send(res, 200, { ok: true, reseller: rec.reseller || '', unchanged: true });
+    if (target) rec.reseller = target.id; else delete rec.reseller;
+    rec.updated = Date.now();
+    identityCache.clear();
+    recordAudit(auditBy, `Moved ${user.Name} from ${from} to ${target ? target.name : 'your own customers'}`); saveStore();
+    return send(res, 200, { ok: true, reseller: rec.reseller || '', name: target ? target.name : '' });
+  }
   const modm = url.pathname.match(/^\/limits\/([\w-]{1,64})\/mod$/);
   if (modm && req.method === 'PUT') {
     let body;
