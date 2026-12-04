@@ -3,6 +3,7 @@
   var h = document.documentElement, t = 'day';
   try { if (/[?&]embed=1/.test(location.search)) h.className += ' embed'; } catch (e) { /* shown normally */ }
   try { t = localStorage.getItem('aurora.theme') || localStorage.getItem('aurora.resTheme') || 'day'; } catch (e) { /* private window */ }
+  if (/(?:^|\s)embed(?:\s|$)/.test(h.className)) t = 'dark'; // inside the Admin page the tools look like the app (dark)
   h.setAttribute('data-theme', t === 'dark' ? 'dark' : 'day');
   function meta() { var m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', h.getAttribute('data-theme') === 'dark' ? '#070c1c' : '#f2f6ff'); }
   document.addEventListener('DOMContentLoaded', function () {

@@ -140,8 +140,19 @@ iframe { flex: 1; width: 100%; border: 0; background: #070c1c; min-height: 0; }
     });
     $('#nav').innerHTML = out || '<p class="empty">Nothing matches.</p>';
   }
+  // The website tools have their own sign-in pages. Signed in to the Aurora web app (same Emby sign-in), they open straight away.
+  function seed() {
+    try {
+      var tok = localStorage.getItem('ef.apiKey'), name = localStorage.getItem('ef.username') || '', uid = localStorage.getItem('ef.userId') || '';
+      if (!tok) return;
+      var plain = JSON.stringify({ token: tok, name: name });
+      ['aurora.admin', 'aurora.survey.session', 'aurora.requests.session', 'aurora.sab.session'].forEach(function (k) { if (!sessionStorage.getItem(k)) sessionStorage.setItem(k, plain); });
+      if (!sessionStorage.getItem('aurora.channels')) sessionStorage.setItem('aurora.channels', JSON.stringify({ token: tok, userId: uid, name: name, mod: false }));
+    } catch (e) { /* they sign in on the page */ }
+  }
   function show() {
     var t = T[cur];
+    if (t[2]) seed();
     $('#title').textContent = t[0]; $('#desc').textContent = t[1];
     document.title = t[0] + ' · Aurora Admin';
     var src = t[2] || (A + cur);

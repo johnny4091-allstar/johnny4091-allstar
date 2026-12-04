@@ -48,4 +48,5 @@ html[data-theme="day"] button[aria-pressed="true"] { background:#1a2750; color:#
 
 /* Shown inside the Admin page (?embed=1): no page bar or look switch, the Admin page around it has its own */
 html.embed .bar, html.embed .daybtn { display:none !important; }
-html.embed body { background-image:none; }
+html.embed body { background:#070c1c; background-image:none; }
+html.embed .wrap { max-width:none !important; padding-top:12px; padding-left:max(20px,env(safe-area-inset-left,0px)) !important; padding-right:max(20px,env(safe-area-inset-right,0px)) !important; }
