@@ -402,6 +402,12 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.71.0
+
+**Move a customer to a reseller.** `PUT /limits/:userId/reseller` with `{ "reseller": "<reseller id>" }` makes that account the reseller's customer; an empty `reseller` makes it the owner's own customer again. Administrators only (moderators and resellers can't reach it). Administrators, moderators and reseller accounts can't be moved. The plan, end date and limits stay as they are; the move is written to the audit log.
+
+`POST /resellers/:id/transfer` with `{ "to": "<reseller id>" or "", "userIds": [...] }` moves a reseller's customers to another reseller (or to the owner with an empty `to`): all of them when `userIds` is left out, otherwise just the ones listed (only customers that belong to that reseller are moved). One audit line per move.
+
 ## 1.70.0
 
 **Downloader page: live, and it shows the errors.** `GET /sab/status` now asks SABnzbd its three questions (queue, history, warnings) at the same time instead of one after another, and always reads SABnzbd's warnings and errors (it used to skip them when SABnzbd's own count said none). Newer SABnzbd answers warnings as `{ type, text }` objects, which used to turn into "[object Object]"; both kinds are now read as text. New `POST /sab/clear-warnings`. The Downloader page on the website asks again 5 seconds after each answer, gives up on a request that hangs after 12 seconds, refreshes at once when you come back to the tab, says how fresh the numbers are, and shows red boxes for a lost connection, failed downloads (with SABnzbd's reason) and SABnzbd errors and warnings (with a Clear button).
