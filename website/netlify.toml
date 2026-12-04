@@ -9,6 +9,13 @@
   status = 302
   force = true
 
+# Aurora for Android TV, Google TV and Fire TV: the newest app file. Type aurora-streaming.org/tv in the Downloader app.
+[[redirects]]
+  from = "/tv"
+  to = "https://github.com/johnny4091-allstar/johnny4091-allstar/releases/latest/download/Aurora.apk"
+  status = 302
+  force = true
+
 # Aurora for Windows: the newest installer. The link never changes.
 [[redirects]]
   from = "/windows"
