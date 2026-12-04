@@ -949,6 +949,13 @@ public class LivePlayerActivity extends Activity {
         bannerText.addView(bannerGroup);
         bannerText.addView(bannerTitle);
         bannerText.addView(bannerNow);
+        if (PlayerUi.isTv(this)) {
+            // Where the new buttons are: nobody finds them by chance.
+            TextView hint = text(12, Color.parseColor("#9FB0D6"), false);
+            hint.setText("\u25C0 Channel list  \u00B7  Last channel  \u00B7  Several screens");
+            hint.setPadding(0, dp(4), 0, 0);
+            bannerText.addView(hint);
+        }
         banner.addView(bannerText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         FrameLayout.LayoutParams bannerLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         root.addView(banner, bannerLp);
@@ -1065,6 +1072,25 @@ public class LivePlayerActivity extends Activity {
         rowLp.setMargins(dp(10), 0, dp(10), dp(8));
         listPanel.addView(screensRow, 1, rowLp);
         listScreensRow = screensRow;
+        // Last channel gets its own button too, first in the list (a TV remote often has no Last or 0 key).
+        TextView lastRow = text(15, Color.WHITE, true);
+        lastRow.setText("\u21BA  Last channel");
+        lastRow.setPadding(dp(18), dp(10), dp(18), dp(10));
+        lastRow.setFocusable(true);
+        lastRow.setClickable(true);
+        lastRow.setBackground(rowSelector());
+        lastRow.setOnClickListener(v -> { hideList(); goLastChannel(); });
+        LinearLayout.LayoutParams lastLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lastLp.setMargins(dp(10), 0, dp(10), dp(6));
+        listPanel.addView(lastRow, 1, lastLp);
+        listLastRow = lastRow;
+        // A hint under the title: where the two buttons are and how to reach them.
+        if (PlayerUi.isTv(this)) {
+            TextView tip = text(12, Color.parseColor("#9FB0D6"), false);
+            tip.setText("Press \u25C0 to reach these buttons");
+            tip.setPadding(dp(20), 0, dp(14), dp(8));
+            listPanel.addView(tip, 1);
+        }
 
         setContentView(root);
     }
@@ -1123,7 +1149,7 @@ public class LivePlayerActivity extends Activity {
     /** Phones: "Last" and "Screens" buttons under the star (the remote has keys for them); null on a TV. */
     private TextView lastButton, screensButton;
     private FrameLayout rootFrame;
-    private TextView listScreensRow;
+    private TextView listScreensRow, listLastRow;
     /** Several channels at once; null while the single picture is showing. */
     private MultiScreen multi;
     private final Runnable hideBanner = () -> {
@@ -1189,6 +1215,11 @@ public class LivePlayerActivity extends Activity {
     }
 
     private void showList() {
+        if (listLastRow != null) {
+            boolean has = lastIndex >= 0 && lastIndex < channels.size() && lastIndex != index;
+            listLastRow.setText("\u21BA  Last channel" + (has ? ": " + channels.get(lastIndex).name : ""));
+            listLastRow.setAlpha(has ? 1f : 0.55f);
+        }
         listPanel.setVisibility(View.VISIBLE);
         adapter.notifyDataSetChanged();
         listView.requestFocus();
@@ -1411,6 +1442,7 @@ public class LivePlayerActivity extends Activity {
         // Holding OK shows or hides the stream information (the list that the first press opened closes again).
         if (event.isLongPress() && (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER)) { if (listOpen()) hideList(); toggleStats(); return true; }
         if (listOpen()) {
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT && listView.hasFocus() && listLastRow != null) { listLastRow.requestFocus(); return true; }
             if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_ESCAPE) {
                 hideList();
                 return true;
