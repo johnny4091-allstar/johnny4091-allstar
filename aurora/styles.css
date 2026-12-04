@@ -2443,3 +2443,34 @@ html.embed #page { padding-top: 0 !important; }
 html.embed .admin-page { padding-top: 1rem !important; }
 html.embed .admin-page .page-head { justify-content: flex-end; }
 html.embed #splash { display: none !important; }
+
+/* The admin page (aurora-streaming.org/admin): this app laid out as an admin page, a menu down the left and the section beside it. */
+html.adminshell #nav, html.adminshell .mobile-tabs, html.adminshell #announce { display: none !important; }
+html.adminshell #page { padding: 0 !important; }
+.admin-shell { min-height: 100vh; display: flex; flex-direction: column; }
+.as-top { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 14px; padding: 12px max(22px, env(safe-area-inset-right, 0px)) 12px max(22px, env(safe-area-inset-left, 0px)); background: var(--bg); border-bottom: 1px solid rgba(255,255,255,.1); }
+.as-brand { font-weight: 800; letter-spacing: .18em; font-size: .85rem; white-space: nowrap; } .as-brand span { color: var(--accent); }
+.as-open { margin-left: auto; font-weight: 700; font-size: .85rem; padding: .5rem 1rem; border-radius: 999px; border: 1px solid rgba(255,255,255,.18); color: #fff; text-decoration: none; white-space: nowrap; }
+.as-open:hover { background: rgba(255,255,255,.08); }
+.as-menubtn { display: none; font: 700 .85rem inherit; padding: .5rem 1rem; border-radius: 999px; border: 1px solid rgba(255,255,255,.18); background: none; color: #fff; cursor: pointer; }
+.as-body { flex: 1; display: grid; grid-template-columns: 250px minmax(0, 1fr); align-items: start; }
+.as-side { position: sticky; top: 53px; height: calc(100vh - 53px); overflow-y: auto; padding: 16px 12px 24px max(22px, env(safe-area-inset-left, 0px)); border-right: 1px solid rgba(255,255,255,.1); scrollbar-width: thin; }
+.as-find { width: 100%; min-height: 42px; border-radius: 10px; border: 1px solid rgba(255,255,255,.15); background: var(--bg-2); color: #fff; padding: .55rem .8rem; font: inherit; margin-bottom: 6px; }
+.as-group-name { font-size: .68rem; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); font-weight: 700; padding: 16px 10px 5px; }
+.as-item { display: block; padding: .5rem .7rem; border-radius: 8px; color: #e6e9f7; text-decoration: none; font-weight: 600; font-size: .92rem; }
+.as-item:hover { background: rgba(255,255,255,.07); }
+.as-item.active { background: var(--accent-grad); color: #fff; }
+.as-item:focus-visible, .as-find:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.as-none { color: var(--muted); padding: 10px; }
+.as-main { padding: 22px max(26px, env(safe-area-inset-right, 0px)) 60px 28px; min-width: 0; }
+.as-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.as-title h1 { margin: 0; font-size: clamp(1.5rem, 2.6vw, 2.1rem); }
+@media (max-width: 860px) {
+  .as-menubtn { display: inline-block; }
+  .as-brand { letter-spacing: .1em; font-size: .78rem; }
+  .as-top { gap: 10px; }
+  .as-body { grid-template-columns: 1fr; }
+  .as-side { display: none; position: fixed; z-index: 40; left: 0; right: 0; top: 53px; height: auto; max-height: calc(100vh - 53px); padding: 12px 18px 24px; background: var(--bg); border-right: 0; border-bottom: 1px solid rgba(255,255,255,.12); }
+  .as-side.open { display: block; }
+  .as-main { padding: 18px 16px 50px; }
+}

@@ -45,7 +45,3 @@ html[data-theme="day"] { --teal:#0b8fa0; --blue:#2f63e8; --violet:#6b4de6; --liv
 html[data-theme="day"] .card { background:var(--bg-2); }
 html[data-theme="day"] .btn.red, html[data-theme="day"] .btn-red { color:#fff; }
 html[data-theme="day"] button[aria-pressed="true"] { background:#1a2750; color:#fff; border-color:#1a2750; }
-
-/* Shown inside the Admin page (?embed=1): no page bar or look switch, the Admin page around it has its own */
-html.embed .bar, html.embed .daybtn { display:none !important; }
-html.embed body { background-image:none; }
