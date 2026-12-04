@@ -2436,3 +2436,10 @@ html.tv .rd-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } html.tv .
 .mv-pick-list { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
 .mv-pick-row { text-align: left; justify-content: flex-start; }
 @media (max-width: 700px) { .mv-2 .mv-grid { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
+
+/* Embedded in the website's Admin page (aurora-streaming.org/admin): no top bar, bottom tabs or Admin heading and menu; the page around it has its own. */
+html.embed #nav, html.embed .mobile-tabs, html.embed #announce, html.embed .admin-page .page-head h1, html.embed .admin-page .admin-menu { display: none !important; }
+html.embed #page { padding-top: 0 !important; }
+html.embed .admin-page { padding-top: 1rem !important; }
+html.embed .admin-page .page-head { justify-content: flex-end; }
+html.embed #splash { display: none !important; }
