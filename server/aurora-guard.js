@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.71.0';
+const VERSION = '1.72.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -641,16 +641,18 @@ const remindDefault = () => cleanDays(store.remindDefault) || REMIND_FALLBACK;
 const remindDaysOf = (rec) => { const own = cleanDays(rec && rec.remind); if (own) return own; const r = rec && rec.reseller ? resellerList()[rec.reseller] : null; return r ? remindDaysOfReseller(r) : remindDefault(); };
 
 // The reseller rules and regulations (guard 1.49.0). Change this date when the rules page changes: every reseller then agrees again.
-const RESELLER_RULES_VERSION = '2026-11-26';
+const RESELLER_RULES_VERSION = '2026-12-05';
 // What changed in this version of the rules, in plain words. Resellers who agreed to an older version see this when they sign in, so they do not have to read the whole page.
 const RESELLER_RULES_CHANGES = [
+  { title: 'New: sub-resellers need credits', text: 'When you add a sub-reseller you must send them credits at the same time (the owner sets the smallest number). The credits come out of your balance. Without them the account is not created.', section: 'credits' },
+  { title: 'New: free trials need credits', text: 'A free trial costs no credits, but you can only start trials, and keep your trial link switched on, while you have credits. When you run out, trials stop until you add more.', section: 'credits' },
   { title: 'New: getting paid', text: 'If you show customers how to pay, the details must be yours and correct. Never take card numbers or passwords through Aurora. Check a customer\'s "I have paid" before you approve it.', section: 'payments' },
   { title: 'New: offers, coupons and referral rewards', text: 'Keep prices honest and honour every offer and coupon you make. Give referral rewards fairly, and no fake accounts or referring yourself.', section: 'selling' },
   { title: 'New: messages, reminders and imports', text: 'Messages to customers are about the service only: no adverts for other services and no spam (10 messages an hour). Import only people who asked to be your customers (50 at a time).', section: 'messages' },
   { title: 'Changed: free trials', text: 'Still 5 a day, but the owner can lift the limit for some resellers. Only share your trial link with people who asked for one (3 trials per internet connection a day).', section: 'customers' },
   { title: 'Changed: customer details', text: 'Labels, notes and timelines are private working notes. Keep them factual and polite.', section: 'customers' },
 ];
-const RESELLER_RULES_DATE = '2026-11-26';
+const RESELLER_RULES_DATE = '2026-12-05';
 // What is new in the reseller panel (guard 1.57.0). Newest first. A reseller sees a pop-up once for the releases they have not seen yet (up to 3),
 // and can open the recent list again from the menu. Add a new entry on top (a new id, in date order) with every release that changes the panel.
 const RESELLER_NEWS = [
@@ -719,9 +721,14 @@ const trialsTodayOf = (r) => { const today = localDay(new Date()); return Object
 // each reseller may switch a part off or change it for their own customers.
 const clampInt = (v, lo, hi, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 const cleanReward = (v) => ({ type: v && v.type === 'coupon' ? 'coupon' : 'days', days: clampInt(v && v.days, 1, 90, 7), percent: clampInt(v && v.percent, 1, 90, 10) });
+// What a new sub-reseller costs their reseller to start: the owner sets the smallest number of credits that must be sent with the account (guard 1.72.0).
+const subMinCredits = () => { const n = Math.round(Number((store.resellerDefaults || {}).subMinCredits)); return Number.isInteger(n) && n >= 1 && n <= 1000 ? n : 2; };
+// A free trial costs no credits, but a reseller with no credits left can't start one until they have credits again (guard 1.72.0).
+const trialsPaused = (r) => !!r && !(Number(r.credits) >= 1);
+const TRIALS_PAUSED_TEXT = 'Free trials are paused because you have no credits left. Add credits to start trials again.';
 function resDefaults() {
   const d = store.resellerDefaults || {};
-  return { reminders: d.reminders !== false, pay: d.pay !== false, referrals: d.referrals !== false, bundles: d.bundles !== false, health: d.health !== false, staff: d.staff !== false, scheduling: d.scheduling !== false, branding: d.branding !== false, remindDays: cleanDays(d.remindDays) || remindDefault(), reward: cleanReward(d.reward) };
+  return { subMinCredits: subMinCredits(), reminders: d.reminders !== false, pay: d.pay !== false, referrals: d.referrals !== false, bundles: d.bundles !== false, health: d.health !== false, staff: d.staff !== false, scheduling: d.scheduling !== false, branding: d.branding !== false, remindDays: cleanDays(d.remindDays) || remindDefault(), reward: cleanReward(d.reward) };
 }
 const optOf = (r, k) => { const o = (r && r.opts) || {}; return typeof o[k] === 'boolean' ? o[k] : resDefaults()[k]; };
 const rewardOf = (r) => cleanReward((r && r.opts && r.opts.reward) || resDefaults().reward);
@@ -785,7 +792,7 @@ function staffMe(r, st, devices) {
   const mine = Object.entries(store.users).filter(([, u]) => u.reseller === r.id).map(([id, u]) => { const c = publicCustomer(id, u, devices.get(id)); delete c.note; delete c.labels; return c; }).sort((a, b) => (a.daysLeft ?? 99999) - (b.daysLeft ?? 99999));
   const today = localDay(new Date()), trialsToday = Object.values(store.users).filter((u) => u.reseller === r.id && u.trial && u.created && localDay(new Date(u.created)) === today).length;
   return { reseller: true, staff: true, staffName: st.name, perms: staffPublic(st).perms, name: r.name, rules: { version: RESELLER_RULES_VERSION, accepted: true, required: false }, warnings: [], credits: null, plans: [], customers: (st.perms || {}).view ? mine : [],
-    trialsLeft: r.trialsUnlimited ? null : Math.max(0, cfg.resellerTrialsPerDay - trialsToday), trialsUnlimited: !!r.trialsUnlimited, ticketsOpen: (store.tickets || []).filter((t) => t.status === 'open' && store.users[t.userId] && store.users[t.userId].reseller === r.id).length,
+    trialsLeft: trialsPaused(r) ? 0 : r.trialsUnlimited ? null : Math.max(0, cfg.resellerTrialsPerDay - trialsToday), trialsBlocked: trialsPaused(r), subMinCredits: subMinCredits(), trialsUnlimited: !!r.trialsUnlimited, ticketsOpen: (store.tickets || []).filter((t) => t.status === 'open' && store.users[t.userId] && store.users[t.userId].reseller === r.id).length,
     extensions: { pending: [], decided: [] }, ledger: [], subs: [], canAddSubs: false, opts: { health: false, staff: false, scheduling: false, branding: false, reminders: false, pay: false, referrals: false, bundles: false } };
 }
 // Light check of the playback numbers the apps report (last 7 days), for the health list.
@@ -894,7 +901,7 @@ async function runSchedules() {
 }
 // How many free trials a reseller may start in a day: the Guard's number, or no limit when the administrator switched it off for that reseller (guard 1.53.0).
 const trialCapOf = (r) => (r && r.trialsUnlimited ? Infinity : cfg.resellerTrialsPerDay);
-const trialLinkState = (r) => { const t = r.trialLink || {}; return { on: !!t.on, code: t.code || '', made: t.made || 0, today: trialsTodayOf(r), limit: r.trialsUnlimited ? null : cfg.resellerTrialsPerDay, unlimited: !!r.trialsUnlimited }; };
+const trialLinkState = (r) => { const t = r.trialLink || {}; return { paused: trialsPaused(r), on: !!t.on, code: t.code || '', made: t.made || 0, today: trialsTodayOf(r), limit: r.trialsUnlimited ? null : cfg.resellerTrialsPerDay, unlimited: !!r.trialsUnlimited }; };
 const trialResellerByCode = (code) => { const c = String(code || '').trim().toUpperCase(); if (!/^[A-Z2-9]{8}$/.test(c)) return null; return Object.values(resellerList()).find((r) => r.status === 'active' && r.trialLink && r.trialLink.on && r.trialLink.code === c && (cfg.resellerRulesRequired === false || rulesOk(r))) || null; };
 // A reseller's customer page (guard 1.60.0): aurora-streaming.org/account/?r=CODE shows their name, welcome text and contact details to their own customers.
 const brandResellerByCode = (code) => { const c = String(code || '').trim().toUpperCase(); if (!/^[A-Z2-9]{8}$/.test(c)) return null; return Object.values(resellerList()).find((r) => r.status === 'active' && r.pageCode === c) || null; };
@@ -3744,7 +3751,7 @@ async function handle(req, res) {
     if (overLimit('trial-info', ip, 60, 3600000)) return send(res, 429, { error: 'Too many tries. Please wait a while and try again.' });
     const r = trialResellerByCode(url.searchParams.get('code'));
     if (!r) return send(res, 200, { valid: false });
-    return send(res, 200, { valid: true, name: (optOf(r, 'branding') && r.brand && r.brand.name) || (r.support && r.support.name) || r.name, welcome: optOf(r, 'branding') && r.brand && r.brand.welcome ? r.brand.welcome : '', days: cfg.signupTrialDays, connections: cfg.signupTrialConnections, open: trialsTodayOf(r) < trialCapOf(r) });
+    return send(res, 200, { valid: true, name: (optOf(r, 'branding') && r.brand && r.brand.name) || (r.support && r.support.name) || r.name, welcome: optOf(r, 'branding') && r.brand && r.brand.welcome ? r.brand.welcome : '', days: cfg.signupTrialDays, connections: cfg.signupTrialConnections, open: trialsTodayOf(r) < trialCapOf(r) && !trialsPaused(r), paused: trialsPaused(r) });
   }
   if (url.pathname === '/trial' && req.method === 'POST') {
     let body;
@@ -3759,6 +3766,7 @@ async function handle(req, res) {
     if (password.length < 8 || password.length > 64) return send(res, 400, { error: 'Your password needs 8 to 64 characters.' });
     if (body.agree !== true) return send(res, 400, { error: 'Please agree to not share your login.' });
     return serialSignup(async () => {
+      if (trialsPaused(r)) return send(res, 403, { error: 'This trial link is paused right now. Please ask the person who sent it to you.' });
       if (trialsTodayOf(r) >= trialCapOf(r)) return send(res, 429, { error: 'This trial link is full for today. Please try again tomorrow.' });
       const made = smallLimit.get('trialip|' + ip);
       if (made && Date.now() - made.since <= 86400000 && made.n >= cfg.resellerTrialLinkPerIpPerDay) return send(res, 429, { error: 'Too many trials were started from this connection today. Please try again tomorrow.' });
@@ -3893,7 +3901,7 @@ async function handle(req, res) {
       const up = r.parent ? resellerList()[r.parent] : null;
       const subs = subsOf(r).map((x) => ({ id: x.id, name: x.name, userName: x.userName, contact: x.contact || '', credits: x.credits, status: x.status, created: x.created, low: x.credits <= cfg.resellerLowCredits,
         customers: Object.values(store.users).filter((u) => u.reseller === x.id).length })).sort((a, b) => a.name.localeCompare(b.name));
-      return send(res, 200, { reseller: true, name: r.name, rules: { version: RESELLER_RULES_VERSION, accepted: rulesOk(r), at: r.rules ? r.rules.at : 0, required: cfg.resellerRulesRequired !== false, updated: RESELLER_RULES_DATE, previous: !!(r.rules && r.rules.v && r.rules.v !== RESELLER_RULES_VERSION), changes: RESELLER_RULES_CHANGES }, warnings: warnPublic(r), warningsMax: cfg.resellerWarningsMax, prices: r.prices || {}, creditCost: r.creditCost || 0, templates: r.templates || {}, trialLink: trialLinkState(r), whatsNew: newsFor(r), opts: optsView(r), brand: r.brand || { name: '', welcome: '' }, pageCode: r.pageCode || '', trialHide: Array.isArray(r.trialHide) ? r.trialHide : [], helpers: (r.staff || []).map(staffPublic), pay: r.pay || { text: '', url: '' }, bundles: (r.bundles || []).map((b) => bundleView(r, b)), referralsPending: (store.refRewards || []).filter((x) => x.reseller === r.id && x.status === 'pending').length, ticketsOpen: (store.tickets || []).filter((t) => t.status === 'open' && store.users[t.userId] && store.users[t.userId].reseller === r.id).length, credits: r.credits, low: r.credits <= cfg.resellerLowCredits, trialsLeft: r.trialsUnlimited ? null : Math.max(0, cfg.resellerTrialsPerDay - trialsToday), trialsUnlimited: !!r.trialsUnlimited, trialsPerDay: cfg.resellerTrialsPerDay,
+      return send(res, 200, { reseller: true, name: r.name, rules: { version: RESELLER_RULES_VERSION, accepted: rulesOk(r), at: r.rules ? r.rules.at : 0, required: cfg.resellerRulesRequired !== false, updated: RESELLER_RULES_DATE, previous: !!(r.rules && r.rules.v && r.rules.v !== RESELLER_RULES_VERSION), changes: RESELLER_RULES_CHANGES }, warnings: warnPublic(r), warningsMax: cfg.resellerWarningsMax, prices: r.prices || {}, creditCost: r.creditCost || 0, templates: r.templates || {}, trialLink: trialLinkState(r), whatsNew: newsFor(r), opts: optsView(r), brand: r.brand || { name: '', welcome: '' }, pageCode: r.pageCode || '', trialHide: Array.isArray(r.trialHide) ? r.trialHide : [], helpers: (r.staff || []).map(staffPublic), pay: r.pay || { text: '', url: '' }, bundles: (r.bundles || []).map((b) => bundleView(r, b)), referralsPending: (store.refRewards || []).filter((x) => x.reseller === r.id && x.status === 'pending').length, ticketsOpen: (store.tickets || []).filter((t) => t.status === 'open' && store.users[t.userId] && store.users[t.userId].reseller === r.id).length, credits: r.credits, low: r.credits <= cfg.resellerLowCredits, trialsLeft: trialsPaused(r) ? 0 : r.trialsUnlimited ? null : Math.max(0, cfg.resellerTrialsPerDay - trialsToday), trialsBlocked: trialsPaused(r), subMinCredits: subMinCredits(), trialsUnlimited: !!r.trialsUnlimited, trialsPerDay: cfg.resellerTrialsPerDay,
         parent: up ? up.name : '', canAddSubs: !r.parent, subs, notify: notifyPublic(r), support: r.support || null,
         extensions: (() => {
           const planName = (id) => ((store.plans || []).find((p) => p.id === id) || {}).name || '';
@@ -4304,7 +4312,10 @@ async function handle(req, res) {
         const userName = cleanUserName(body.userName);
         if (!userName) return send(res, 400, { error: 'The login name must be 3 to 32 letters, numbers, dots, dashes or underscores.' });
         const send0 = body.credits === undefined || body.credits === '' ? 0 : Number(body.credits);
-        if (!Number.isInteger(send0) || send0 < 0 || send0 > 100000) return send(res, 400, { error: 'The credits must be a whole number from 0 up.' });
+        const minSend = subMinCredits();
+        if (!Number.isInteger(send0) || send0 > 100000) return send(res, 400, { error: 'The credits must be a whole number.' });
+        // A sub-reseller is only made together with credits (guard 1.72.0): checked here, before anything is created, so no app or script can skip it.
+        if (send0 < minSend) return send(res, 400, { error: `Send at least ${minSend} credits with a new sub-reseller. The account was not created.` });
         if (send0 > r.credits) return send(res, 402, { error: `You have ${r.credits} credits, so you can not send ${send0}.` });
         if (subsOf(r).length >= MAX_SUBS) return send(res, 400, { error: `You can have up to ${MAX_SUBS} sub-resellers.` });
         const password = body.password ? String(body.password) : genPassword();
@@ -4370,6 +4381,7 @@ async function handle(req, res) {
         const plan = sellable(body.planId);
         if (!plan) return send(res, 400, { error: 'Choose one of your plans.' });
         const trial = !!body.trial, cost = trial ? 0 : planCredits(plan);
+        if (trial && trialsPaused(r)) return send(res, 403, { error: TRIALS_PAUSED_TEXT });
         if (r.credits < cost) return send(res, 402, { error: `Not enough credits: this costs ${cost} and you have ${r.credits}.` });
         const today = localDay(new Date());
         if (trial && Object.values(store.users).filter((u) => u.reseller === r.id && u.trial && u.created && localDay(new Date(u.created)) === today).length >= trialCapOf(r)) return send(res, 429, { error: `You can start ${cfg.resellerTrialsPerDay} free trials a day. Try again tomorrow.` });
@@ -4666,6 +4678,7 @@ async function handle(req, res) {
       if (url.pathname === '/reseller/trial-link' && req.method === 'POST') {
         let body;
         try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+        if ((body.on === true || body.regenerate === true) && trialsPaused(r)) return send(res, 403, { error: TRIALS_PAUSED_TEXT });
         const t = r.trialLink || (r.trialLink = { on: false, code: '', made: 0 });
         if (body.regenerate === true || !t.code) t.code = newTrialCode();
         if (typeof body.on === 'boolean') t.on = body.on;
@@ -5638,6 +5651,12 @@ async function handle(req, res) {
     for (const k of FEATURE_KEYS) if (typeof body[k] === 'boolean') d[k] = body[k];
     if (body.remindDays !== undefined) { const days = cleanDays(body.remindDays, 6); if (!days) return send(res, 400, { error: 'Pick up to 6 days, each from 1 to 60.' }); d.remindDays = days; }
     if (body.reward && typeof body.reward === 'object') d.reward = cleanReward(body.reward);
+    if (body.subMinCredits !== undefined) {
+      const n = Number(body.subMinCredits);
+      if (!Number.isInteger(n) || n < 1 || n > 1000) return send(res, 400, { error: 'The smallest number of credits for a new sub-reseller must be a whole number from 1 to 1000.' });
+      if (n !== subMinCredits()) recordAudit(auditBy, `Set the smallest number of credits for a new sub-reseller to ${n}`);
+      d.subMinCredits = n;
+    }
     recordAudit(auditBy, 'Changed what is on for every reseller (reminders, payment instructions, bundles, referral rewards)'); saveStore();
     return send(res, 200, resDefaults());
   }
