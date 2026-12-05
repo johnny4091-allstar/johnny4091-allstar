@@ -406,6 +406,8 @@
         document.addEventListener('visibilitychange', function () { if (document.hidden) { try { ctx.close(); } catch (e) { /* ignore */ } } }, { once: true });
       } catch (e) { /* no audio support */ }
     },
+    // 'running' once the sound really started (a browser may hold it until a tap).
+    state: function () { return ac ? ac.state : 'none'; },
     // For tests: the sound rendered offline.
     render: function (hol) {
       ac = new OfflineAudioContext(2, 44100 * 7, 44100); setup(); if (hol && END[hol]) { intro(0.05); END[hol](2.05); } else play(0.05);

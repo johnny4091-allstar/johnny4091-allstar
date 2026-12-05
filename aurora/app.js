@@ -818,6 +818,18 @@
   // The intro sound, timed to the splash animation. Android lets it play without a tap; a normal browser may not.
   function playSplashSound() {
     if (store.get('ef.pref.splashSound') === 'off' || document.hidden) return;
+    // On a holiday the sound is the holiday version, which splash.js makes itself (there is no recording of it). If the device
+    // would not start it, the usual recording plays instead, so the opening is never silent.
+    let holiday = false;
+    try { holiday = !!window.AuroraSeasonal?.current(); } catch { /* ordinary day */ }
+    if (holiday && window.AuroraSplash?.sound) {
+      window.AuroraSplash.sound();
+      setTimeout(() => {
+        if (window.AuroraSplash.state?.() === 'running' || document.hidden) return;
+        try { new Audio('sounds/aurora-pulse.mp3').play().catch(() => {}); } catch { /* quiet */ }
+      }, 700);
+      return;
+    }
     // A recording of "Aurora Pulse" plays through a normal audio element, which the TV's WebView lets through. If that is
     // refused, splash.js makes the same sound itself.
     try {
