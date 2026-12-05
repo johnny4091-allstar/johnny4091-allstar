@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.72.0';
+const VERSION = '1.73.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -335,7 +335,7 @@ function dangerIsUnlocked(token) {
   dangerUnlocked.set(k, Date.now() + DANGER_IDLE_MS);
   return true;
 }
-const PIN_LOCKED_PATH = /^\/(resellers(\/|$)|credit-requests(\/|$)|limits(\/|$)|vod\/all$|remind-default$)/; // Resellers, credit requests, and the Users tab's data
+const PIN_LOCKED_PATH = /^\/(resellers(\/|$)|reseller-apps(\/|$)|credit-requests(\/|$)|limits(\/|$)|vod\/all$|remind-default$)/; // Resellers, credit requests, and the Users tab's data
 
 // ---------- Devices' app logs (guard 1.67.0) ----------
 // Each device sends its recent app log (errors, warnings and notable events) now and then, so an administrator can read any customer's log in
@@ -3626,6 +3626,25 @@ async function handle(req, res) {
       plans: (store.plans || []).filter((x) => x.active).map((x) => ({ id: x.id, name: x.name, price: x.price, length: x.length, unit: x.unit, connections: x.connections })) });
   }
   // Customer survey (guard 1.37.0): the website's /survey/ page posts here. No sign-in; limited per internet address and kept small.
+  // Reseller applications (guard 1.73.0): the public "become a reseller" page sends them here; the owner reads them in Admin, Inbox.
+  if (url.pathname === '/reseller-apply' && req.method === 'POST') {
+    let body;
+    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    if (body.website) return send(res, 200, { ok: true }); // hidden field only a robot fills in: pretend it worked
+    const name = cleanText(body.name, 60), email = String(body.email || '').trim().toLowerCase();
+    if (name.length < 2) return send(res, 400, { error: 'Enter your name.' });
+    if (!emailOk(email)) return send(res, 400, { error: 'Enter a valid email address.' });
+    if (body.agree !== true) return send(res, 400, { error: 'Please agree to the reseller rules.' });
+    if (overLimit('rapply', ip, 5, 86400000)) return send(res, 429, { error: 'Thank you. We already have your application from this connection today.' }); // counted only once the application is valid, so a typo does not use one up
+    const pick = (v, list) => (list.includes(String(v)) ? String(v) : '');
+    const rec = { name, business: cleanText(body.business, 80), email, phone: cleanText(body.phone, 30), credits: pick(body.credits, ['2', '10', '20', '50', '100', 'More than 100']),
+      customers: pick(body.customers, ['1 to 10', '10 to 50', '50 or more']), note: cleanText(body.note, 600) };
+    const list = store.resellerApps || (store.resellerApps = []), same = list.find((a) => a.email === email && a.status === 'new');
+    if (same) Object.assign(same, rec); // the same person applying again updates their application, it does not add another
+    else { list.unshift({ id: crypto.randomBytes(5).toString('hex'), at: Date.now(), status: 'new', ...rec }); store.resellerApps = list.slice(0, 300); queueAlert(`New reseller application: ${name}`); }
+    recordAudit('Website', `Reseller application from ${name}`); saveStore();
+    return send(res, 200, { ok: true });
+  }
   if (url.pathname === '/survey' && req.method === 'POST') {
     let body;
     try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
@@ -5516,10 +5535,24 @@ async function handle(req, res) {
     const pendingExt = (store.extensions || []).filter((e) => e.status === 'pending' && needsAdmin(e)).length;
     const requests = (store.creditRequests || []).filter((x) => x.status === 'pending').length;
     const tickets = (store.tickets || []).filter((t) => t.status === 'open' && t.unseen).length;
+    const applications = (store.resellerApps || []).filter((a) => a.status === 'new').length;
     const low = Object.values(resellerList()).filter((r) => r.status === 'active' && r.credits <= cfg.resellerLowCredits).map((r) => ({ id: r.id, name: r.name, credits: r.credits }));
     if (mod) return send(res, 200, { total: tickets, extensions: 0, creditRequests: 0, tickets, lowResellers: [] });
     if (store.resellerPin && !pinIsUnlocked(token)) return send(res, 200, { total: pendingExt + tickets, extensions: pendingExt, creditRequests: 0, tickets, lowResellers: [], locked: true }); // credit requests wait behind the Reseller PIN
-    return send(res, 200, { total: pendingExt + requests + tickets + low.length, extensions: pendingExt, creditRequests: requests, tickets, lowResellers: low });
+    return send(res, 200, { total: pendingExt + requests + tickets + low.length + applications, extensions: pendingExt, creditRequests: requests, tickets, applications, lowResellers: low });
+  }
+  // The applications themselves (administrators only, behind the Admin PIN when one is set).
+  if (url.pathname === '/reseller-apps' && req.method === 'GET') return send(res, 200, { apps: (store.resellerApps || []).slice(0, 100) });
+  const ram = url.pathname.match(/^\/reseller-apps\/([0-9a-f]{10})$/);
+  if (ram && (req.method === 'PUT' || req.method === 'DELETE')) {
+    const a = (store.resellerApps || []).find((x) => x.id === ram[1]);
+    if (!a) return send(res, 404, { error: 'No such application.' });
+    if (req.method === 'DELETE') { store.resellerApps = store.resellerApps.filter((x) => x !== a); recordAudit(auditBy, `Deleted the reseller application from ${a.name}`); saveStore(); return send(res, 200, { ok: true }); }
+    let body;
+    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    if (body.status !== 'new' && body.status !== 'handled') return send(res, 400, { error: 'Choose new or handled.' });
+    a.status = body.status; recordAudit(auditBy, `Marked the reseller application from ${a.name} as ${a.status}`); saveStore();
+    return send(res, 200, { ok: true, status: a.status });
   }
 
   // ----- Resellers (admin): add a reseller, change their details and plans, add or remove credits, see the ledger. -----
