@@ -67,7 +67,7 @@
   var LOOK = {
     xmas: { g: ['#ffffff', '#d6f1ff'], orn: { cls: 'pulse', parts: [P(circle(454, 54, 30), '#d9304a'), P(oval(444, 43, 9, 6), '#ffffff', { a: 0.45, r: [-30, 444, 43] }), P(box(446, 14, 16, 9), '#e6c56a'), P('M454 14v-7', '', { s: '#e6c56a', w: 3 })] },
       hat: { t: [51, 12, 14], parts: [P('M-30 8Q-22-32 16-34Q38-35 40-20Q22-18 28 6Z', '#d9304a'), P(box(-36, 2, 72, 13), '#ffffff'), P(circle(41, -20, 8.5), '#ffffff')] },
-      lights: ['#ff4d6a', '#3fd070', '#ffe08a', '#4fa8ff', '#ffffff'], fx: { n: 60, kind: 'snow', cols: ['#ffffff', '#e6f4ff'] } },
+      lights: ['#ff4d6a', '#3fd070', '#ffe08a', '#4fa8ff', '#ffffff'], fx: null },
     newyear: { g: ['#fff4cf', '#ffe08a'], orn: { cls: 'twinkle', parts: [P(STAR, '#ffe08a'), P(circle(436, 34, 3), '#ffffff'), P(circle(474, 70, 3), '#ffffff'), P(circle(470, 32, 2.5), '#ffd27a')] },
       hat: { t: [51, 12, -8], parts: [P('M-16 8L2-40 20 8z', '#ffe08a'), P('M-9 -8h22M-12 0h28', '', { s: '#d9304a', w: 3 }), P(circle(2, -42, 5), '#ffffff')] },
       lights: ['#ffe08a', '#ffffff', '#ffcf66'], fx: { n: 0, kind: 'fire', cols: ['#ffe08a', '#ffffff', '#ff8ad8', '#7ef0ec'] } },
@@ -179,7 +179,7 @@
       row.innerHTML = html;
       nav.appendChild(row);
     }
-    if (tv || L.fx.kind === 'fire' && still) return; // a TV box gets no moving particles
+    if (!L.fx || tv || L.fx.kind === 'fire' && still) return; // a TV box gets no moving particles
     var cv = document.createElement('canvas');
     cv.className = 'seasonal-fx'; cv.setAttribute('aria-hidden', 'true');
     nav.appendChild(cv); fxCanvas = cv;
