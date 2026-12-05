@@ -2509,3 +2509,25 @@ html.adminshell #page { padding: 0 !important; }
   .as-side.open { display: block; }
   .as-main { padding: 18px 16px 50px; }
 }
+
+/* ---------- Seasonal logo (holidays; see seasonal.js) ---------- */
+.logo-svg[data-seasonal] { overflow: visible; }
+.seasonal-orn, .seasonal-hat { pointer-events: none; }
+.seasonal-orn.s-pulse { animation: s-pulse 2.4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.seasonal-orn.s-flick { animation: s-flick 1.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.seasonal-orn.s-twinkle { animation: s-twinkle 1.8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.seasonal-orn.s-sway { animation: s-sway 3s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 0; }
+@keyframes s-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
+@keyframes s-flick { 0%, 100% { opacity: 1; } 45% { opacity: .82; } 55% { opacity: 1; } }
+@keyframes s-twinkle { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .65; transform: scale(.93); } }
+@keyframes s-sway { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+.seasonal-fx { position: absolute; left: 0; top: 0; width: 100%; pointer-events: none; z-index: -1; }
+.seasonal-lights { position: absolute; left: 0; right: 0; bottom: -4px; height: 10px; display: flex; justify-content: space-around; pointer-events: none; }
+.seasonal-lights i { width: 6px; height: 8px; border-radius: 50% 50% 55% 55%; animation: s-bulb 1.8s ease-in-out infinite; }
+.seasonal-lights.still i { animation: none; }
+@keyframes s-bulb { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) {
+  .seasonal-orn { animation: none !important; }
+  .seasonal-lights i { animation: none; }
+}
+html.tv .seasonal-orn, .tv .seasonal-orn { animation: none !important; }
