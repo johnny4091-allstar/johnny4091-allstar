@@ -191,11 +191,12 @@
       fxParts = []; var n = f.n; for (var k = 0; k < n; k++) fxParts.push(spawn(f, w, hgt, true));
     }
     fit();
-    if (still) { ctx.clearRect(0, 0, w, hgt); fxParts.forEach(function (p) { drawPart(ctx, f, p, 0); }); return; }
+    if (still) { ctx.clearRect(0, 0, w, hgt); fxParts.forEach(function (p) { drawPart(ctx, f, p, 0); }); if (!w) window.addEventListener('resize', function () { if (fxCanvas) { fit(); ctx.clearRect(0, 0, w, hgt); fxParts.forEach(function (p) { drawPart(ctx, f, p, 0); }); } }); return; }
     function loop(t) {
       if (!fxCanvas) return;
       fxRaf = (window.requestAnimationFrame || function (fn) { return setTimeout(function () { fn(Date.now()); }, 33); })(loop);
       if (t - last < 40 || document.hidden) return; // about 25 frames a second, and nothing while the tab is hidden
+      if (nav.clientWidth !== w) fit(); // the bar is hidden until sign-in, so it is measured again once it shows
       last = t; ctx.clearRect(0, 0, w, hgt);
       for (var i = 0; i < fxParts.length; i++) {
         var p = fxParts[i];
