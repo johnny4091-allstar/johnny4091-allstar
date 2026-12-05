@@ -1502,6 +1502,14 @@
     return card;
   }
 
+  // Under the year on the Movies and TV Shows grids: the star score (like 7.4) and the age rating (PG-13, TV-MA ...), when the title has them.
+  function posterRating(item) {
+    if (!item || item.Type === 'Episode') return '';
+    const score = Number(item.CommunityRating) > 0 ? Number(item.CommunityRating).toFixed(1) : '';
+    if (!score && !item.OfficialRating) return '<div class="poster-rate" aria-hidden="true"></div>';
+    return `<div class="poster-rate">${score ? `<span class="pr-star" title="Rating ${score} out of 10">\u2605 ${score}</span>` : ''}${item.OfficialRating ? `<span class="pr-tag" title="Age rating">${esc(item.OfficialRating)}</span>` : ''}</div>`;
+  }
+
   function createPoster(item) {
     const el = document.createElement('div');
     el.className = 'poster';
@@ -1517,7 +1525,8 @@
         <div class="badge-fav" title="Favorite">&#9733;</div>
       </div>
       <div class="poster-title">${esc(title)}</div>
-      <div class="poster-sub">${esc(sub)}</div>`;
+      <div class="poster-sub">${esc(sub)}</div>
+      ${posterRating(item)}`;
     el.addEventListener('click', () => openItem(item));
     el.__item = item;
     el.classList.toggle('is-fav', !!item.UserData?.IsFavorite);

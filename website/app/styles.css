@@ -210,6 +210,10 @@ img { display: block; }
 .poster-img img { width: 100%; height: 100%; object-fit: cover; }
 .poster-title { font-size: .85rem; margin-top: .4rem; color: #e5e5e5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .poster-sub { font-size: .75rem; color: var(--dim); }
+.poster-rate { display: flex; align-items: center; gap: .4rem; margin-top: 2px; min-height: 1.15rem; font-size: .75rem; white-space: nowrap; overflow: hidden; }
+.pr-star { color: #ffd479; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pr-tag { border: 1px solid rgba(255,255,255,.35); border-radius: 4px; padding: 0 .3rem; font-size: .66rem; line-height: 1.25; color: var(--muted); }
+.tv .poster-rate { font-size: .95rem; } .tv .pr-tag { font-size: .8rem; }
 .empty-msg { color: var(--dim); font-size: 1.1rem; padding: 3rem 0; text-align: center; }
 .sentinel { height: 1px; }
 .spinner { width: 48px; height: 48px; border: 4px solid rgba(255,255,255,.2); border-top-color: var(--accent); border-radius: 50%; animation: spin .9s linear infinite; margin: 3rem auto; }
