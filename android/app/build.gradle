@@ -110,6 +110,8 @@ dependencies {
     // Native live TV player for M3U / Xtream streams (MPEG-TS and HLS).
     implementation 'androidx.media3:media3-exoplayer:1.7.1'
     implementation 'androidx.media3:media3-exoplayer-hls:1.7.1'
+    // Protected (DRM) channels delivered as DASH (.mpd), the usual form for Widevine and ClearKey live TV.
+    implementation 'androidx.media3:media3-exoplayer-dash:1.7.1'
     implementation 'androidx.media3:media3-ui:1.7.1'
     // FFmpeg 6.0 software decoders (audio and video) for formats the device can't decode itself, such as DTS and
     // TrueHD sound. Used only as a fallback after the device's own decoders. The first number must match media3's.

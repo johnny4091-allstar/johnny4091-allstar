@@ -2533,10 +2533,42 @@
     };
   }
 
+  // Kodi-style header text: "User-Agent=Mozilla%2F5.0&Referer=https%3A%2F%2Fexample.com" becomes { 'User-Agent': 'Mozilla/5.0', Referer: 'https://example.com' }.
+  function kodiHeaders(text) {
+    const out = {};
+    String(text || '').split('&').forEach((part) => {
+      const i = part.indexOf('=');
+      if (i < 1) return;
+      const k = part.slice(0, i).trim();
+      let v = part.slice(i + 1).trim();
+      try { v = decodeURIComponent(v); } catch { /* keep it as it is */ }
+      if (k && v) out[k] = v;
+    });
+    return out;
+  }
+  // A protected (DRM) channel: the playlist's license_type and license_key lines. Returns null for a normal channel.
+  // Widevine's key is "license-server-address|header=value&header=value|..."; ClearKey's is "kid:key" in hex (several separated by commas), JSON, or an address.
+  function m3uDrm(props) {
+    const type = String(props.licenseType || '').toLowerCase(), key = String(props.licenseKey || '').trim();
+    if (!type && !key) return null;
+    const parts = key.split('|');
+    const license = parts[0].trim();
+    let scheme;
+    if (/widevine/.test(type)) scheme = 'widevine';
+    else if (/clearkey/.test(type)) scheme = 'clearkey';
+    else if (/playready/.test(type)) scheme = 'playready';
+    else if (!type) scheme = /^[0-9a-f]{32}:[0-9a-f]{32}/i.test(license) || license.charAt(0) === '{' ? 'clearkey' : 'widevine';
+    else scheme = type.replace(/[^a-z0-9.]/g, '') || 'unsupported';
+    return { scheme, license, headers: parts.length > 1 ? kodiHeaders(parts[1]) : {} };
+  }
+
   // M3U playlist: #EXTINF lines with tvg-* attributes and group-title, each followed by the stream address.
+  // Protected channels also carry #KODIPROP lines (license_type, license_key, manifest_type, stream_headers); some streams want
+  // #EXTVLCOPT / #EXTHTTP headers or "address|Header=value" headers. The channel gets drm, manifest and headers fields for the Android player.
   function parseM3u(text) {
     const groups = new Map(), all = [];
     let info = null, extGroup = '', guideUrl = '';
+    let props = { headers: {} };
     for (const raw of text.split(/\r?\n/)) {
       const line = raw.trim();
       if (!line) continue;
@@ -2556,12 +2588,37 @@
         info = { attrs, name: (cut >= 0 ? line.slice(cut + 1) : '').trim() };
       } else if (line.startsWith('#EXTGRP:')) {
         extGroup = line.slice(8).trim();
+      } else if (/^#KODIPROP:/i.test(line)) {
+        const m = line.match(/^#KODIPROP:inputstream\.adaptive\.([a-z_]+)=(.*)$/i);
+        if (m) {
+          const k = m[1].toLowerCase(), v = m[2].trim();
+          if (k === 'license_type') props.licenseType = v;
+          else if (k === 'license_key') props.licenseKey = v;
+          else if (k === 'manifest_type') props.manifest = v.toLowerCase();
+          else if (k === 'stream_headers' || k === 'manifest_headers') Object.assign(props.headers, kodiHeaders(v));
+        }
+      } else if (/^#EXTVLCOPT:/i.test(line)) {
+        const m = line.match(/^#EXTVLCOPT:http-(user-agent|referrer|referer|origin)=(.*)$/i);
+        if (m && m[2].trim()) props.headers[{ 'user-agent': 'User-Agent', referrer: 'Referer', referer: 'Referer', origin: 'Origin' }[m[1].toLowerCase()]] = m[2].trim();
+      } else if (/^#EXTHTTP:/i.test(line)) {
+        try { const h = JSON.parse(line.slice(9)); Object.keys(h || {}).forEach((k) => { if (h[k]) props.headers[k] = String(h[k]); }); } catch { /* not JSON: ignored */ }
       } else if (!line.startsWith('#') && info) {
         const group = info.attrs['group-title'] || extGroup || 'Channels';
+        let address = line;
+        const bar = /^https?:\/\//i.test(line) ? line.indexOf('|') : -1; // "address|Header=value&Header=value"
+        if (bar > 0) { address = line.slice(0, bar); Object.assign(props.headers, kodiHeaders(line.slice(bar + 1))); }
         const ch = {
           id: 'm' + all.length, name: info.name || info.attrs['tvg-name'] || 'Channel', logo: info.attrs['tvg-logo'] || '',
-          num: info.attrs['tvg-chno'] || '', group, url: line, epgId: info.attrs['tvg-id'] || '',
+          num: info.attrs['tvg-chno'] || '', group, url: address, epgId: info.attrs['tvg-id'] || '',
         };
+        const drm = m3uDrm(props);
+        if (drm) {
+          ch.drm = drm;
+          const mt = String(props.manifest || '');
+          ch.manifest = mt === 'mpd' || mt === 'dash' ? 'mpd' : mt === 'hls' ? 'hls' : '';
+        }
+        if (Object.keys(props.headers).length) ch.headers = props.headers;
+        props = { headers: {} };
         all.push(ch);
         if (!groups.has(group)) groups.set(group, []);
         groups.get(group).push(ch);
@@ -3123,6 +3180,7 @@
   async function startIptvWeb(list, index) {
     const ch = list[index];
     if (!ch) return;
+    if (ch.drm) { toast('This channel is protected. It plays in the Aurora app for Android and Android TV.', 6000); return; }
     if (!(await relayReady())) { toast('Live TV in a browser needs Aurora Guard 1.52.0 or newer. Ask the administrator to update it (Admin, Server).', 7000); return; }
     const token = ++player.token, stale = () => token !== player.token;
     if (player.iptvWeb && player.iptvWeb.list[player.iptvWeb.index] !== ch) player.lastLive = { web: true, list: player.iptvWeb.list, index: player.iptvWeb.index };
@@ -3207,7 +3265,9 @@
     iptvPlaying = { list: slice, offset: from, group: groupName };
     lastLive = { name: ch.name, t: Date.now() };
     store.set('ef.liveReturn', JSON.stringify({ hash: location.hash || '#/home', t: Date.now() }));
-    nativeApp.playLive(JSON.stringify(slice.map((c, i) => (near(i)
+    // A protected channel also hands over its DRM details and the headers its stream wants.
+    const withDrm = (c, o) => { if (c.drm) { o.drm = c.drm; o.manifest = c.manifest || ''; } if (c.headers) o.headers = c.headers; return o; };
+    nativeApp.playLive(JSON.stringify(slice.map((c, i) => withDrm(c, near(i)
       ? { name: c.name, url: c.url, alts: c.alts || [], logo: channelLogo(c), num: c.num, now: iptvNowCached(c), ...nowNextFields(c), fav: isIptvFav(c) }
       : { name: c.name, url: c.url, alts: c.alts || [], logo: c.logo || '', num: c.num, now: '', fav: isIptvFav(c) }))),
       index - from, groupName || '', iptv.config?.userAgent || '',
