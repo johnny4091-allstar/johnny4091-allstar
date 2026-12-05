@@ -90,6 +90,36 @@
   };
   function look(h) { return LOOK[h] || null; }
 
+  // The styles live here (not in styles.css) so the website pages can use the same file.
+  var CSS = 
+    '/* ---------- Seasonal logo (holidays; see seasonal.js) ---------- */\n' +
+    '.logo-svg[data-seasonal] { overflow: visible; }\n' +
+    '.seasonal-orn, .seasonal-hat { pointer-events: none; }\n' +
+    '.seasonal-orn.s-pulse { animation: s-pulse 2.4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }\n' +
+    '.seasonal-orn.s-flick { animation: s-flick 1.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }\n' +
+    '.seasonal-orn.s-twinkle { animation: s-twinkle 1.8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }\n' +
+    '.seasonal-orn.s-sway { animation: s-sway 3s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 0; }\n' +
+    '@keyframes s-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }\n' +
+    '@keyframes s-flick { 0%, 100% { opacity: 1; } 45% { opacity: .82; } 55% { opacity: 1; } }\n' +
+    '@keyframes s-twinkle { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .65; transform: scale(.93); } }\n' +
+    '@keyframes s-sway { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }\n' +
+    '.seasonal-fx { position: absolute; left: 0; top: 0; width: 100%; pointer-events: none; z-index: -1; }\n' +
+    '.seasonal-lights { position: absolute; left: 0; right: 0; bottom: -4px; height: 10px; display: flex; justify-content: space-around; pointer-events: none; }\n' +
+    '.seasonal-lights i { width: 6px; height: 8px; border-radius: 50% 50% 55% 55%; animation: s-bulb 1.8s ease-in-out infinite; }\n' +
+    '.seasonal-lights.still i { animation: none; }\n' +
+    '@keyframes s-bulb { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }\n' +
+    '@media (prefers-reduced-motion: reduce) {\n' +
+    '  .seasonal-orn { animation: none !important; }\n' +
+    '  .seasonal-lights i { animation: none; }\n' +
+    '}\n' +
+    'html.tv .seasonal-orn, .tv .seasonal-orn { animation: none !important; }\n' +
+    '\n' +
+    'html.tv.menu-side .seasonal-lights { display: none; } /* the left-side menu has no bottom edge to hang them on */\n';
+  function addCss() {
+    if (document.getElementById('seasonal-css') || !document.head) return;
+    var st = document.createElement('style'); st.id = 'seasonal-css'; st.appendChild(document.createTextNode(CSS)); document.head.appendChild(st);
+  }
+
   // ---------- drawing it on the logos (the page) ----------
   function svgEl(name, attrs) {
     var e = document.createElementNS(NS, name);
@@ -146,6 +176,8 @@
     fxCanvas = null; fxParts = []; fxBursts = [];
     var l = document.querySelector('.seasonal-lights');
     if (l && l.parentNode) l.parentNode.removeChild(l);
+    var ps = document.querySelectorAll('[data-seasonal-pos]');
+    for (var i = 0; i < ps.length; i++) { ps[i].style.position = ''; ps[i].style.isolation = ''; ps[i].removeAttribute('data-seasonal-pos'); }
   }
   function spawn(f, w, h, first) {
     var p = { x: Math.random() * w, y: first ? Math.random() * h : -12, r: Math.random() * 3 + 2.5, c: f.cols[Math.floor(Math.random() * f.cols.length)], vy: Math.random() * 0.5 + 0.3, vx: (Math.random() - 0.5) * 0.4, a: Math.random() * 6, va: (Math.random() - 0.5) * 0.05, ph: Math.random() * 6 };
@@ -166,10 +198,19 @@
     }
     ctx.restore();
   }
+  // The bar the lights hang from: the app's top bar, or on a website page the header that holds the logo (none for a logo inside a card).
+  function anchorBar() {
+    var n = document.getElementById('nav');
+    if (n) return n;
+    var lg = document.querySelector('svg[viewBox="0 -6 776 112"]');
+    var bar = lg && lg.closest ? lg.closest('header, nav, .top, .bar, .nav-pill') : null;
+    return bar && bar.clientWidth >= 300 ? bar : null;
+  }
   function startFx(h) {
     stopFx();
-    var L = look(h), nav = document.getElementById('nav');
+    var L = look(h), nav = anchorBar();
     if (!L || !nav) return;
+    if (nav.id !== 'nav' && window.getComputedStyle(nav).position === 'static') { nav.style.position = 'relative'; nav.style.isolation = 'isolate'; nav.setAttribute('data-seasonal-pos', '1'); }
     if (L.lights) { // a TV gets the lights too, standing still
       var row = document.createElement('div');
       row.className = 'seasonal-lights' + (reduced ? ' still' : ''); // blinks on a TV too: it is only a cheap fade
@@ -219,7 +260,8 @@
   // Puts the right look on every logo on the page (or takes it off). Safe to call again at any time.
   function apply() {
     var h = current();
-    var logos = document.querySelectorAll('svg.logo-svg');
+    addCss();
+    var logos = document.querySelectorAll('svg.logo-svg, svg[viewBox="0 -6 776 112"]');
     for (var i = 0; i < logos.length; i++) dress(logos[i], h);
     startFx(h);
     document.documentElement.setAttribute('data-seasonal', h || '');
