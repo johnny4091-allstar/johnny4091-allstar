@@ -1965,7 +1965,7 @@
     if ($('#modal').classList.contains('hidden')) return;
     $('#modal').classList.add('hidden');
     document.body.style.overflow = '';
-    $('#modal .modal-box')?.classList.remove('upd-box', 'su-box', 'sp-box'); // the narrower, modern look of the update window and the setup
+    $('#modal .modal-box')?.classList.remove('upd-box', 'upl-box', 'su-box', 'sp-box'); // the narrower, modern look of the update window and the setup
     restoreFocus('modal');
   }
 
@@ -12835,32 +12835,37 @@
     };
     const kindIcon = { new: '✦', fixed: '✔', improved: '↑', changed: '↻', info: '•' };
     const kindLabel = { new: 'New', fixed: 'Fixed', improved: 'Improved', changed: 'Changed', info: 'Update' };
-    $('#modal .modal-box')?.classList.add('upd-box');
+    $('#modal .modal-box')?.classList.add('upd-box', 'upl-box');
+    // The "Launch" look: deep space, the Aurora logo, a rocket that lifts off when the update starts. The version is shown big (V2.10.26 → small V and the number).
+    const verText = String(update.version).replace(/^Aurora\s+/i, ''), verParts = verText.match(/^V(\d.*)$/i);
+    const logo = '<svg class="upl-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 -6 776 112" fill="none" stroke="#fff" stroke-width="14" stroke-linejoin="miter" stroke-miterlimit="10" role="img" aria-label="Aurora"><path d="M7.0 100 L51.0 15.4 L95.0 100 M155.0 0 V57.0 A36 36 0 0 0 227.0 57.0 V0 M287.0 100 V7.0 H317.0 A24.5 24.5 0 0 1 317.0 56.0 H287.0 M319.0 56.0 L351.0 100 M411.0 50 A43.0 43.0 0 1 0 497.0 50 A43.0 43.0 0 1 0 411.0 50 Z M557.0 100 V7.0 H587.0 A24.5 24.5 0 0 1 587.0 56.0 H557.0 M589.0 56.0 L621.0 100 M681.0 100 L725.0 15.4 L769.0 100"/></svg>';
+    const rocket = '<div class="upl-rocket" aria-hidden="true"><svg viewBox="0 0 110 150" width="110" height="150"><defs><linearGradient id="upl-rg" x1="0" x2="1"><stop offset="0" stop-color="#eef3ff"/><stop offset="1" stop-color="#93abff"/></linearGradient><linearGradient id="upl-rn" x1="0" x2="1"><stop offset="0" stop-color="#2ad4d0"/><stop offset="1" stop-color="#4f7bff"/></linearGradient></defs><path d="M55 4C80 28 86 60 80 98H30C24 60 30 28 55 4Z" fill="url(#upl-rg)"/><path d="M55 4C66 14 74 26 78 40H32C36 26 44 14 55 4Z" fill="url(#upl-rn)"/><circle cx="55" cy="62" r="14" fill="#0a1030" stroke="#fff" stroke-width="4"/><circle cx="55" cy="62" r="7" fill="#2ad4d0"/><path d="M30 80 8 112l24-8zM80 80l22 32-24-8z" fill="#7a5cff"/><path d="M42 98h26l-4 16H46z" fill="#4f7bff"/></svg><i class="upl-flame"></i></div>';
     content.innerHTML = `
-      <div class="m-body update-body upd${required ? ' required' : ''}">
-        <div class="upd-aur" aria-hidden="true"></div><div class="upd-grab" aria-hidden="true"></div>
-        <div class="upd-hero">
-          <div class="upd-emb" aria-hidden="true"><i class="halo"></i><i class="ring"></i><span class="core"><svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4"/><path d="M7.5 8.5 12 4l4.5 4.5"/><path d="M5 14v3.2A2.8 2.8 0 0 0 7.8 20h8.4a2.8 2.8 0 0 0 2.8-2.8V14"/></svg></span><i class="spark s1"></i><i class="spark s2"></i><i class="spark s3"></i></div>
+      <div class="m-body update-body upd upd-launch${required ? ' required' : ''}">
+        <canvas class="upl-stars" aria-hidden="true"></canvas>
+        <div class="upl-in">
+          ${logo}
           <span class="upd-tag">${required ? 'Update required' : 'Update available'}</span>
-          <h2>${esc(update.version)}</h2>
-          ${nativeApp?.getVersionName?.() ? `<div class="upd-path"><b>V${esc(nativeApp.getVersionName())}</b><svg width="16" height="10" viewBox="0 0 16 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1 5h13M10 1l4 4-4 4"/></svg><b>${esc(String(update.version).replace(/^Aurora\s+/i, ''))}</b></div>` : ''}
-          <p>${required
+          ${rocket}
+          <h2 class="upl-ver" aria-label="${esc(update.version)}">${verParts ? `<small>V</small>${esc(verParts[1])}` : esc(update.version)}</h2>
+          ${nativeApp?.getVersionName?.() ? `<div class="upd-path"><b>V${esc(nativeApp.getVersionName())}</b><svg width="16" height="10" viewBox="0 0 16 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1 5h13M10 1l4 4-4 4"/></svg><b>${esc(verText)}</b></div>` : ''}
+          <p class="upl-sub">${required
             ? `This version is ${update.behind} updates behind and has stopped working. Install it to keep watching.`
-            : 'Ready to install. You stay signed in.'}</p>
-          ${update.size ? `<div class="upd-meta"><span>About ${Math.max(1, Math.round(update.size / 1048576))} MB</span></div>` : ''}
-        </div>
-        ${update.notes?.length ? `<div class="upd-notes-title">What's new <small>${update.notes.length} ${update.notes.length === 1 ? 'change' : 'changes'}</small></div>
-        <ul class="update-notes upd-list">${update.notes.map((n) => { const x = noteParts(n);
-          return `<li><span class="upd-ic ${x.kind}" aria-hidden="true">${kindIcon[x.kind]}</span><span class="upd-text"><b class="upd-kind ${x.kind}">${kindLabel[x.kind]}</b>${x.tag ? `<em>${esc(x.tag)}</em> ` : ''}${esc(x.text)}</span></li>`; }).join('')}</ul>` : ''}
-        <div class="update-progress hidden"><div class="update-bar"><span></span></div><p class="update-msg"></p></div>
-        <div class="m-actions update-actions">
-          <button class="btn btn-red" data-act="install" data-autofocus><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>Update now</button>
-          ${required ? '' : '<button class="btn btn-gray" data-act="later">Later</button>'}
+            : 'Ready to install. You stay signed in.'}${update.size ? ` About ${Math.max(1, Math.round(update.size / 1048576))} MB.` : ''}</p>
+          ${update.notes?.length ? `<div class="upd-notes-title upl-nt">Mission log <small>${update.notes.length} ${update.notes.length === 1 ? 'change' : 'changes'}</small></div>
+          <ul class="update-notes upd-list">${update.notes.map((n) => { const x = noteParts(n);
+            return `<li><span class="upd-ic ${x.kind}" aria-hidden="true">${kindIcon[x.kind]}</span><span class="upd-text"><b class="upd-kind ${x.kind}">${kindLabel[x.kind]}</b>${x.tag ? `<em>${esc(x.tag)}</em> ` : ''}${esc(x.text)}</span></li>`; }).join('')}</ul>` : ''}
+          <div class="update-progress hidden"><div class="update-bar"><span></span></div><p class="update-msg"></p></div>
+          <div class="m-actions update-actions">
+            <button class="btn btn-red" data-act="install" data-autofocus><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>Update now</button>
+            ${required ? '' : '<button class="btn btn-gray" data-act="later">Later</button>'}
+          </div>
         </div>
       </div>`;
     modal.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
     const msg = $('.update-msg', content), bar = $('.update-bar span', content), progress = $('.update-progress', content);
+    const launch = (on) => { $('.upl-rocket', content)?.classList.toggle('fly', on); $('.upl-stars', content)?.__boost?.(on ? 0.6 : 0); }; // the rocket lifts off while the update installs
     // "Later" skips this version until the app is next opened.
     $('[data-act="later"]', content)?.addEventListener('click', () => {
       updates.dismissedCode = update.code;
@@ -12869,6 +12874,7 @@
     $('[data-act="install"]', content).addEventListener('click', (e) => {
       e.target.disabled = true;
       progress.classList.remove('hidden');
+      launch(true);
       msg.textContent = 'Downloading…';
       appLog.add('info', `Installing update ${update.version}`);
       nativeApp.installUpdate(update.url);
@@ -12886,10 +12892,12 @@
       } else if (u.state === 'cancelled') {
         clearTimeout(retryTimer);
         msg.textContent = 'The update was cancelled. Press Update now to try again.';
+        launch(false);
         $('[data-act="install"]', content).disabled = false;
       } else if (u.state === 'error') {
         clearTimeout(retryTimer);
         appLog.add('error', `Update failed: ${u.message || 'unknown error'}`);
+        launch(false);
         msg.textContent = /installer/.test(u.message || '')
           ? `The update couldn't be installed (${u.message}). Press Update now to try again.`
           : `The download failed (${u.message || 'unknown error'}). Check the internet connection and try again.`;
@@ -12912,7 +12920,33 @@
       $('.update-actions', content).prepend(btn);
       focusEl(btn);
     };
+    startUpdateStars($('.upl-stars', content));
     autoFocus($('[data-act="install"]', content));
+  }
+
+  // Twinkling stars behind the update window. They rush past faster while the update installs (canvas.__boost). Stops by itself when the window is gone.
+  function startUpdateStars(canvas) {
+    if (!canvas || !canvas.getContext) return;
+    const box = canvas.parentElement, ctx = canvas.getContext('2d'), tv = document.documentElement.classList.contains('tv');
+    const W = canvas.width = box.clientWidth || 440, H = canvas.height = box.clientHeight || 600;
+    const stars = Array.from({ length: tv ? 40 : 70 }, () => ({ x: Math.random() * W, y: Math.random() * H, z: Math.random() * 1.6 + 0.3, p: Math.random() * 6 }));
+    let boost = 0, last = 0;
+    canvas.__boost = (v) => { boost = v; };
+    const still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const frame = (t) => {
+      if (!canvas.isConnected) return;
+      if (t - last >= 33) { // about 30 frames a second: light enough for a TV box
+        last = t;
+        ctx.clearRect(0, 0, W, H);
+        for (const s of stars) {
+          if (!still) { s.y += s.z * (0.25 + boost * 5); if (s.y > H) { s.y = -4; s.x = Math.random() * W; } }
+          ctx.fillStyle = `rgba(200,225,255,${0.45 + 0.45 * Math.sin(t / 500 + s.p)})`;
+          ctx.fillRect(s.x, s.y, s.z * 0.9, s.z * (1 + boost * 14) * 0.9);
+        }
+      }
+      if (!still) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
   }
 
   // ---------- Player ----------
