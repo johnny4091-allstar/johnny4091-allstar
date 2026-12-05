@@ -8484,13 +8484,15 @@
         <label class="admin-check"><input type="checkbox" data-df="scheduling"${df.scheduling ? ' checked' : ''}> Scheduling, pausing and bulk actions</label>
         <label class="admin-check"><input type="checkbox" data-df="staff"${df.staff ? ' checked' : ''}> Helpers (staff logins)</label>
         <label class="admin-check"><input type="checkbox" data-df="branding"${df.branding ? ' checked' : ''}> Reseller name and welcome text on customer pages</label>
+        <div class="plan-grid"><label class="admin-field"><span>Smallest number of credits for a new sub-reseller</span><input type="number" class="st-note-input" data-df-submin min="1" max="1000" value="${df.subMinCredits || 2}"></label></div>
+        <p class="muted">A reseller can only add a sub-reseller by sending at least this many credits with it. Without them the account is not created.</p>
         <div class="plan-grid"><label class="admin-field"><span>Reminder days (like 7, 3, 1)</span><input type="text" class="st-note-input" data-df-days maxlength="30" value="${esc(df.remindDays.join(', '))}"></label>
           <label class="admin-field"><span>Referral reward</span><select data-df-type><option value="days"${df.reward.type === 'days' ? ' selected' : ''}>Free days</option><option value="coupon"${df.reward.type === 'coupon' ? ' selected' : ''}>A discount coupon</option></select></label>
           <label class="admin-field"><span>Free days</span><input type="number" class="st-note-input" data-df-rdays min="1" max="90" value="${df.reward.days}"></label>
           <label class="admin-field"><span>Coupon percent off</span><input type="number" class="st-note-input" data-df-rpct min="1" max="90" value="${df.reward.percent}"></label></div>
         <div class="m-actions"><button class="btn btn-red" data-df-save>Save</button></div><div class="live-result" data-df-msg></div>`;
       $('[data-df-save]', card).addEventListener('click', async () => {
-        const out = $('[data-df-msg]', card), body = { remindDays: $('[data-df-days]', card).value.split(/[,\s]+/).filter(Boolean).map(Number), reward: { type: $('[data-df-type]', card).value, days: Number($('[data-df-rdays]', card).value), percent: Number($('[data-df-rpct]', card).value) } };
+        const out = $('[data-df-msg]', card), body = { subMinCredits: Number($('[data-df-submin]', card).value), remindDays: $('[data-df-days]', card).value.split(/[,\s]+/).filter(Boolean).map(Number), reward: { type: $('[data-df-type]', card).value, days: Number($('[data-df-rdays]', card).value), percent: Number($('[data-df-rpct]', card).value) } };
         $$('[data-df]', card).forEach((c) => { body[c.dataset.df] = c.checked; });
         try { await guard('/reseller-defaults', { method: 'PUT', body }); out.className = 'live-result good'; out.textContent = 'Saved.'; } catch (e) { out.className = 'live-result bad'; out.textContent = e.message; }
       });

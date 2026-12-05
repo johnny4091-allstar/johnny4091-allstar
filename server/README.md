@@ -402,6 +402,10 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.72.0
+
+**Credits for sub-resellers, and free trials need credits.** `POST /reseller/subs` now refuses (400, `Send at least N credits with a new sub-reseller. The account was not created.`) unless `credits` is at least the smallest number the owner sets in Admin, Resellers, Reseller features (`subMinCredits`, 2 by default, `PUT /reseller-defaults`). The check runs before anything is created. Free trials (`POST /reseller/customers` with a trial, helpers too, and the reseller's trial link) are refused (403) while the reseller has no credits; the trial link cannot be switched on then, and `/trial/info` says `paused`. `/reseller/me` adds `trialsBlocked` and `subMinCredits`; the trial link state adds `paused`. The reseller rules version is now 2026-12-05, so every reseller agrees again.
+
 ## 1.71.0
 
 **Move a customer to a reseller.** `PUT /limits/:userId/reseller` with `{ "reseller": "<reseller id>" }` makes that account the reseller's customer; an empty `reseller` makes it the owner's own customer again. Administrators only (moderators and resellers can't reach it). Administrators, moderators and reseller accounts can't be moved. The plan, end date and limits stay as they are; the move is written to the audit log.
