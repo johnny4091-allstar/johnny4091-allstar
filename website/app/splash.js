@@ -20,6 +20,7 @@
     var MARK = ['M29,40 C40,25 63,22 81,33', 'M38,79 L54,47 L70,79'];
     var WORD = 'M7.0 100 L51.0 15.4 L95.0 100 M155.0 0 V57.0 A36 36 0 0 0 227.0 57.0 V0 M287.0 100 V7.0 H317.0 A24.5 24.5 0 0 1 317.0 56.0 H287.0 M319.0 56.0 L351.0 100 M411.0 50 A43.0 43.0 0 1 0 497.0 50 A43.0 43.0 0 1 0 411.0 50 Z M557.0 100 V7.0 H587.0 A24.5 24.5 0 0 1 587.0 56.0 H557.0 M589.0 56.0 L621.0 100 M681.0 100 L725.0 15.4 L769.0 100';
     var TAG = 'WHERE STREAMING IS POSSIBLE';
+    var look = null;
     var canvas, ctx, W = 0, H = 0, R = 0, L = null, stars = [], glow = null, logo = null, tvMode = false, last = 0, base = 1;
     var ease = function (x) { return 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3); };
     var clamp = function (x, a, b) { return Math.min(b, Math.max(a, x)); };
@@ -40,7 +41,24 @@
       c.strokeStyle = '#fff'; c.lineWidth = 6; c.stroke(pMark[1]);
       c.restore();
       c.save(); c.setTransform(L.sw, 0, 0, L.sw, L.cx - 388 * L.sw, L.wordY + 6 * L.sw);
-      c.lineCap = 'butt'; c.strokeStyle = '#fff'; c.lineWidth = 14; c.stroke(pWord);
+      c.lineCap = 'butt'; c.strokeStyle = '#fff';
+      if (look) { var wg = c.createLinearGradient(0, 0, 776, 0); wg.addColorStop(0, look.g[0]); wg.addColorStop(1, look.g[1]); c.strokeStyle = wg; }
+      c.lineWidth = 14; c.stroke(pWord);
+      if (look) {
+        // The holiday decoration: the O's ornament and the hat, in the same coordinates as the word.
+        c.shadowBlur = 0; c.shadowColor = 'transparent';
+        var parts = function (list) {
+          list.forEach(function (p) {
+            c.save(); if (p.r) { c.translate(p.r[1], p.r[2]); c.rotate(p.r[0] * Math.PI / 180); c.translate(-p.r[1], -p.r[2]); }
+            c.globalAlpha = p.a == null ? 1 : p.a; var path = new Path2D(p.d);
+            if (p.f) { c.fillStyle = p.f; c.fill(path); }
+            if (p.s) { c.strokeStyle = p.s; c.lineWidth = p.w || 3; c.lineCap = 'round'; c.stroke(path); }
+            c.restore();
+          });
+        };
+        parts(look.orn.parts);
+        if (look.hat) { c.save(); c.translate(look.hat.t[0], look.hat.t[1]); c.rotate(look.hat.t[2] * Math.PI / 180); parts(look.hat.parts); c.restore(); }
+      }
       c.restore();
     }
     function drawGlowSprite() {
@@ -82,7 +100,7 @@
     }
     return {
       init: function (c, o) {
-        canvas = c; tvMode = !!o.tv; ctx = canvas.getContext('2d');
+        canvas = c; tvMode = !!o.tv; look = o.look || null; ctx = canvas.getContext('2d');
         if (!ctx) throw new Error('no 2d context');
         drawGlowSprite();
         var n = tvMode ? 150 : 300;
@@ -153,6 +171,8 @@
   function start() {
     if (!el || !cv || !cv.getContext || typeof Path2D === 'undefined') return;
     var d = dims(), o = { W: d.W, H: d.H, tv: tv };
+    // The seasonal look (a holiday decoration on the logo), when there is one today; see seasonal.js.
+    try { var S = window.AuroraSeasonal, hol = S && S.current(); if (hol) { o.hol = hol; o.look = S.look(hol); } } catch (e) { /* plain logo */ }
     var canUseWorker = !still && typeof Worker !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined' && cv.transferControlToOffscreen;
     if (canUseWorker) {
       try {

@@ -5944,6 +5944,7 @@
       const pb = await readAuroraPref(PLAYBACK_PREFS);
       playbackCfg = pb && typeof pb === 'object' ? pb : {};
       store.set('ef.playbackCfg', JSON.stringify(playbackCfg));
+      try { window.AuroraSeasonal?.apply(); } catch { /* plain logo */ }
     } catch { /* keep what's known */ }
     syncAppLock();
   }
@@ -6290,7 +6291,7 @@
 
   // ---------- Settings ----------
   // Device settings live in this browser/app; language and subtitle choices are saved to the Emby account.
-  const PREF_DEFAULTS = { guidePreview: 'on', splashSound: 'on', autoplay: 'on', stillWatching: 'on', subSize: 'm', subBg: 'semi', subColor: 'white', subEdge: 'shadow', allowShots: 'off', player: 'aurora', liveBuffer: 'medium', appLock: 'off', showsAsIs: 'on', ffmpeg: 'on', skipGuess: 'on', theme: 'aurora', menuSide: 'off', streamInfo: 'off', preferEnglish: 'on' };
+  const PREF_DEFAULTS = { guidePreview: 'on', splashSound: 'on', seasonalLogo: 'auto', autoplay: 'on', stillWatching: 'on', subSize: 'm', subBg: 'semi', subColor: 'white', subEdge: 'shadow', allowShots: 'off', player: 'aurora', liveBuffer: 'medium', appLock: 'off', showsAsIs: 'on', ffmpeg: 'on', skipGuess: 'on', theme: 'aurora', menuSide: 'off', streamInfo: 'off', preferEnglish: 'on' };
   // Playback settings the admin set for everyone (Admin → Playback). A value set there wins over the viewer's own.
   const PLAYBACK_PREFS = 'aurora-playback';
   let playbackCfg = (() => { try { return JSON.parse(store.get('ef.playbackCfg') || '{}') || {}; } catch { return {}; } })();
@@ -6707,6 +6708,7 @@
       </section>
       <section class="settings-section">
         <h2>Playback <small>This device</small></h2>
+        ${settingRow('Seasonal logo', playbackCfg.seasonal ? 'Set by Aurora for everyone right now.' : 'On holidays like Christmas and Halloween the Aurora logo gets a small decoration. Auto follows the calendar; Off keeps the plain logo.', selectHtml('seasonalLogo', [['auto', 'Auto'], ['off', 'Off']], store.get('ef.pref.seasonalLogo') === 'off' ? 'off' : 'auto', !!playbackCfg.seasonal))}
         ${settingRow('Sound when Aurora opens', 'Play the Aurora intro sound with the opening animation.', selectHtml('splashSound', [['on', 'On'], ['off', 'Off']], getPref('splashSound')))}
         ${settingRow('Auto-play next episode', 'Count down and start the next episode when the credits roll.', selectHtml('autoplay', [['on', 'On'], ['off', 'Off']], getPref('autoplay')))}
         ${settingRow('"Are you still watching?"', 'Pause after 3 episodes, or 4 hours of Live TV, with no button pressed.', selectHtml('stillWatching', [['on', 'On'], ['off', 'Off']], getPref('stillWatching')))}
@@ -6783,6 +6785,7 @@
           } else { sel.value = 'on'; if (await kidsLeave()) sel.value = 'off'; }
         })(); break;
         case 'allowShots': setPref('allowShots', v); syncAppLock(); toast('Saved', 1500); break;
+        case 'seasonalLogo': setPref('seasonalLogo', v); try { window.AuroraSeasonal?.apply(); } catch { /* plain logo */ } toast('Saved', 1500); break;
         case 'theme': setPref('theme', v); applyTheme(); toast('Saved', 1500); break;
         case 'menuSide': setPref('menuSide', v); applyMenuSide(); toast('Saved', 1500); break;
         default: setPref(sel.dataset.setting, v); applySubtitleStyle(); if (sel.dataset.setting === 'appLock') syncAppLock(); toast('Saved', 1500);
@@ -12099,6 +12102,8 @@
           [['', 'Each device decides (shows as they are)'], ['all', 'Shows and movies as they are'], ['off', 'Let Aurora convert when it helps']], cfg.asIs || '')}
         ${sel('downloads', 'Offline downloads (Android app)', 'Lets customers save movies and shows on their phone to watch without internet. Downloads use your server\'s upload bandwidth once per title. Off removes the Download button and deletes saved downloads the next time Aurora opens.',
           [['', 'On'], ['off', 'Off']], cfg.downloads || '')}
+        ${sel('seasonal', 'Seasonal logo', "Holiday decorations on the Aurora logo (top bar, sign-in and the opening screen). 'Customer's choice' follows the calendar and lets each customer turn it off in Settings. Pick a holiday to show that look to everyone now, or Off to switch it off for all customers.",
+          [['', "Customer's choice (by the date)"], ['off', 'Off for everyone'], ...Object.entries(window.AuroraSeasonal?.NAMES || {}).map(([k, v]) => [k, 'Show ' + v + ' for everyone'])], cfg.seasonal || '')}
         ${sel('player', 'Video player', "Aurora player plays most files as they are with no converting (smoothest). Basic is the older player; use it for everyone only if the Aurora player has a problem.",
           [['', "Customer's choice"], ['aurora', 'Aurora player (smoothest)'], ['web', 'Basic']], cfg.player)}
         <div class="m-actions">
@@ -12121,7 +12126,7 @@
     };
     const pick = (id) => $(`[data-pb="${id}"]`, body).value;
     $('[data-save]', body).addEventListener('click', () => {
-      const value = { liveBuffer: pick('liveBuffer'), maxQuality: Number(pick('maxQuality')) || 0, stallSeconds: Number(pick('stallSeconds')) || 0, appLock: pick('appLock'), player: pick('player'), asIs: pick('asIs'), downloads: pick('downloads'), t: Date.now() };
+      const value = { liveBuffer: pick('liveBuffer'), maxQuality: Number(pick('maxQuality')) || 0, stallSeconds: Number(pick('stallSeconds')) || 0, appLock: pick('appLock'), player: pick('player'), asIs: pick('asIs'), downloads: pick('downloads'), seasonal: pick('seasonal'), t: Date.now() };
       save(value, 'Playback settings saved.');
     });
     $('[data-reset]', body).addEventListener('click', () => save(null, 'Customers choose again.'));

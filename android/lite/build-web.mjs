@@ -18,7 +18,7 @@ cpSync(src, out, { recursive: true, filter: (p) => !/README\.md$/.test(p) });
 const must = (cond, what) => { if (!cond) { console.error('Lite build: ' + what); process.exit(1); } };
 
 // Scripts: rewritten for the older engine and made smaller.
-for (const f of ['app.js', 'splash.js', 'tour-config.js']) {
+for (const f of ['app.js', 'splash.js', 'seasonal.js', 'tour-config.js']) {
   let code = readFileSync(join(src, f), 'utf8');
   if (f === 'splash.js') {
     // The opening screen is drawn still on Lite (it is a heavy animation for an old TV stick).
