@@ -597,7 +597,10 @@ html.tv { font-size: 18px; }
   .hero-content { width: 90%; bottom: 22%; min-width: 0; }
   .hero { margin-bottom: -4vw; }
   .search-box.open input { width: 130px; }
-  .m-hero-content { left: 1.25rem; right: 1.25rem; bottom: 1rem; }
+  /* On a phone the title picture and the button rows are taller than a 16:9 picture: the picture grows to hold them (they used to be pushed up and cut off at the top). */
+  .m-hero { aspect-ratio: auto; min-height: 56vw; display: flex; align-items: flex-end; }
+  .m-hero::after { background: linear-gradient(to top, var(--bg-2) 0%, rgba(14,21,48,.55) 45%, transparent 85%); }
+  .m-hero-content { position: relative; left: auto; right: auto; bottom: auto; width: 100%; padding: 4.5rem 1.25rem 1rem; box-sizing: border-box; }
   .m-hero-content h2 { font-size: 1.5rem; }
   .m-body { padding: 0 1.25rem 2rem; }
   .m-grid { grid-template-columns: 1fr; gap: 1rem; }
