@@ -1495,6 +1495,34 @@ html { overflow-x: hidden; }
 @media (max-width: 800px) { .modal-box.upd-box { margin: 6vh 10px; min-height: 0; border-radius: 30px; } }
 @media (prefers-reduced-motion: reduce) { .upd-aur, .upd-emb .ring, .upd-emb .halo, .upd-emb .spark, .update-body.upd .update-bar span::after, .update-body.upd .update-actions .btn-red::after { animation: none; } }
 
+/* ---- The update window, "Launch" look: deep space in Aurora's colours, the logo, a rocket that lifts off while the update installs ---- */
+.modal-box.upl-box { background: radial-gradient(120% 80% at 50% 0%, #17276f, #070b24 62%); border: 1px solid #2c3a8a; box-shadow: 0 30px 90px rgba(0,0,0,.8), 0 0 70px rgba(79,123,255,.3); }
+.upd-launch { position: relative; padding: 0; }
+.upl-stars { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.upl-in { position: relative; padding: 20px 22px 4px; text-align: center; }
+.upl-logo { display: block; margin: 0 auto 10px; height: 16px; width: auto; opacity: .95; }
+.upl-rocket { position: relative; width: 110px; height: 150px; margin: 6px auto 0; transition: transform 1.7s cubic-bezier(.5,0,.9,.4); }
+.upl-rocket svg { display: block; }
+.upl-rocket.fly { transform: translateY(-175px) scale(.8); }
+.upl-flame { position: absolute; left: 50%; bottom: -8px; width: 26px; height: 58px; margin-left: -13px; border-radius: 50% / 30% 30% 70% 70%; background: linear-gradient(180deg, #fff, #7ef0ec 30%, #4f7bff 65%, #7a5cff 85%, transparent); filter: blur(1px); animation: upl-flame .18s ease-in-out infinite alternate; transform-origin: 50% 0; }
+@keyframes upl-flame { from { transform: scaleY(.8); } to { transform: scaleY(1.25); } }
+.upl-ver { margin: 10px 0 0; font-size: 2.9rem; font-weight: 900; letter-spacing: -.045em; line-height: .95; background: linear-gradient(100deg, #fff 10%, #9ff5ee 38%, #8fb0ff 62%, #c3b2ff 90%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.upl-ver small { font-size: .4em; letter-spacing: 0; margin-right: 2px; }
+.upd-launch .upd-path { margin-top: .5rem; }
+.upl-sub { color: #b8c4f2; font-size: .9rem; line-height: 1.4; margin: .55rem 0 0; }
+.upl-nt { margin: 16px 2px 8px; text-transform: uppercase; letter-spacing: .14em; font-size: .76rem; color: #2ad4d0; }
+.upl-nt small { text-transform: none; letter-spacing: 0; }
+.upd-launch .upd-list { margin: 0; text-align: left; max-height: 30vh; }
+.upd-launch .upd-list li { border-radius: 14px; padding: 11px 12px; background: rgba(255,255,255,.07); border: 1px solid rgba(160,185,255,.18); }
+.upd-launch .upd-ic { width: 30px; height: 30px; border-radius: 50%; font-size: 14px; }
+.upd-launch .update-progress { margin: 14px 0 0; }
+.upd-launch .update-actions { padding: 16px 0 20px; }
+.upd-launch .update-msg { color: #b3bee8; text-align: center; }
+.tv .upl-ver { font-size: 4.2rem; } .tv .upl-sub, .tv .upd-launch .upd-list li { font-size: 1.15rem; } .tv .upl-nt { font-size: 1rem; } .tv .upl-logo { height: 22px; }
+.tv .upl-rocket { transition-duration: 2.2s; width: 78px; height: 106px; margin-top: 2px; } .tv .upl-rocket svg { width: 78px; height: 106px; } .tv .upl-flame { height: 42px; width: 20px; margin-left: -10px; }
+.tv .upl-in { padding-top: 12px; } .tv .upl-ver { font-size: 3.4rem; margin-top: 6px; } .tv .upd-launch .upd-list { max-height: 21vh; } .tv .upl-nt { margin-top: 10px; } .tv .upd-launch .update-actions { padding: 12px 0 16px; }
+@media (prefers-reduced-motion: reduce) { .upl-flame { animation: none; } .upl-rocket { transition: none; } }
+
 /* ---- First-time setup ---- */
 .modal-box.su-box { max-width: 760px; min-height: 0; margin: 6vh auto; border-radius: 26px; background: var(--bg-0); box-shadow: 0 24px 80px rgba(0,0,0,.75), 0 0 0 1px rgba(255,255,255,.08); }
 .su { position: relative; display: flex; flex-direction: column; min-height: min(560px, 86vh); padding: 1.1rem 1.6rem 1.3rem; background: radial-gradient(70% 45% at 8% 0%, rgba(42,212,208,.18), transparent 70%), radial-gradient(60% 45% at 100% 0%, rgba(122,92,255,.28), transparent 70%); }

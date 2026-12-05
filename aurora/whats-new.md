@@ -1,3 +1,4 @@
+- New: **a new look for the update window.** When an update is ready you now see a deep-space screen in Aurora's colours with the Aurora logo and a rocket. Press Update now and the rocket lifts off while the update downloads.
 - New (administrators): **Reseller applications.** The new Become a reseller page (aurora-streaming.org/resellers) sends each application to Admin, Inbox, where you can read it, mark it handled or delete it. Needs Aurora Guard 1.73.0.
 - New: **ratings on the Movies and TV Shows pages.** Under each poster's year you now see the star score (like ★ 7.4) and the age rating (PG-13, TV-MA and so on), when the title has them.
 - Fixed (phones): on a movie or show's details screen the title picture and the buttons (Play, Download, Trailer, Subtitles) no longer stick out over the top of the poster and get cut off. The poster now grows to hold them.
