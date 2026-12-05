@@ -226,6 +226,7 @@
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + attack); g.gain.setValueAtTime(gain, t + Math.max(attack, dur)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + rel);
     var node = osc;
     if (o.cut) { var f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(o.cut, t); if (o.cut2) f.frequency.exponentialRampToValueAtTime(o.cut2, t + (o.cutT || 1)); f.Q.value = 0.8; osc.connect(f); node = f; }
+    if (o.vib) { var lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = o.vib[0]; lg.gain.value = o.vib[1]; lfo.connect(lg); lg.connect(osc.detune); lfo.start(t); lfo.stop(t + dur + rel + 0.1); }
     node.connect(g); g.connect(pn); if (pn.pan) pn.pan.value = o.pan || 0; pn.connect(master);
     var wet = o.wet == null ? 0.5 : o.wet;
     if (wet) { var w = ac.createGain(); w.gain.value = wet; pn.connect(w); w.connect(verb); }
@@ -238,7 +239,9 @@
     var src = ac.createBufferSource(); src.buffer = buf;
     var f = ac.createBiquadFilter(); f.type = o.type; f.Q.value = o.q || 1; f.frequency.setValueAtTime(o.f0, t); f.frequency.exponentialRampToValueAtTime(o.f1, t + dur);
     var g = ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(o.gain, t + o.attack); g.gain.setValueAtTime(o.gain, t + dur); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + o.rel);
-    src.connect(f); f.connect(g); g.connect(master);
+    var node = f; src.connect(f); f.connect(g);
+    var pn = ac.createStereoPanner ? ac.createStereoPanner() : null;
+    if (pn) { pn.pan.value = o.pan || 0; g.connect(pn); pn.connect(master); } else g.connect(master);
     if (o.wet) { var w = ac.createGain(); w.gain.value = o.wet; g.connect(w); w.connect(verb); }
     src.start(t); src.stop(t + dur + o.rel + 0.1);
   }
@@ -277,6 +280,116 @@
     wide(t + 2.0, [64, 71, 75, 78, 83, 88], 1.5, { gain: 0.06, cut: 3200, cut2: 7000, cutT: 0.4, attack: 0.1, rel: 2.4, wet: 0.6, dl: 0.12 });
     arp(t, [83, 87, 90, 95, 99, 102], 2.3, 0.18);
   }
+  // ---------- holiday endings (see seasonal.js for which holiday it is) ----------
+  // the part every holiday shares: heartbeat, whoosh and the hit at 2.0 seconds
+  function intro(t) {
+    [0.15, 0.62, 1.02, 1.36, 1.64, 1.86].forEach(function (s, i) { thump(t + s, 0.2 + i * 0.04, 62); });
+    noise(t + 0.2, 1.8, { type: 'bandpass', f0: 400, f1: 8000, gain: 0.2, attack: 1.75, rel: 0.05, wet: 0.3, q: 1.3 });
+    voice(t, mhz(59), 1.9, { gain: 0.1, attack: 1.8, rel: 0.2, wet: 0.2, to: mhz(71) });
+    voice(t, mhz(71), 1.9, { type: 'triangle', gain: 0.07, attack: 1.8, rel: 0.2, wet: 0.3, to: mhz(95) });
+    thump(t + 2.0, 0.6, 50);
+    noise(t + 2.0, 0.1, { type: 'lowpass', f0: 3500, f1: 400, gain: 0.35, attack: 0.004, rel: 0.7, wet: 0.4, q: 0.6 });
+    noise(t + 2.0, 0.5, { type: 'bandpass', f0: 5000, f1: 600, gain: 0.22, attack: 0.01, rel: 1.0, wet: 0.5, q: 0.8 });
+  }
+  // instruments
+  function bell(t, m, g, pan) { // a struck bell: the note plus two inharmonic partials
+    var f = mhz(m);
+    voice(t, f, 0.02, { gain: g, attack: 0.002, rel: 1.3, pan: pan || 0, wet: 0.5, dl: 0.2 });
+    voice(t, f * 2.76, 0.02, { gain: g * 0.4, attack: 0.002, rel: 0.6, pan: pan || 0, wet: 0.5 });
+    voice(t, f * 5.4, 0.02, { gain: g * 0.18, attack: 0.002, rel: 0.25, pan: pan || 0, wet: 0.4 });
+  }
+  function pluck(t, m, g, pan, rel) {
+    var f = mhz(m);
+    voice(t, f, 0.01, { type: 'triangle', gain: g, attack: 0.003, rel: rel || 0.9, pan: pan || 0, wet: 0.3, dl: 0.1, cut: 4200, cut2: 900, cutT: 0.35 });
+    voice(t, f * 2, 0.01, { gain: g * 0.3, attack: 0.002, rel: 0.4, pan: pan || 0, wet: 0.3 });
+  }
+  function whistle(t, m, dur, g, pan) {
+    voice(t, mhz(m), dur, { gain: g, attack: 0.04, rel: 0.12, pan: pan || 0, wet: 0.35, vib: [5.5, 14] });
+    noise(t, dur, { type: 'bandpass', f0: mhz(m) * 2, f1: mhz(m) * 2, gain: g * 0.18, attack: 0.04, rel: 0.1, q: 6, wet: 0.2, pan: pan || 0 });
+  }
+  function organ(t, m, dur, g, rel) {
+    [1, 2, 3, 4, 6].forEach(function (h, i) { voice(t, mhz(m) * h, dur, { gain: g / (1 + i * 0.7), attack: 0.25, rel: rel || 1.8, wet: 0.6, dl: 0.08, vib: [5, 5] }); });
+  }
+  function pad(t, notes, dur, g) { notes.forEach(function (m, i) { voice(t, mhz(m), dur, { type: 'triangle', gain: g, attack: 0.25, rel: 2.2, pan: (i / Math.max(1, notes.length - 1) * 2 - 1) * 0.6, wet: 0.6, dl: 0.1 }); }); }
+  function line(t, seq, fn) { var x = t; seq.forEach(function (s) { if (s[0]) fn(x, s[0], s[1]); x += s[1]; }); return x; }
+
+  // ---------- the endings ----------
+  var END = {
+    xmas: function (t) {
+      // sleigh bells on every beat, then the tune on bells
+      for (var i = 0; i < 18; i++) {
+        noise(t + 0.05 + i * 0.12, 0.05, { type: 'highpass', f0: 6500, f1: 9000, gain: 0.09 + (i % 2) * 0.04, attack: 0.004, rel: 0.12, q: 1, wet: 0.25, pan: (i % 2 ? 0.5 : -0.5) });
+        voice(t + 0.05 + i * 0.12, 4200 + (i % 3) * 380, 0.01, { gain: 0.025, attack: 0.002, rel: 0.1, wet: 0.2, pan: (i % 2 ? -0.4 : 0.4) });
+      }
+      var E = 64, G = 67, C = 60, D = 62, q = 0.22;
+      line(t + 0.1, [[E, q], [E, q], [E, q * 2], [E, q], [E, q], [E, q * 2], [E, q], [G, q], [C, q * 1.4], [D, q * 0.6], [E, q * 3]], function (x, m) { bell(x, m + 12, 0.16, 0.1); bell(x, m, 0.07, -0.1); });
+      pad(t + 1.9, [48, 55, 60, 64, 71], 1.3, 0.045);
+    },
+    newyear: function (t) {
+      // fireworks: a rising whistle, a pop, a shimmer
+      [0.05, 0.55, 1.15, 1.7].forEach(function (s, i) {
+        var pan = (i % 2 ? 0.6 : -0.6);
+        voice(t + s, 900 + i * 90, 0.38, { gain: 0.05, to: 3200, attack: 0.02, rel: 0.05, pan: pan, wet: 0.3 });
+        noise(t + s + 0.4, 0.04, { type: 'lowpass', f0: 4000, f1: 300, gain: 0.3, attack: 0.002, rel: 0.5, wet: 0.5, pan: pan });
+        for (var k = 0; k < 7; k++) voice(t + s + 0.42 + k * 0.04, 2600 + Math.random() * 3000, 0.01, { gain: 0.03, attack: 0.002, rel: 0.3, pan: pan + (Math.random() - 0.5) * 0.6, wet: 0.5 });
+      });
+      var u = 0.27; // Auld Lang Syne, the opening phrase
+      line(t + 0.35, [[67, u], [72, u * 2], [72, u * 0.67], [72, u], [76, u], [74, u * 2], [72, u * 0.67], [74, u], [76, u], [72, u * 2], [72, u * 0.67], [76, u], [79, u], [81, u * 3]], function (x, m) { bell(x, m + 12, 0.15, 0.15); bell(x, m, 0.06, -0.15); });
+      pad(t + 2.7, [48, 55, 60, 64, 67], 1.2, 0.045);
+    },
+    valentine: function (t) {
+      var ch = [[48, 64, 67, 72], [45, 60, 64, 69], [41, 57, 60, 65], [43, 59, 62, 67]];
+      ch.forEach(function (c, ci) { c.slice(1).concat([c[3] + 4, c[3]]).forEach(function (m, i) { pluck(t + 0.05 + ci * 0.62 + i * 0.11, m + (i > 2 ? 0 : 0), 0.13, (i % 2 ? 0.5 : -0.5), 1.1); }); voice(t + 0.05 + ci * 0.62, mhz(c[0] - 12), 0.4, { gain: 0.08, attack: 0.01, rel: 0.6, wet: 0.2 }); });
+      pad(t + 2.4, [48, 55, 59, 64, 67], 1.4, 0.05);
+      [0.0, 0.3].forEach(function (s) { thump(t + 2.9 + s, 0.16, 70); }); // a last heartbeat
+    },
+    patrick: function (t) {
+      var e = 0.125, seq = [[81, e], [79, e], [78, e], [79, e], [78, e], [76, e], [74, e], [76, e], [78, e], [79, e], [81, e], [83, e], [81, e], [79, e], [78, e], [76, e], [78, e], [74, e], [76, e], [74, e], [71, e], [74, e * 4]];
+      line(t + 0.05, seq, function (x, m, d) { whistle(x, m, d * 0.92, 0.09, 0.1); });
+      for (var i = 0; i < 6; i++) thump(t + 0.05 + i * 0.5, 0.13, i % 2 ? 90 : 75); // bodhran
+      pad(t + 2.5, [50, 57, 62, 66, 69], 1.0, 0.045);
+    },
+    easter: function (t) {
+      var seq = [79, 83, 86, 91, 86, 83, 79, 83, 86, 91, 95, 98];
+      seq.forEach(function (m, i) { bell(t + 0.05 + i * 0.13, m + 12, 0.12, i % 2 ? 0.4 : -0.4); });
+      [0.2, 0.85, 1.5, 2.1].forEach(function (s, i) { // birds: quick up-and-down chirps
+        var pan = (i % 2 ? 0.7 : -0.7);
+        for (var k = 0; k < 3 + (i % 2); k++) { var f = 2800 + i * 300 + k * 160; voice(t + s + k * 0.09, f, 0.05, { gain: 0.04, to: f * 1.35, attack: 0.004, rel: 0.03, pan: pan, wet: 0.25 }); }
+      });
+      pad(t + 1.9, [55, 62, 67, 71, 74], 1.3, 0.045);
+    },
+    july4: function (t) {
+      for (var i = 0; i < 22; i++) noise(t + i * (0.1 - i * 0.0026), 0.03, { type: 'bandpass', f0: 2800, f1: 2200, gain: 0.1 + i * 0.008, attack: 0.002, rel: 0.05, q: 0.8, wet: 0.15, pan: 0 }); // the roll
+      var f = t + 1.4; // brass fanfare
+      [[60, 0.14], [60, 0.14], [60, 0.14], [64, 0.3], [67, 0.3], [72, 0.9]].reduce(function (x, n, i) {
+        [0, 4, 7, 12].forEach(function (iv, j) { voice(x, mhz(n[0] + iv), n[1], { type: 'sawtooth', gain: 0.045, attack: 0.02, rel: i === 5 ? 1.2 : 0.12, cut: 1500, cut2: 4200, cutT: 0.18, wet: 0.35, dl: 0.08, pan: (j - 1.5) * 0.3 });
+        });
+        return x + n[1] * 0.95;
+      }, f);
+      for (var k = 0; k < 4; k++) { var bx = t + 2.55 + k * 0.27; noise(bx, 0.05, { type: 'lowpass', f0: 3000, f1: 200, gain: 0.3, attack: 0.002, rel: 0.5, wet: 0.5, pan: (k % 2 ? 0.6 : -0.6) }); }
+      for (var j = 0; j < 40; j++) noise(t + 2.6 + Math.random() * 1.2, 0.01, { type: 'highpass', f0: 4000, f1: 6000, gain: 0.05, attack: 0.001, rel: 0.05, q: 1, wet: 0.3, pan: Math.random() * 1.6 - 0.8 }); // crackle
+    },
+    halloween: function (t) {
+      voice(t + 0.0, 380, 0.9, { type: 'sawtooth', gain: 0.05, to: 110, attack: 0.05, rel: 0.2, cut: 700, wet: 0.3 }); // a creaking door
+      noise(t + 0.0, 0.9, { type: 'bandpass', f0: 600, f1: 250, gain: 0.05, attack: 0.1, rel: 0.2, q: 6, wet: 0.2 });
+      organ(t + 0.9, 38, 1.6, 0.05); organ(t + 0.9, 45, 1.6, 0.045); organ(t + 0.9, 50, 1.6, 0.04); organ(t + 0.9, 56, 1.6, 0.03); // a dark chord with a tritone
+      voice(t + 1.1, mhz(66), 1.5, { gain: 0.07, to: mhz(78), attack: 0.4, rel: 0.5, wet: 0.7, vib: [6, 28], pan: 0.3 }); // ghostly wail
+      voice(t + 1.9, mhz(78), 1.2, { gain: 0.06, to: mhz(69), attack: 0.05, rel: 0.5, wet: 0.7, vib: [6, 30], pan: -0.3 });
+      for (var b = 0; b < 14; b++) noise(t + 1.4 + b * 0.075, 0.03, { type: 'bandpass', f0: 5200, f1: 7800, gain: 0.05, attack: 0.003, rel: 0.05, q: 4, wet: 0.2, pan: Math.sin(b) * 0.8 }); // bats
+      [76, 79, 83, 82, 79, 76, 75].forEach(function (m, i) { bell(t + 2.2 + i * 0.2, m + 12, 0.1, i % 2 ? 0.5 : -0.5); }); // music box
+      noise(t + 0.6, 2.8, { type: 'lowpass', f0: 140, f1: 90, gain: 0.12, attack: 1.2, rel: 0.6, q: 0.7, wet: 0.2 }); // distant thunder
+    },
+    thanks: function (t) {
+      var seq = [[62, 0.2], [67, 0.2], [67, 0.2], [69, 0.2], [71, 0.4], [69, 0.2], [67, 0.2], [64, 0.2], [66, 0.2], [67, 0.6], [62, 0.2], [67, 0.2], [71, 0.2], [74, 0.7]];
+      line(t + 0.05, seq, function (x, m) { pluck(x, m + 12, 0.14, 0.15, 0.9); pluck(x, m, 0.05, -0.15, 0.6); });
+      [43, 50, 55].forEach(function (m, i) { pluck(t + 0.05 + i * 0.07, m, 0.1, -0.3, 1.8); });
+      pad(t + 2.1, [43, 50, 55, 59, 62], 1.3, 0.05);
+    }
+  };
+
+  // Today's holiday ending, or null on an ordinary day (or when the viewer or admin turned the seasonal look off).
+  function holidayEnd() { try { var S = window.AuroraSeasonal, h = S && S.current(); return h && END[h] ? END[h] : null; } catch (e) { return null; } }
+  function playToday(t) { var e = holidayEnd(); if (e) { intro(t); e(t + 2.0); } else play(t); }
   var played = false;
   window.AuroraSplash = {
     // Plays the opening sound, lined up with the picture (the picture started a moment ago).
@@ -287,15 +400,15 @@
         var ctx = ac;
         if (ctx.state === 'suspended') ctx.resume();
         var lag = Math.min((performance.now() - born) / 1000, 0.6);
-        play(Math.max(ctx.currentTime + 0.02, ctx.currentTime + 0.05 - lag)); // never a start time in the past (a negative one makes Web Audio throw)
+        playToday(Math.max(ctx.currentTime + 0.02, ctx.currentTime + 0.05 - lag)); // never a start time in the past (a negative one makes Web Audio throw)
         // A browser that won't start it before the first tap: give up quietly rather than play it late.
         setTimeout(function () { if (ctx.state === 'suspended') { try { ctx.close(); } catch (e) { /* ignore */ } } }, 1500);
         document.addEventListener('visibilitychange', function () { if (document.hidden) { try { ctx.close(); } catch (e) { /* ignore */ } } }, { once: true });
       } catch (e) { /* no audio support */ }
     },
     // For tests: the sound rendered offline.
-    render: function () {
-      ac = new OfflineAudioContext(2, 44100 * 7, 44100); setup(); play(0.05);
+    render: function (hol) {
+      ac = new OfflineAudioContext(2, 44100 * 7, 44100); setup(); if (hol && END[hol]) { intro(0.05); END[hol](2.05); } else play(0.05);
       return ac.startRendering().then(function (b) { ac = null; return b; });
     },
   };
