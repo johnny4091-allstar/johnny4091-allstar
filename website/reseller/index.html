@@ -393,6 +393,9 @@ html[data-theme="day"] .lookbtn { background:#fff; color:#1a2750; border-color:#
 }
 @media (prefers-reduced-motion:reduce) { .bb { transition:none; } }
 
+  .btn[disabled], .toggle input:disabled + * { opacity:.5; cursor:not-allowed; }
+  #tl-card .callout { margin-bottom:12px; }
+  .reqtag { display:inline-block; font:700 .62rem 'Inter',sans-serif; letter-spacing:.07em; text-transform:uppercase; background:#ffe1e6; color:#b01f3b; border-radius:999px; padding:2px 8px; margin-left:4px; vertical-align:1px; }
 </style>
 </head>
 <body>
@@ -595,9 +598,10 @@ html[data-theme="day"] .lookbtn { background:#fff; color:#1a2750; border-color:#
           <div><label for="sn">Their name</label><input id="sn" maxlength="60" placeholder="e.g. Dave's Streams" autocomplete="off"></div>
           <div><label for="su">Login username</label><input id="su" maxlength="32" placeholder="e.g. dave_s" autocomplete="off"></div>
           <div><label for="sp">Password</label><div class="row"><input id="sp" placeholder="Leave blank to make one" autocomplete="off"><button class="btn gray" id="sgp" type="button">Make</button></div></div>
-          <div><label for="sc">Credits to send them <span style="font-weight:400;color:var(--dim)">(you have <span id="scmax">0</span>)</span></label><input id="sc" type="number" min="0" inputmode="numeric" placeholder="0"></div>
+          <div><label for="sc">Credits to send them <span class="reqtag">Required</span> <span style="font-weight:400;color:var(--dim)">(you have <span id="scmax">0</span>, send at least <span id="scmin">2</span>)</span></label><input id="sc" type="number" min="1" inputmode="numeric" placeholder="0" aria-describedby="scnote"></div>
           <div class="full"><label for="sk">Contact <span style="font-weight:400;color:var(--dim)">(optional)</span></label><input id="sk" maxlength="100" placeholder="Phone, email or a note to yourself"></div>
         </div>
+        <p class="callout" id="scnote">A sub-reseller is only made together with credits. Nothing is created until you send at least <b id="scmin2">2</b> credits.</p>
         <p class="callout">They can sell the same plans you can. They can't add sub-resellers of their own.</p>
         <button class="btn red" id="subadd" type="button" style="margin-top:16px">Create sub-reseller</button>
         <p class="msg err" id="suberr" role="alert" hidden></p>
@@ -938,8 +942,9 @@ html[data-theme="day"] .lookbtn { background:#fff; color:#1a2750; border-color:#
     $('subsec').hidden = !me.canAddSubs; $('askcard').hidden = !!me.parent;
     renderExt(); if (!$('nfields').children.length || !$('nchan').__painted) { $('nchan').__painted = true; paintNotify(); } else { $('ntest').disabled = !(me.notify && me.notify.type); $('noff').hidden = !(me.notify && me.notify.type); }
     if (me.parent) $('who').textContent = me.name + ' (sub-reseller of ' + me.parent + ')';
-    if (me.canAddSubs) { $('scmax').textContent = me.credits; renderSubs(); }
-    $('trialnote').textContent = 'A free trial costs nothing (' + (me.trialsUnlimited ? 'no daily limit for you' : 'you have ' + me.trialsLeft + ' left today') + ').';
+    if (me.canAddSubs) { $('scmax').textContent = me.credits; $('scmin').textContent = me.subMinCredits || 2; $('scmin2').textContent = me.subMinCredits || 2; renderSubs(); }
+    $('trialnote').textContent = me.trialsBlocked ? 'Free trials are paused: you have no credits left. Add credits to start trials again.' : 'A free trial costs nothing (' + (me.trialsUnlimited ? 'no daily limit for you' : 'you have ' + me.trialsLeft + ' left today') + ').';
+    if (!me.staff) { $('trial').disabled = !!me.trialsBlocked; if (me.trialsBlocked) $('trial').checked = false; }
     var keepPlan = $('plan').value; $('plan').innerHTML = planOptions(); if (keepPlan) $('plan').value = keepPlan;
     if (me.request) { $('askmsg').hidden = false; $('askmsg').className = 'msg ok'; $('askmsg').textContent = 'Your request for ' + me.request.amount + ' credits is waiting.'; $('askbtn').disabled = true; } else { $('askbtn').disabled = false; }
     chips(); lblChips();
@@ -1599,10 +1604,10 @@ html[data-theme="day"] .lookbtn { background:#fff; color:#1a2750; border-color:#
   $('subtoggle').onclick = function () { var f = $('subform'); f.hidden = !f.hidden; $('subtoggle').textContent = f.hidden ? '+ Add a sub-reseller' : 'Close'; };
   $('sgp').onclick = function () { $('sp').value = gen(); };
   $('subadd').onclick = function () {
-    var u = $('su').value.trim(), name = $('sn').value.trim(), err = $('suberr'), n = $('sc').value === '' ? 0 : Number($('sc').value);
+    var u = $('su').value.trim(), name = $('sn').value.trim(), err = $('suberr'), n = $('sc').value === '' ? 0 : Number($('sc').value), minc = (me && me.subMinCredits) || 2;
     if (!name) return msg(err, 'Give the sub-reseller a name.', 'err');
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{2,31}$/.test(u)) return msg(err, 'The username must be 3 to 32 letters, numbers, dots, dashes or underscores.', 'err');
-    if (!Number.isInteger(n) || n < 0) return msg(err, 'Credits must be a whole number from 0 up.', 'err');
+    if (!Number.isInteger(n) || n < minc) return msg(err, 'Send at least ' + minc + ' credits with a new sub-reseller. It can not be created without them.', 'err');
     if (me && n > me.credits) return msg(err, 'You have ' + me.credits + ' credits, so you can not send ' + n + '.', 'err');
     var pw = $('sp').value.trim(); if (pw && pw.length < 6) return msg(err, 'The password must be at least 6 characters.', 'err');
     if (busy) return; busy = true; msg(err, '', 'err'); $('subadd').disabled = true;
@@ -1768,7 +1773,7 @@ html[data-theme="day"] .lookbtn { background:#fff; color:#1a2750; border-color:#
       '<p class="sub">Share this link. Anyone who opens it can start a free trial that lands in your customer list, with no work from you. ' + (tl.unlimited ? 'You have no daily limit on free trials' : 'Each trial uses one of your ' + (tl.limit || 5) + ' free trials a day') + ', and the same person can not use one email twice.</p>' +
       (tl.code ? '<div class="code"><input id="tl-url" readonly value="' + esc(trialUrl(tl.code)) + '" aria-label="Your trial link"><button class="btn gray sm" id="tl-copy" type="button">Copy</button></div>' : '') +
       '<p class="meta" style="margin:8px 0 12px">' + (tl.made || 0) + ' trials started with your link · ' + (tl.today || 0) + (tl.unlimited ? ' started today' : ' of ' + (tl.limit || 5) + ' daily trials used today') + '</p>' +
-      '<div class="row" style="flex-wrap:wrap"><button class="btn ' + (tl.on ? 'line' : 'red') + '" id="tl-on" type="button">' + (tl.on ? 'Switch off' : (tl.code ? 'Switch on' : 'Create my trial link')) + '</button>' + (tl.code ? '<button class="btn line" id="tl-new" type="button">Make a new link</button>' : '') + '</div><p class="msg" id="tl-msg" role="status" hidden></p>';
+      (tl.paused ? '<p class="callout" role="status"><b>Paused: you have no credits left.</b> Your trial link does not start new trials until you add credits again.</p>' : '') + '<div class="row" style="flex-wrap:wrap"><button class="btn ' + (tl.on ? 'line' : 'red') + '" id="tl-on" type="button"' + (tl.paused && !tl.on ? ' disabled' : '') + '>' + (tl.on ? 'Switch off' : (tl.code ? 'Switch on' : 'Create my trial link')) + '</button>' + (tl.code ? '<button class="btn line" id="tl-new" type="button">Make a new link</button>' : '') + '</div><p class="msg" id="tl-msg" role="status" hidden></p>';
     var pc = me.pageCode || '';
     $('pg-card').innerHTML = '<div class="sec-h"><h2>Your customer page</h2></div><p class="sub">A page with your name on it. When your customers open this link they see your business name, your welcome text and how to reach you, on the sign-in page (where they see when their plan ends and ask to renew) and on the setup guide. Set your name and contact details in Settings.</p>' +
       (pc ? '<p class="sub" style="margin-top:-6px">Their app can use it too: on the sign-in screen they choose <b>Have a code from your reseller?</b> and type <b>' + esc(pc) + '</b>.</p>' : '') +
