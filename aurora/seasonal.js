@@ -172,7 +172,7 @@
     if (!L || !nav) return;
     if (L.lights) { // a TV gets the lights too, standing still
       var row = document.createElement('div');
-      row.className = 'seasonal-lights' + (still ? ' still' : '');
+      row.className = 'seasonal-lights' + (reduced ? ' still' : ''); // blinks on a TV too: it is only a cheap fade
       row.setAttribute('aria-hidden', 'true');
       var html = '';
       for (var i = 0; i < 18; i++) { var c = L.lights[i % L.lights.length]; html += '<i style="background:' + c + ';box-shadow:0 0 6px ' + c + ';animation-delay:' + ((i % 5) * 0.3) + 's"></i>'; }
