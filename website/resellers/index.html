@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en" data-theme="day">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Become an Aurora reseller</title>
+<meta name="description" content="Sell Aurora and keep the profit. Credits are $7 for every 2 credits. Add customers in a minute, set your own prices, and give free trials.">
+<meta name="theme-color" content="#070c1c">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<script>try{var t=localStorage.getItem('aurora.theme')||localStorage.getItem('aurora.resTheme')||'day';document.documentElement.setAttribute('data-theme',t==='dark'?'dark':'day')}catch(e){}</script>
+<script src="/config.js"></script>
+<style>@font-face{font-family:'Inter';src:url('/assets/fonts/inter-variable.woff2') format('woff2');font-weight:100 900;font-display:swap}
+
+/* Concept: a public "become a reseller" page for aurora-streaming.org/resellers, in the same look as the main site (dark aurora hero, light Daylight sections, gradient buttons). Credits: $7 per 2 credits. */
+:root{--bg:#f2f6ff;--card:#fff;--fg:#0f1a3a;--mut:#4b5a85;--dim:#7482a8;--line:#d7e0f5;--accent:#0b8fa0;--blue:#2f63e8;--green:#12a150;--amber:#b7791f;--grad:linear-gradient(100deg,#18b6d6 0%,#4f7bff 55%,#7a5cff 100%);--shadow:0 8px 24px rgba(37,62,130,.10);--font:'Inter','Helvetica Neue',Arial,sans-serif;color-scheme:light}
+html[data-theme="dark"]{--bg:#070c1c;--card:#0e1530;--fg:#fff;--mut:#b9c3ea;--dim:#8f9bc4;--line:#232f58;--accent:#2ad4d0;--blue:#7ea1ff;--green:#46d369;--amber:#ffd479;--shadow:none;color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 var(--font);-webkit-font-smoothing:antialiased;padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+h1,h2,h3,p,ul,ol{margin:0}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.wrap{max-width:1100px;margin:0 auto;padding-inline:max(16px,4vw)}
+/* hero (always dark, like the main site) */
+.hero{position:relative;background:#070c1c;color:#fff;overflow:hidden;padding-bottom:70px}
+.hero:before{content:"";position:absolute;inset:0;background:radial-gradient(60% 70% at 70% 0%,rgba(79,123,255,.55),transparent 70%),radial-gradient(50% 60% at 20% 10%,rgba(24,182,214,.45),transparent 70%),radial-gradient(60% 50% at 50% 100%,rgba(122,92,255,.35),transparent 70%)}
+.hero:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(100deg,transparent 0 60px,rgba(255,255,255,.035) 60px 62px)}
+.hero .wrap{position:relative;z-index:1}
+.nav{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 0}
+.pill{display:flex;align-items:center;gap:4px;background:rgba(12,19,44,.76);border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:6px 8px 6px 20px;backdrop-filter:blur(8px)}
+.logo{font-weight:800;letter-spacing:.3em;font-size:18px;margin-right:10px}
+.pill a{text-decoration:none;font-weight:600;font-size:14px;padding:8px 14px;border-radius:999px;color:#e6e9f7}.pill a:hover{background:rgba(255,255,255,.1)}.pill a.on{background:#fff;color:#0f1a3a}
+@media(max-width:760px){.pill a:not(.on){display:none}.pill{padding-left:16px}}
+.btn{font:700 15px var(--font);border:0;border-radius:6px;padding:13px 24px;min-height:46px;color:#fff;background:var(--grad);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;text-shadow:0 1px 2px rgba(0,0,0,.25)}
+.btn.sm{padding:10px 18px;min-height:40px;font-size:14px}
+.btn.gray{background:rgba(120,130,160,.55);text-shadow:none}
+.btn.line{background:var(--card);color:var(--fg);border:1px solid var(--line);text-shadow:none}
+.btn:hover{filter:brightness(1.1)}
+.hero-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:30px;align-items:center;padding-top:50px}
+@media(max-width:860px){.hero-grid{grid-template-columns:1fr;padding-top:26px}}
+.hero h1{font-size:clamp(36px,6vw,64px);font-weight:800;line-height:1.05;letter-spacing:-.01em;text-shadow:0 4px 30px rgba(0,0,0,.4)}
+.hero h1 em{font-style:normal;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p.lead{color:#d7dcf3;margin-top:16px;max-width:52ch;font-size:18px}
+.cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:24px}
+.bullets{display:flex;gap:18px;flex-wrap:wrap;margin-top:22px;padding:0;list-style:none;color:#cfd6f5;font-size:14px}
+.bullets li:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-right:8px;vertical-align:1px}
+.price-card{background:rgba(12,19,44,.8);border:1px solid rgba(255,255,255,.16);border-radius:22px;padding:26px;backdrop-filter:blur(10px);box-shadow:0 30px 60px rgba(0,0,0,.4)}
+.price-card small{letter-spacing:.14em;text-transform:uppercase;font-weight:700;color:#9fe8e5;font-size:11px}
+.price-card .big{font-size:64px;font-weight:800;line-height:1;margin:8px 0 2px}.price-card .big span{font-size:20px;font-weight:600;color:#cfd6f5}
+.price-card p{color:#cfd6f5;font-size:15px}
+.price-card ul{margin:16px 0 0;padding:0;list-style:none;display:grid;gap:8px;font-size:14.5px;color:#e6e9f7}
+.price-card li:before{content:"\2713";color:#46d369;font-weight:800;margin-right:8px}
+section{padding:64px 0 0}
+h2.t{font-size:clamp(24px,3.4vw,32px);font-weight:800}
+p.sub{color:var(--mut);margin-top:6px;max-width:64ch}
+/* credit calculator */
+.calc{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.9fr);gap:18px;margin-top:22px}
+@media(max-width:860px){.calc{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:22px;box-shadow:var(--shadow)}
+.packs{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin-top:12px}
+.pack{all:unset;box-sizing:border-box;cursor:pointer;border:2px solid var(--line);border-radius:14px;padding:12px;text-align:center;background:var(--card)}
+.pack b{display:block;font-size:22px}.pack span{color:var(--mut);font-size:13px}
+.pack[aria-pressed="true"]{border-color:var(--blue);box-shadow:0 0 0 3px rgba(47,99,232,.15)}
+.pack:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.pack i{display:inline-block;font:700 10px var(--font);letter-spacing:.06em;text-transform:uppercase;background:var(--grad);color:#fff;border-radius:999px;padding:2px 8px;margin-top:4px;font-style:normal}
+.field label{display:block;font-weight:700;font-size:13px;margin:14px 0 6px}
+.field input,.field select,.field textarea{width:100%;min-height:46px;border-radius:10px;border:1px solid #c9d4f0;background:var(--bg);color:var(--fg);padding:10px 12px;font:inherit}
+.field textarea{min-height:96px}
+.stepper{display:flex;align-items:center;gap:10px;margin-top:10px}
+.stepper button{all:unset;cursor:pointer;width:46px;height:46px;border-radius:12px;border:1px solid var(--line);display:grid;place-items:center;font-size:22px;font-weight:700;background:var(--card)}
+.stepper button:focus-visible{outline:2px solid var(--accent)}
+.stepper output{flex:1;text-align:center;font-size:28px;font-weight:800;font-variant-numeric:tabular-nums}
+.sum{display:grid;gap:10px}
+.sum .row{display:flex;justify-content:space-between;gap:12px;padding-bottom:10px;border-bottom:1px solid var(--line);font-size:15px}
+.sum .row span{color:var(--mut)}
+.sum .total{font-size:44px;font-weight:800;line-height:1}
+.sum small{color:var(--dim);font-size:13px}
+/* how credits work */
+.cols3{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px;margin-top:20px}
+.ex{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;box-shadow:var(--shadow)}
+.ex h3{font-size:15px;color:var(--mut);font-weight:600}.ex .n{font-size:34px;font-weight:800;margin:4px 0}.ex .n span{font-size:15px;color:var(--mut);font-weight:600}
+.ex p{color:var(--mut);font-size:14px}
+.ex .chip{display:inline-block;margin-top:8px;font:700 12px var(--font);background:rgba(18,161,80,.12);color:#0e7a3d;border-radius:999px;padding:3px 10px}
+html[data-theme="dark"] .ex .chip{color:#7ee2a8}
+/* feature cards */
+.feats{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-top:20px}
+.feat{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px}
+.feat small{letter-spacing:.12em;text-transform:uppercase;color:var(--accent);font-weight:700;font-size:11px}
+.feat h3{font-size:17px;margin:4px 0}.feat p{color:var(--mut);font-size:14.5px}
+/* steps */
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:20px;counter-reset:s;padding:0;list-style:none}
+.steps li{counter-increment:s;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px 18px 18px 64px;position:relative}
+.steps li:before{content:counter(s);position:absolute;left:16px;top:16px;width:36px;height:36px;border-radius:50%;background:var(--grad);color:#fff;font-weight:800;display:grid;place-items:center}
+.steps b{display:block}.steps span{color:var(--mut);font-size:14.5px}
+/* apply */
+.apply{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:22px;align-items:start}
+@media(max-width:860px){.apply{grid-template-columns:1fr}}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:520px){.two{grid-template-columns:1fr}}
+.ok{display:none;border-left:3px solid var(--green);background:rgba(18,161,80,.1);border-radius:0 12px 12px 0;padding:12px 14px;margin-top:14px}
+.ok.on{display:block}
+/* faq */
+.faq{margin-top:18px;display:grid;gap:8px}
+.faq details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:2px 18px}
+.faq summary{cursor:pointer;font-weight:700;padding:15px 0;list-style:none;display:flex;justify-content:space-between;gap:12px}
+.faq summary::after{content:"+";color:var(--dim);font-size:22px;line-height:1}.faq details[open] summary::after{content:"\2212"}
+.faq p{color:var(--mut);padding:0 0 15px}
+footer{margin-top:70px;border-top:1px solid var(--line);padding:22px 0 50px;color:var(--dim);font-size:14px;display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap}
+footer a{color:var(--mut);margin-right:14px}
+.note{margin:18px 0 0;padding:12px 16px;border-radius:14px;background:rgba(47,99,232,.08);border:1px solid var(--line);font-size:14px;color:var(--mut)}
+.pnote{background:#fff7e0;color:#6b4e00;border:1px solid #f0d58a;border-radius:12px;padding:10px 14px;font-size:13.5px;margin:12px 0 0}
+html[data-theme="dark"] .pnote{background:#2a2410;color:#ffe08a;border-color:#5a4a14}
+
+.hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+.err{display:none;margin-top:12px;color:#b01f3b;font-weight:600;font-size:14px}.err.on{display:block}
+html[data-theme="dark"] .err{color:#ff9aa9}
+</style>
+</head>
+<body>
+
+<header class="hero">
+<div class="wrap">
+  <div class="nav">
+    <div class="pill"><span class="logo">AURORA</span><a href="/">Aurora</a><a class="on" href="#top">Resellers</a><a href="#prices">Prices</a><a href="#how">How it works</a><a href="#features">What you get</a><a href="#faq">FAQ</a></div>
+    <a class="btn sm" href="#apply">Apply now</a>
+  </div>
+  <div class="hero-grid" id="top">
+    <div>
+      <h1>Sell Aurora.<br><em>Keep the profit.</em></h1>
+      <p class="lead">Become an Aurora reseller. Buy credits at a low fixed price, add your own customers in a minute, and set your own prices. We run the streaming, you run the customers.</p>
+      <div class="cta"><a class="btn" href="#apply">Apply to become a reseller</a><a class="btn gray" href="/reseller/">Reseller sign in</a></div>
+      <ul class="bullets"><li>$7 for every 2 credits</li><li>No monthly fee</li><li>Your own prices</li><li>Free trials for new customers</li></ul>
+    </div>
+    <div class="price-card" aria-label="Credit price">
+      <small>Reseller credits</small>
+      <div class="big">$7 <span>for 2 credits</span></div>
+      <p>That is $3.50 a credit, always. The price is the same for every pack, and it does not go up as you grow.</p>
+      <ul><li>1 credit = 1 connection for 1 month</li><li>Credits are used only when you add or renew a customer</li><li>Your panel works on a phone, tablet or computer</li></ul>
+    </div>
+  </div>
+</div>
+</header>
+
+<main class="wrap">
+<section id="prices">
+  <h2 class="t">Simple credit prices</h2>
+  <p class="sub">Pick how many credits to start with. It is the same price per credit for every size.</p>
+  <div class="calc">
+    <div class="card">
+      <b>Choose a starter pack</b>
+      <div class="packs" id="packs"></div>
+      <div class="field"><label for="cr">Or type your own number (even numbers)</label>
+        <div class="stepper"><button type="button" id="minus" aria-label="2 fewer credits">−</button><output id="cr" aria-live="polite">20</output><button type="button" id="plus" aria-label="2 more credits">+</button></div></div>
+    </div>
+    <div class="card sum" aria-live="polite">
+      <div class="row"><span>Credits</span><b id="s-cr">20</b></div>
+      <div class="row"><span>Price per credit</span><b>$3.50</b></div>
+      <div class="row"><span>Pays for (2 connections each)</span><b id="s-cust"></b></div>
+      <div><small>You pay</small><div class="total" id="s-total">$70</div></div>
+      <a class="btn" href="#apply" style="margin-top:6px">Apply with this pack</a>
+      <small>Your credits are added after you apply and we confirm. Prices in US dollars.</small>
+    </div>
+  </div>
+</section>
+
+<section id="how">
+  <h2 class="t">How credits work</h2>
+  <p class="sub">1 credit is one connection (one screen playing at the same time) for one month. A plan costs its connections times its months in credits.</p>
+  <div class="cols3">
+    <div class="ex"><h3>1 Month plan, 2 connections</h3><div class="n">2 credits <span>= $7 to you</span></div><p>A customer who pays $35 a month.</p><span class="chip">You keep $28</span></div>
+    <div class="ex"><h3>2 Months plan, 4 connections</h3><div class="n">8 credits <span>= $28 to you</span></div><p>A customer who pays $55 for two months.</p><span class="chip">You keep $27</span></div>
+    <div class="ex"><h3>Free 2-day trial</h3><div class="n">0 credits</div><p>Give new customers a free trial so they can try it. It costs you nothing.</p><span class="chip">Costs you $0</span></div>
+  </div>
+  <p class="sub" style="margin-top:14px">The "you keep" numbers are an example using Aurora's current $35 and $55 plans. You set your own prices.</p>
+</section>
+
+<section id="features">
+  <h2 class="t">What you get</h2>
+  <p class="sub">The reseller panel is built for a phone, so you can run it from anywhere.</p>
+  <div class="feats">
+    <div class="feat"><small>Customers</small><h3>Add and renew in a minute</h3><p>Make an account, get a ready-to-send login message, and renew with one tap. Import many customers at once.</p></div>
+    <div class="feat"><small>Money</small><h3>See what you earn</h3><p>Record payments, see who owes you and track your income and credits.</p></div>
+    <div class="feat"><small>Reminders</small><h3>Renewals without chasing</h3><p>Customers get a reminder in their app before they end. You get a list of who is due.</p></div>
+    <div class="feat"><small>Trials</small><h3>Free trials that cost nothing</h3><p>Send a trial link to someone who asked. Turn them into a paying customer later.</p></div>
+    <div class="feat"><small>Support</small><h3>Fix problems fast</h3><p>See the customer's health, devices and any problems, and send them a message.</p></div>
+    <div class="feat"><small>Growth</small><h3>Helpers and sub-resellers</h3><p>Give someone helper access, or add your own sub-resellers.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2 class="t">Start in four steps</h2>
+  <ol class="steps">
+    <li><b>Apply</b><span>Tell us a little about you. It takes a minute.</span></li>
+    <li><b>Buy credits</b><span>Pay for your starter pack at $7 for 2 credits.</span></li>
+    <li><b>Get your login</b><span>We set up your reseller account and send you the sign-in.</span></li>
+    <li><b>Add customers</b><span>Add your first customer, or send a free trial link.</span></li>
+  </ol>
+</section>
+
+<section id="apply">
+  <div class="apply">
+    <div>
+      <h2 class="t">Apply to become a reseller</h2>
+      <p class="sub">Tell us about you and how many customers you expect. We reply by email or message, and then you can buy your first credits.</p>
+      <p class="note">Already a reseller? <a href="/reseller/" style="font-weight:700">Sign in to your panel</a>. Read the <a href="/rules/" style="font-weight:700">reseller rules</a> first if you like.</p>
+    </div>
+    <form class="card" id="form" novalidate>
+      <input class="hp" type="text" name="website" id="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <div class="two">
+        <div class="field"><label for="a1">Your name</label><input id="a1" autocomplete="name" required></div>
+        <div class="field"><label for="a2">Business name (optional)</label><input id="a2"></div>
+      </div>
+      <div class="two">
+        <div class="field"><label for="a3">Email</label><input id="a3" type="email" autocomplete="email" required></div>
+        <div class="field"><label for="a4">Phone or WhatsApp (optional)</label><input id="a4" type="tel" autocomplete="tel"></div>
+      </div>
+      <div class="two">
+        <div class="field"><label for="a5">Credits you want to start with</label><select id="a5"><option>2</option><option>10</option><option selected>20</option><option>50</option><option>100</option><option>More than 100</option></select></div>
+        <div class="field"><label for="a6">How many customers do you expect?</label><select id="a6"><option>1 to 10</option><option>10 to 50</option><option>50 or more</option></select></div>
+      </div>
+      <div class="field"><label for="a7">Anything else? (optional)</label><textarea id="a7"></textarea></div>
+      <label class="field" style="display:flex;gap:10px;align-items:flex-start;font-weight:500;margin-top:14px"><input type="checkbox" id="a8" style="width:20px;min-height:20px;margin-top:3px"> <span>I have read the <a href="/rules/" target="_blank" rel="noopener">reseller rules</a> and agree to them.</span></label>
+      <button class="btn" type="submit" id="send" style="margin-top:16px;width:100%">Send my application</button>
+      <div class="ok" id="ok" role="status"><b>Thank you.</b> We got your application and will reply by email soon.</div>
+      <div class="err" id="bad" role="alert">Please fill in your name and email, and tick the box.</div>
+    </form>
+  </div>
+</section>
+
+<section id="faq">
+  <h2 class="t">Questions resellers ask</h2>
+  <div class="faq">
+    <details><summary>How much do credits cost?</summary><p>$7 for every 2 credits, which is $3.50 a credit. The price per credit is the same for every pack.</p></details>
+    <details><summary>What can 1 credit do?</summary><p>One credit is one connection for one month. A 1 Month plan with 2 connections uses 2 credits. A 2 Months plan with 4 connections uses 8 credits.</p></details>
+    <details><summary>When are credits used?</summary><p>Only when you add or renew a customer. Free trials cost no credits, but you need to have credits to start one: when you run out, new trials stop until you add more.</p></details>
+    <details><summary>What do I charge my customers?</summary><p>That is up to you. You set your own prices and keep the difference.</p></details>
+    <details><summary>How do I pay?</summary><p>After you apply we tell you how to pay for your first credits. Payment details are agreed directly with us and are never taken inside the app.</p></details>
+    <details><summary>How many credits do I need to start?</summary><p>You can start with as few as 2 credits ($7). Start with what you need and add more whenever you like.</p></details>
+    <details><summary>Can I have sub-resellers?</summary><p>Yes. Your own sub-resellers get their own panel. When you add one you send them credits from your balance at the same time: a sub-reseller can not be created without credits.</p></details>
+    <details><summary>Are there rules?</summary><p>Yes. A few simple rules keep Aurora fair for everyone. You read and agree to them in your panel, and we show them again when they change. You can <a href="/rules/">read them here</a>.</p></details>
+    <details><summary>Can I give customers a free trial?</summary><p>Yes. Free trials cost no credits and you can share a trial link. There is a daily limit so trials stay for people who really asked.</p></details>
+  </div>
+</section>
+
+<footer><span>AURORA · Where streaming is possible</span><span><a href="/">Home</a><a href="/rules/">Reseller rules</a><a href="/reseller/">Reseller sign in</a></span></footer>
+</main>
+
+<script>
+const $=(s,r=document)=>r.querySelector(s);
+const PACKS=[[2,''],[10,''],[20,'Popular'],[50,''],[100,'']];
+let credits=20;
+const money=n=>'$'+(Number.isInteger(n)?n:n.toFixed(2));
+function paint(){
+  $('#packs').innerHTML=PACKS.map(([n,t])=>`<button class="pack" data-n="${n}" aria-pressed="${n===credits}"><b>${n}</b><span>credits</span><div style="margin-top:4px;font-weight:700">${money(n/2*7)}</div>${t?`<i>${t}</i>`:''}</button>`).join('');
+  $('#cr').textContent=credits;$('#s-cr').textContent=credits;
+  $('#s-total').textContent=money(credits/2*7);
+  const m=credits/2;$('#s-cust').textContent=`${m} customer-month${m===1?'':'s'}`;
+  $('#a5').value=PACKS.some(p=>p[0]===credits)?String(credits):'More than 100';
+}
+document.addEventListener('click',e=>{
+  const p=e.target.closest('.pack');if(p){credits=+p.dataset.n;paint();return}
+  if(e.target.closest('#plus')){credits=Math.min(10000,credits+2);paint();return}
+  if(e.target.closest('#minus')){credits=Math.max(2,credits-2);paint();return}
+});
+$('#form').addEventListener('submit',e=>{e.preventDefault();
+  const bad=$('#bad'),okb=$('#ok'),btn=$('#send');okb.classList.remove('on');
+  const name=$('#a1').value.trim(),email=$('#a3').value.trim();
+  if(name.length<2||!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)||!$('#a8').checked){bad.textContent='Please fill in your name and email, and tick the box.';bad.classList.add('on');return}
+  const G=String((window.AURORA_SITE||{}).guardUrl||'').replace(/\/+$/,'');
+  if(!G){bad.textContent='Applications are not open right now. Please try again later.';bad.classList.add('on');return}
+  bad.classList.remove('on');btn.disabled=true;btn.textContent='Sending\u2026';
+  fetch(G+'/reseller-apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,business:$('#a2').value.trim(),email,phone:$('#a4').value.trim(),credits:$('#a5').value,customers:$('#a6').value,note:$('#a7').value.trim(),agree:true,website:$('#hp').value})})
+   .then(r=>r.json().catch(()=>({})).then(j=>({s:r.status,j})))
+   .then(({s,j})=>{btn.disabled=false;btn.textContent='Send my application';
+     if(s===200){okb.classList.add('on');$('#form').reset();paint();return}
+     bad.textContent=j.error||'Something went wrong. Please try again.';bad.classList.add('on')})
+   .catch(()=>{btn.disabled=false;btn.textContent='Send my application';bad.textContent='Could not reach Aurora. Check your connection and try again.';bad.classList.add('on')});
+});
+paint();
+</script>
+</body>
+</html>

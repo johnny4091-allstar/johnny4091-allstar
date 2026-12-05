@@ -9313,13 +9313,18 @@
         <div class="m-actions"><a class="btn btn-white" href="#/admin?tab=support">Open support messages</a></div></section>`;
       return;
     }
-    let inbox, reqs, tickets;
-    try { [inbox, reqs, tickets] = await Promise.all([guard('/admin-inbox'), guard('/credit-requests').catch((e) => { if (e.status === 423) return { requests: [], locked: true }; throw e; }), guard('/support')]); } catch (e) { if (isCurrent()) body.innerHTML = `<section class="admin-card"><h2>Inbox</h2><p class="live-result bad">${guardTooOld(e, 'the Inbox')}</p></section>`; return; }
+    let inbox, reqs, tickets, apps = { apps: [] };
+    try { [inbox, reqs, tickets, apps] = await Promise.all([guard('/admin-inbox'), guard('/credit-requests').catch((e) => { if (e.status === 423) return { requests: [], locked: true }; throw e; }), guard('/support'), guard('/reseller-apps').catch((e) => (e.status === 423 ? { apps: [], locked: true } : { apps: [] }))]); } catch (e) { if (isCurrent()) body.innerHTML = `<section class="admin-card"><h2>Inbox</h2><p class="live-result bad">${guardTooOld(e, 'the Inbox')}</p></section>`; return; }
     if (!isCurrent()) return;
     const pending = reqs.requests.filter((x) => x.status === 'pending');
     const open = tickets.tickets.filter((t) => t.status === 'open');
     body.innerHTML = `
-      <div class="stat-grid">${statTile('Waiting for you', inbox.total, '', inbox.total ? 'bad' : '')}${statTile('Credit requests', inbox.creditRequests, '')}${statTile('Support messages', inbox.tickets, 'not answered')}${statTile('Time requests', inbox.extensions, 'customers')}</div>
+      <div class="stat-grid">${statTile('Waiting for you', inbox.total, '', inbox.total ? 'bad' : '')}${statTile('Credit requests', inbox.creditRequests, '')}${statTile('Reseller applications', inbox.applications || 0, 'new', inbox.applications ? 'bad' : '')}${statTile('Support messages', inbox.tickets, 'not answered')}${statTile('Time requests', inbox.extensions, 'customers')}</div>
+      <section class="admin-card" data-apps><h2>Reseller applications <small>From the Become a reseller page</small></h2>${apps.locked ? '<p class="muted">Applications are behind the Admin PIN. Open <a href="#/admin?tab=resellers">Resellers</a> and enter it to see them.</p>' : ''}
+        <div class="admin-list">${(apps.apps || []).map((x) => `<div class="admin-row" data-app="${esc(x.id)}"><div class="admin-row-main"><strong>${esc(x.name)}</strong>${x.business ? ' · ' + esc(x.business) : ''} <span class="pill${x.status === 'new' ? ' warn' : ''}">${x.status === 'new' ? 'New' : 'Handled'}</span>
+          <div class="muted"><a href="mailto:${esc(x.email)}">${esc(x.email)}</a>${x.phone ? ' · ' + esc(x.phone) : ''} · ${esc(timeAgo(x.at))}</div>
+          <div class="muted">Wants ${esc(x.credits || '?')} credits to start · expects ${esc(x.customers || '?')} customers${x.note ? ' · "' + esc(x.note) + '"' : ''}</div></div>
+          <div class="plan-actions"><button class="btn btn-white" data-app-done>${x.status === 'new' ? 'Mark handled' : 'Mark new'}</button><button class="btn btn-gray" data-app-del>Delete</button></div></div>`).join('') || (apps.locked ? '' : '<p class="muted">No applications yet.</p>')}</div></section>
       <section class="admin-card"><h2>Credit requests</h2>${reqs.locked ? '<p class="muted">Credit requests are behind the Admin PIN. Open <a href="#/admin?tab=resellers">Resellers</a> and enter it to see them.</p>' : ''}<div class="admin-list">${pending.map((x) => `<div class="admin-row" data-req="${esc(x.id)}"><div class="admin-row-main"><strong>${esc(x.resellerName)}</strong> wants ${esc(creditsWord(x.amount))}
           <div class="muted">${x.note ? '"' + esc(x.note) + '" · ' : ''}has ${x.balance} now · ${esc(timeAgo(x.at))}</div></div>
           <div class="plan-actions"><button class="btn btn-white" data-ok>Approve ${x.amount}</button><button class="btn btn-gray" data-no>Decline</button></div></div>`).join('') || (reqs.locked ? '' : '<p class="muted">No credit requests.</p>')}</div></section>
@@ -9327,6 +9332,14 @@
         <div class="admin-row"><div class="admin-row-main"><strong>${open.length} open support ${open.length === 1 ? 'message' : 'messages'}</strong></div><a class="btn btn-gray" href="#/admin?tab=support">Open Support</a></div>
         <div class="admin-row"><div class="admin-row-main"><strong>${inbox.extensions} customer ${inbox.extensions === 1 ? 'request' : 'requests'} for more time</strong></div><a class="btn btn-gray" href="#/admin?tab=users">Open Users</a></div>
         ${inbox.lowResellers.map((r) => `<div class="admin-row"><div class="admin-row-main"><strong>${esc(r.name)}</strong> is low on credits <span class="pill warn">${r.credits}</span></div><a class="btn btn-gray" href="#/admin?tab=resellers">Open Resellers</a></div>`).join('')}</div></section>`;
+    $$('[data-app]', body).forEach((el) => {
+      const id = el.dataset.app, cur = (apps.apps || []).find((x) => x.id === id);
+      $('[data-app-done]', el).addEventListener('click', async () => { try { await guard(`/reseller-apps/${encodeURIComponent(id)}`, { method: 'PUT', body: { status: cur?.status === 'new' ? 'handled' : 'new' } }); refreshInbox(); if (isCurrent()) adminInbox(body, isCurrent); } catch (e) { toast(e.message); } });
+      $('[data-app-del]', el).addEventListener('click', async () => {
+        if (!(await confirmAction(`Delete the application from ${cur?.name || 'this person'}?`, 'It is removed for good.', 'Delete'))) return;
+        try { await guard(`/reseller-apps/${encodeURIComponent(id)}`, { method: 'DELETE' }); refreshInbox(); if (isCurrent()) adminInbox(body, isCurrent); } catch (e) { toast(e.message); }
+      });
+    });
     $$('[data-req]', body).forEach((el) => {
       const id = el.dataset.req;
       const act = async (action) => { try { await guard(`/credit-requests/${encodeURIComponent(id)}`, { method: 'PUT', body: { action } }); toast(action === 'approve' ? 'Credits added' : 'Declined', 2000); refreshInbox(); if (isCurrent()) adminInbox(body, isCurrent); } catch (e) { toast(e.message, 4000); } };
