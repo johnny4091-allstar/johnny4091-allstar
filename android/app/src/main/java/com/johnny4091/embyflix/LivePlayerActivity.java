@@ -155,6 +155,10 @@ public class LivePlayerActivity extends Activity {
         /** The main address, and how many backups have been used since the channel was tuned. */
         String baseUrl = "";
         int altUsed;
+        /** Set when the playlist says the channel is protected (Widevine, ClearKey, PlayReady); null otherwise. */
+        LiveDrm.Spec drm;
+        /** Headers the channel's stream wants (referrer, user agent, cookie); empty if none. */
+        java.util.Map<String, String> headers = new java.util.HashMap<>();
     }
 
     @Override
@@ -182,6 +186,8 @@ public class LivePlayerActivity extends Activity {
                 c.nowStart = o.optLong("nowStart", 0);
                 c.nowEnd = o.optLong("nowEnd", 0);
                 c.fav = c.favInitial = o.optBoolean("fav", false);
+                c.drm = LiveDrm.parse(o.optJSONObject("drm"), o.optString("manifest", ""));
+                c.headers = LiveDrm.headers(o.optJSONObject("headers"));
                 channels.add(c);
             }
         } catch (Exception e) {
@@ -410,7 +416,7 @@ public class LivePlayerActivity extends Activity {
                         // IPTV MPEG-TS often has keyframes the default reader doesn't treat as start points, which
                         // slows the start of a channel and can stutter.
                         new DefaultExtractorsFactory().setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES
-                                | DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)))
+                                | DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)).setDrmSessionManagerProvider(LiveDrm.provider(http)))
                 .build();
         softwareVideoOff = softwareDecoders && Decoders.keepVideoOnHardware(player, videoSelector);
         player.addAnalyticsListener(new androidx.media3.exoplayer.analytics.AnalyticsListener() {
@@ -550,7 +556,7 @@ public class LivePlayerActivity extends Activity {
         Channel c = channels.get(index);
         // Every time a channel is tuned its main address is tried first (a backup is only for while the main one is down).
         if (c.altUsed > 0) { c.url = c.baseUrl; c.altUsed = 0; c.triedOther = false; }
-        if (httpFactory != null) httpFactory.setUserAgent(userAgent);
+        applyHeaders(c);
         wasReady = false; // a new channel loading isn't a stall
         droppedFrames = 0;
         frameShown = false;
@@ -560,7 +566,7 @@ public class LivePlayerActivity extends Activity {
         loadStartedAt = System.currentTimeMillis();
         tunedAt = android.os.SystemClock.elapsedRealtime();
         awaitingStart = true;
-        setSource(mediaItem(c.url));
+        setSource(itemFor(c));
         player.prepare();
         player.setPlayWhenReady(true);
         loader.hide(); // so the words and the "taking longer" timer start afresh for this channel
@@ -577,10 +583,23 @@ public class LivePlayerActivity extends Activity {
         if (adapter != null) adapter.notifyDataSetChanged();
     }
 
+    /** An address with no DRM part (a backup, or the other format of the same channel). */
     private static MediaItem mediaItem(String url) {
-        MediaItem.Builder item = new MediaItem.Builder().setUri(url);
-        if (url.toLowerCase().contains(".m3u8")) item.setMimeType(MimeTypes.APPLICATION_M3U8);
-        return item.build();
+        return LiveDrm.item(url, null);
+    }
+
+    /** The channel's current address as a media item: protected channels get their DRM part while the main address is in use. */
+    private static MediaItem itemFor(Channel c) {
+        return LiveDrm.item(c.url, c.url.equals(c.baseUrl) ? c.drm : null);
+    }
+
+    /** The stream's own headers (a referrer, a special user agent) go with the main address; backups are asked for like an ordinary player. */
+    private void applyHeaders(Channel c) {
+        if (httpFactory == null) return;
+        java.util.Map<String, String> rest = new java.util.HashMap<>(c.headers);
+        String ua = rest.remove("User-Agent");
+        httpFactory.setUserAgent(ua != null && !ua.isEmpty() ? ua : userAgent);
+        httpFactory.setDefaultRequestProperties(rest);
     }
 
     /** An Xtream channel's address in the other format: /live/…/123.ts ⇄ /live/…/123.m3u8. Null if there isn't one. */
@@ -595,7 +614,7 @@ public class LivePlayerActivity extends Activity {
         // A real reconnect: load the channel afresh. (prepare() alone does nothing while the player is still "buffering" on a
         // stream that went silent.) And start timing again, so if it stays silent the watchdog tries again, then switches format.
         bufferingSince = System.currentTimeMillis();
-        setSource(mediaItem(channels.get(index).url));
+        setSource(itemFor(channels.get(index)));
         player.prepare();
         player.setPlayWhenReady(true);
     };
@@ -652,7 +671,7 @@ public class LivePlayerActivity extends Activity {
     private androidx.media3.exoplayer.source.DefaultMediaSourceFactory plainFactory;
     private void setSource(MediaItem item) {
         if (!plainTs) { player.setMediaItem(item); return; }
-        if (plainFactory == null) plainFactory = new androidx.media3.exoplayer.source.DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, httpFactory), new DefaultExtractorsFactory());
+        if (plainFactory == null) plainFactory = new androidx.media3.exoplayer.source.DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, httpFactory), new DefaultExtractorsFactory()).setDrmSessionManagerProvider(LiveDrm.provider(httpFactory));
         player.setMediaSource(plainFactory.createMediaSource(item));
     }
     /** First the plain parser (the picture stays on the device's decoder); if that is not enough, the software decoder. */
@@ -663,7 +682,7 @@ public class LivePlayerActivity extends Activity {
             noteVideo("retry with the plain TS parser (" + why + ")");
             android.util.Log.i("AuroraLive", "Plain TS parser: " + why);
             frameShown = false; playingSince = 0; lastRendered = -1; loadStartedAt = System.currentTimeMillis();
-            setSource(mediaItem(channels.get(index).url));
+            setSource(itemFor(channels.get(index)));
             player.prepare();
             player.setPlayWhenReady(true);
         } else {
@@ -773,6 +792,8 @@ public class LivePlayerActivity extends Activity {
         int code = error == null ? 0 : httpCode(error);
         String hint = providerHint(code);
         providerNote = hint == null ? "" : "\n" + hint;
+        String drmHint = error == null ? null : LiveDrm.hint(error.errorCode); // a protected channel the device can't unlock
+        if (drmHint != null) providerNote = "\n" + drmHint;
         if (c0Backup()) {
             String detail = error == null ? "" : error.getErrorCodeName();
             providerNote = "\nThe backup stream " + (code != 0 ? "answered " + code : "could not be played") + (detail.isEmpty() ? "" : " (" + detail + ")") + ".";
@@ -796,7 +817,7 @@ public class LivePlayerActivity extends Activity {
             // A provider refusal (any HTTP answer) switches at once; anything else after one quick retry. The next backup gets a fresh run.
             String alt = c.alts.get(c.altUsed++);
             c.url = alt;
-            if (httpFactory != null) httpFactory.setUserAgent(BACKUP_USER_AGENT);
+            if (httpFactory != null) { httpFactory.setUserAgent(BACKUP_USER_AGENT); httpFactory.setDefaultRequestProperties(LiveDrm.none()); }
             c.triedOther = false;
             retries = 0;
             failureCounted = false;

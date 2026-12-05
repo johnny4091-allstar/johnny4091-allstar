@@ -142,7 +142,7 @@ final class MultiScreen extends FrameLayout {
                 .setLoadControl(load)
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(c, http),
                         new DefaultExtractorsFactory().setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES
-                                | DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)))
+                                | DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)).setDrmSessionManagerProvider(LiveDrm.provider(http)))
                 .build();
         Decoders.keepVideoOnHardware(cell.player, selector); // a software video decoder is far too slow for several screens
         cell.view = new PlayerView(c);
@@ -197,9 +197,7 @@ final class MultiScreen extends FrameLayout {
         LivePlayerActivity.Channel ch = channels.get(cell.idx);
         cell.label.setText((ch.num.isEmpty() ? "" : ch.num + "  ") + ch.name);
         cell.note.setVisibility(View.GONE);
-        MediaItem.Builder item = new MediaItem.Builder().setUri(ch.url);
-        if (ch.url.toLowerCase().contains(".m3u8")) item.setMimeType(MimeTypes.APPLICATION_M3U8);
-        cell.player.setMediaItem(item.build());
+        cell.player.setMediaItem(LiveDrm.item(ch.url, ch.drm)); // protected channels carry their DRM part
         cell.player.prepare();
         cell.player.setPlayWhenReady(true);
         applyAudio();
