@@ -170,7 +170,7 @@
     stopFx();
     var L = look(h), nav = document.getElementById('nav');
     if (!L || !nav) return;
-    if (L.lights && !tv) {
+    if (L.lights) { // a TV gets the lights too, standing still
       var row = document.createElement('div');
       row.className = 'seasonal-lights' + (still ? ' still' : '');
       row.setAttribute('aria-hidden', 'true');

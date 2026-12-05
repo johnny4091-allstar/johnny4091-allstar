@@ -2531,3 +2531,5 @@ html.adminshell #page { padding: 0 !important; }
   .seasonal-lights i { animation: none; }
 }
 html.tv .seasonal-orn, .tv .seasonal-orn { animation: none !important; }
+
+html.tv.menu-side .seasonal-lights { display: none; } /* the left-side menu has no bottom edge to hang them on */
