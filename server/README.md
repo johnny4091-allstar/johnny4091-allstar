@@ -402,6 +402,10 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.74.0
+
+**Gone-quiet playback.** A movie or show that Emby still lists as playing after its app closed or lost connection is told to stop, and its conversion is ended, after 30 minutes with no sign of life (`staleSessionMinutes`, 0 = off). Nobody is signed out. Details are in the list of rules below.
+
 ## 1.73.0
 
 **Reseller applications.** The public Become a reseller page (`/resellers` on the website) sends applications to `POST /reseller-apply` (no sign-in: limited to 5 a day per internet address, a hidden field catches robots, the same email applying twice updates one application). Administrators read them with `GET /reseller-apps` and change them with `PUT /reseller-apps/:id` (`status` new or handled) and `DELETE`, behind the Admin PIN when one is set. `/admin-inbox` counts new ones.
@@ -549,6 +553,7 @@ The reseller panel now keeps its sections in a menu (a hamburger button at the t
 
 ## 1.45.0
 
+- Gone-quiet playback (1.74.0). A movie or TV show that Emby still lists as playing, but has not heard from for 30 minutes (`"staleSessionMinutes": 30` in `config.json`, `0` switches it off), is told to stop and its conversion is ended where Emby says which one it is. This is for an app that closed or lost its connection without saying it stopped. Nobody is signed out. Paused titles, live TV and administrators are left alone. It is a best effort: Emby does not always drop a session whose app has gone, and the admin lists already hide such a session after 15 minutes.
 - Paused too long. A movie or TV show that has been paused for 2 hours (`"pausedKillMinutes": 120` in `config.json`, `0` switches it off) is stopped and the device is signed out, with a message saying why, which frees the connection for someone else. The timer starts when the Guard first sees the show paused and restarts if the viewer resumes, changes what they are watching, or the Guard restarts. Live TV is never touched, and neither are administrators. The sign-out shows in Admin -> Users like any other the Guard does (`paused for 2 hours`).
 
 ## 1.44.0

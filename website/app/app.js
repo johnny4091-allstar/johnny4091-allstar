@@ -7239,6 +7239,10 @@
     } catch { return null; }
   }
 
+  // A session Emby still lists as playing but has not heard from for a long time (the app was closed or lost its connection without
+  // saying it stopped) is not really watching. Emby keeps such a session for hours, so the lists here leave it out.
+  const STALE_PLAY_MS = 15 * 60000;
+  const stillPlaying = (s) => !!s.NowPlayingItem && Date.now() - (Date.parse(s.LastActivityDate || 0) || 0) < STALE_PLAY_MS;
   function watchingHtml(active, liveNow) {
     if (!active.length && !liveNow.length) return '<p class="muted">Nobody is watching right now.</p>';
     const details = active.map(streamDetails);
@@ -7268,7 +7272,7 @@
         const [sessions, live, tasks, entries] = await Promise.all([api('/Sessions'), liveWatching(users), api('/ScheduledTasks').catch(() => null),
           api('/System/ActivityLog/Entries', { params: { Limit: 10 } }).catch(() => null)]);
         if (!isCurrent() || !el.isConnected) return;
-        el.innerHTML = watchingHtml((Array.isArray(sessions) ? sessions : []).filter((s) => s.NowPlayingItem), live.now);
+        el.innerHTML = watchingHtml((Array.isArray(sessions) ? sessions : []).filter(stillPlaying), live.now);
         const act = $('[data-server-activity]', body);
         if (act && (tasks || entries)) act.innerHTML = activityHtml(entries, tasks);
       } catch { /* keep what's shown */ }
@@ -7397,7 +7401,7 @@
       const [sessions, live] = await Promise.all([api('/Sessions').catch(() => []), liveWatching(users)]);
       out.streams = [
         ...live.now.map((e) => ({ source: 'aurora', user: e.user, device: e.device, channel: [e.num, e.name].filter(Boolean).join(' ') })),
-        ...(Array.isArray(sessions) ? sessions : []).filter((s) => s.NowPlayingItem?.Type === 'TvChannel').map((s) => ({ source: 'emby', user: s.UserName, device: s.DeviceName, channel: s.NowPlayingItem.Name })),
+        ...(Array.isArray(sessions) ? sessions : []).filter((s) => stillPlaying(s) && s.NowPlayingItem?.Type === 'TvChannel').map((s) => ({ source: 'emby', user: s.UserName, device: s.DeviceName, channel: s.NowPlayingItem.Name })),
       ];
       try { const c = JSON.parse(store.get('ef.connLimit') || 'null'); if (c) { out.limit = c.limit || 0; out.alertAt = c.alertAt || 0; } } catch { /* not set */ }
     }
@@ -7584,7 +7588,7 @@
     if (!isCurrent()) return;
 
     const list = (x) => (Array.isArray(x) ? x : x?.Items || []);
-    const active = list(sessions).filter((s) => s.NowPlayingItem);
+    const active = list(sessions).filter(stillPlaying);
     const recent = list(sessions).filter((s) => Date.now() - new Date(s.LastActivityDate).getTime() < 10 * 60000);
     const transcoding = active.filter((s) => (s.PlayState?.PlayMethod || '') === 'Transcode').length;
     const aurora = list(devices).filter((d) => /aurora|embyflix/i.test(d.AppName || ''));
