@@ -3086,6 +3086,7 @@
   async function startCell(cell) {
     const token = ++cell.token, stale = () => !mv.on || token !== cell.token;
     const ch = mv.list[cell.idx];
+    cell.ch = ch; // remembered, so a screen keeps its channel when the category (and so the list) changes
     killLiveEngines(cell.eng);
     cell.label.textContent = mvChName(ch);
     cell.box.classList.add('loading'); cell.box.classList.remove('failed');
@@ -3132,7 +3133,8 @@
     const el = $('#player');
     el.classList.remove('hidden'); el.classList.add('live', 'multi');
     player.isLive = true; player.item = null;
-    Object.assign(mv, { on: true, list, layout: Math.min(2, mvMax()), focus: 0, picking: -1 });
+    Object.assign(mv, { on: true, list, layout: Math.min(2, mvMax()), focus: 0, picking: -1, catId: '', catName: '' });
+    $('#mv-change').textContent = 'Change channel';
     mv.cells = [];
     for (let i = 0; i < mv.layout; i++) mv.cells.push(mvNewCell((first + i) % list.length));
     mvBuild();
@@ -3165,21 +3167,66 @@
     $('#mv .mv-grid')?.replaceChildren();
     $('#mv-pick')?.classList.add('hidden');
   }
+  // Switching category while in split screen: the picker lists the categories as chips; choosing a channel from another category
+  // makes that category the one up/down steps through. Screens that are playing keep playing (they keep their channel).
+  const MV_CAT_KEY = 'ef.mv.cat';
+  function mvSetList(list, catId, catName) {
+    const next = list.slice();
+    mv.cells.forEach((c) => { // each screen keeps its channel, even when it is not in the new category
+      const ch = c.ch || mv.list[c.idx];
+      let i = next.findIndex((x) => x.url === ch.url && x.name === ch.name);
+      if (i < 0) { next.push(ch); i = next.length - 1; }
+      c.idx = i;
+    });
+    mv.list = next; mv.catId = catId; mv.catName = catName;
+    store.set(MV_CAT_KEY, JSON.stringify({ id: catId, name: catName }));
+    $('#mv-change').textContent = catName ? `Category: ${catName}` : 'Change channel';
+  }
+  async function mvCategories() {
+    try {
+      if (!iptv.config) return [];
+      const src = await iptvSource(iptv.config);
+      return [{ id: '__all', name: 'All channels' }, ...src.categories.map((c) => ({ id: c.id, name: c.name }))];
+    } catch { return []; }
+  }
   function mvPick(open) {
     const box = $('#mv-pick');
     if (!open) { box.classList.add('hidden'); mv.picking = -1; focusEl(mv.cells[mv.focus]?.box); return; }
     mv.picking = mv.focus;
     box.classList.remove('hidden');
-    const input = $('input', box), listEl = $('.mv-pick-list', box);
+    const input = $('input', box), listEl = $('.mv-pick-list', box), catEl = $('.mv-pick-cats', box);
+    let shown = mv.list, shownCat = mv.catId || '', shownName = mv.catName || '', token = 0;
+    try { const saved = JSON.parse(store.get(MV_CAT_KEY) || 'null'); if (saved && !shownCat) { shownCat = saved.id; shownName = saved.name; } } catch { /* none saved */ }
     const paint = () => {
       const q = input.value.trim().toLowerCase();
-      const rows = mv.list.map((ch, i) => [ch, i]).filter(([ch]) => !q || mvChName(ch).toLowerCase().includes(q)).slice(0, 80);
+      const rows = shown.map((ch, i) => [ch, i]).filter(([ch]) => !q || mvChName(ch).toLowerCase().includes(q)).slice(0, 80);
       listEl.innerHTML = rows.map(([ch, i]) => `<button class="btn btn-gray mv-pick-row" data-i="${i}">${esc(mvChName(ch))}</button>`).join('') || '<p class="muted">No channel matches.</p>';
     };
-    input.value = ''; paint(); input.oninput = paint;
+    const paintCats = (cats) => {
+      catEl.innerHTML = cats.map((c) => `<button class="btn btn-gray" data-cat="${esc(c.id)}" data-name="${esc(c.name)}" aria-pressed="${c.id === shownCat}">${esc(c.name)}</button>`).join('');
+      catEl.hidden = !cats.length;
+    };
+    input.value = ''; paint(); input.oninput = paint; catEl.hidden = true;
+    mvCategories().then((cats) => { if (mv.picking >= 0) paintCats(cats); });
+    catEl.onclick = async (e) => {
+      const b = e.target.closest('[data-cat]'); if (!b) return;
+      const my = ++token; shownCat = b.dataset.cat; shownName = b.dataset.name;
+      $$('[data-cat]', catEl).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      listEl.innerHTML = '<p class="muted">Loading channels…</p>';
+      try {
+        const list = await iptvChannels(shownCat);
+        if (my !== token || mv.picking < 0) return;
+        shown = list; paint();
+      } catch { if (my === token) listEl.innerHTML = '<p class="muted">Could not load this category.</p>'; }
+    };
     listEl.onclick = (e) => {
       const b = e.target.closest('[data-i]'); if (!b) return;
-      const c = mv.cells[mv.picking]; if (c) { c.idx = +b.dataset.i; startCell(c); }
+      const ch = shown[+b.dataset.i], c = mv.cells[mv.picking];
+      if (!ch || !c) return;
+      if (shown !== mv.list) mvSetList(shown, shownCat, shownName);
+      c.idx = mv.list.findIndex((x) => x.url === ch.url && x.name === ch.name);
+      if (c.idx < 0) { mv.list.push(ch); c.idx = mv.list.length - 1; }
+      startCell(c);
       mvPick(false);
     };
     focusEl(input);
@@ -3263,6 +3310,27 @@
     });
   }
   const nowNextFields = (c) => { const n = nowNext(c); return n ? { nowStart: n.start || 0, nowEnd: n.end || 0, next: n.next || '' } : {}; };
+  // The Android split screen asks for the categories, and for one category's channels, while the player is open. The answers go
+  // back through nativeApp.multiData (kind "cats", "cat" or "error").
+  const nativeMultiChannel = (c) => {
+    const o = { name: c.name, url: c.url, alts: c.alts || [], logo: c.logo || '', num: c.num, now: '', fav: isIptvFav(c) };
+    if (c.drm) { o.drm = c.drm; o.manifest = c.manifest || ''; }
+    if (c.headers) o.headers = c.headers;
+    return o;
+  };
+  window.auroraMultiCats = async () => {
+    try {
+      const src = await iptvSource(iptv.config);
+      const cats = [{ id: '__all', name: 'All channels' }, ...src.categories.map((c) => ({ id: c.id, name: c.name }))];
+      nativeApp?.multiData?.('cats', '', JSON.stringify(cats));
+    } catch (e) { nativeApp?.multiData?.('error', '', ''); }
+  };
+  window.auroraMultiCat = async (id) => {
+    try {
+      const list = (await iptvChannels(id)).slice(0, 3000); // a very long list is cut, as when playing starts
+      nativeApp?.multiData?.('cat', String(id), JSON.stringify(list.map(nativeMultiChannel)));
+    } catch (e) { nativeApp?.multiData?.('error', String(id), ''); }
+  };
   function startIptv(list, index, groupName) {
     const ch = list[index];
     if (!ch) return;

@@ -2510,3 +2510,9 @@ html.adminshell #page { padding: 0 !important; }
   .as-main { padding: 18px 16px 50px; }
 }
 
+
+/* Split screen: category chips in the channel picker */
+.mv-pick-cats { display: flex; gap: 6px; flex-wrap: wrap; max-height: 28vh; overflow-y: auto; }
+.mv-pick-cats[hidden] { display: none; }
+.mv-pick-cats .btn { padding: 6px 12px; font-size: .85rem; }
+.mv-pick-cats [aria-pressed="true"] { background: #3da5ff; color: #04101f; }

@@ -76,6 +76,12 @@ public class MainActivity extends Activity {
 
     private FrameLayout root;
     private WebView webView;
+    /** The running main screen, so the live player (a separate screen over it) can ask the page for things, like another category's channels. */
+    private static MainActivity instance;
+    static void callPage(final String js) {
+        final MainActivity m = instance;
+        if (m != null) m.runOnUiThread(() -> { if (m.webView != null) m.webView.evaluateJavascript(js, null); });
+    }
     /** The small live picture in the Live TV guide (null until the guide asks for one). */
     private LivePreview preview;
     private View customView;
@@ -348,6 +354,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        instance = this;
         CrashRecorder.install(this);
         new Thread(() -> CacheCleaner.tidy(getApplicationContext()), "cache-tidy").start(); // keeps the app's own cache small
         captureLaunchHash(getIntent());
@@ -866,6 +873,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (instance == this) instance = null;
         RadioService.listener = null;
         if (installReceiver != null) {
             try { unregisterReceiver(installReceiver); } catch (Exception ignored) { /* not registered */ }
@@ -1019,6 +1027,12 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String getLastCrash() {
             return CrashRecorder.take(MainActivity.this);
+        }
+
+        /** The page's answer to the split screen's request for categories or one category's channels (kind "cats", "cat" or "error"). */
+        @JavascriptInterface
+        public void multiData(String kind, String id, String json) {
+            LivePlayerActivity.multiData(kind, id, json);
         }
 
         /** Plays M3U / Xtream live channels in the native player. channelsJson: [{name, url, logo, num, now}]. */
