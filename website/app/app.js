@@ -818,16 +818,19 @@
   // The intro sound, timed to the splash animation. Android lets it play without a tap; a normal browser may not.
   function playSplashSound() {
     if (store.get('ef.pref.splashSound') === 'off' || document.hidden) return;
-    // On a holiday the sound is the holiday version, which splash.js makes itself (there is no recording of it). If the device
-    // would not start it, the usual recording plays instead, so the opening is never silent.
-    let holiday = false;
-    try { holiday = !!window.AuroraSeasonal?.current(); } catch { /* ordinary day */ }
-    if (holiday && window.AuroraSplash?.sound) {
-      window.AuroraSplash.sound();
-      setTimeout(() => {
-        if (window.AuroraSplash.state?.() === 'running' || document.hidden) return;
-        try { new Audio('sounds/aurora-pulse.mp3').play().catch(() => {}); } catch { /* quiet */ }
-      }, 700);
+    // On a holiday the opening sound is the holiday version: a recording of it plays the same way the usual one does (which the TV's
+    // WebView lets through). If that is refused, splash.js makes the holiday sound itself.
+    let holiday = '';
+    try { holiday = window.AuroraSeasonal?.current() || ''; } catch { /* ordinary day */ }
+    if (holiday) {
+      const synth = () => { try { window.AuroraSplash?.sound?.(); } catch { /* quiet */ } };
+      try {
+        const a = new Audio('sounds/holiday-' + holiday + '.mp3');
+        a.volume = 1;
+        const pr = a.play();
+        if (pr?.catch) pr.catch(synth);
+        document.addEventListener('visibilitychange', () => { if (document.hidden) a.pause(); }, { once: true });
+      } catch { synth(); }
       return;
     }
     // A recording of "Aurora Pulse" plays through a normal audio element, which the TV's WebView lets through. If that is
