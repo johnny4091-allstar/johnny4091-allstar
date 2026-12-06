@@ -3,15 +3,20 @@ package com.johnny4091.embyflix;
 import android.app.ActivityManager;
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.TextView;
 
 import androidx.annotation.OptIn;
@@ -31,17 +36,23 @@ import androidx.media3.extractor.DefaultExtractorsFactory;
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
 import androidx.media3.ui.PlayerView;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.util.ArrayList;
 import java.util.List;
 
 /**
  * Live TV, several channels at once (2 to 4). One screen, outlined in blue, has the sound; the others are muted. On a remote:
- * left and right move the sound between the screens, up and down change that screen's channel, OK takes it full screen, Menu
- * changes how many screens there are, Back returns to the single picture. On a phone, tap a screen to give it the sound and
- * tap it again to take it full screen.
+ * left and right move the sound between the screens, up and down change that screen's channel, OK takes it full screen, hold OK
+ * to pick another category and channel, Menu changes how many screens there are, Back returns to the single picture. On a phone,
+ * tap a screen to give it the sound and tap it again to take it full screen; the category button at the top opens the picker.
  *
  * Every extra screen is another stream to download and decode, so the number offered depends on the device (see maxScreens),
  * and the screens that are not full size ask the stream for no more than standard definition.
+ *
+ * The picker lists the categories (asked of the page) and the channels in the chosen one. Choosing a channel from another
+ * category makes that category the list the up and down keys step through; the screens already playing keep playing.
  */
 @OptIn(markerClass = UnstableApi.class)
 final class MultiScreen extends FrameLayout {
@@ -50,18 +61,22 @@ final class MultiScreen extends FrameLayout {
         void onFull(int channelIndex);
         /** The viewer left the screens without choosing one. */
         void onClose();
+        /** The channel list is now another category's. */
+        void onChannelsChanged(String groupName);
     }
 
     private static final int ACCENT = Color.parseColor("#3DA5FF");
 
     private static final class Cell {
-        int idx, tries;
+        LivePlayerActivity.Channel ch;
+        int tries;
         ExoPlayer player;
         PlayerView view;
         FrameLayout box;
         TextView label, sound, note;
     }
 
+    /** The channel list the up and down keys step through. It is the player's own list, changed in place when the category changes. */
     private final List<LivePlayerActivity.Channel> channels;
     private final DefaultHttpDataSource.Factory http;
     private final boolean software;
@@ -70,9 +85,21 @@ final class MultiScreen extends FrameLayout {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<Cell> cells = new ArrayList<>();
     private final LinearLayout grid;
-    private final TextView bar, hint;
+    private final TextView bar, catButton, hint;
     private int layout, focus;
     private boolean released;
+
+    // The category and channel picker.
+    private String catId = "", catName;
+    private List<String[]> cats = null;
+    private boolean catsAsked, pickerOpen, okHandled;
+    private String pendingCat = "", pendingName = "", shownCatId = "", shownName = "";
+    private List<LivePlayerActivity.Channel> shown = new ArrayList<>();
+    private final FrameLayout pick;
+    private final LinearLayout chipRow;
+    private final ListView pickList;
+    private final TextView pickTitle, pickStatus;
+    private final BaseAdapter pickAdapter;
 
     /** How many screens this device can play smoothly: older sticks and low-memory devices get two. */
     static int maxScreens(Context c) {
@@ -86,24 +113,46 @@ final class MultiScreen extends FrameLayout {
     }
 
     MultiScreen(Context c, List<LivePlayerActivity.Channel> channels, int start, DefaultHttpDataSource.Factory http,
-                boolean software, Host host) {
+                boolean software, Host host, String group) {
         super(c);
         this.channels = channels;
         this.http = http;
         this.software = software;
         this.host = host;
         this.tv = PlayerUi.isTv(c);
+        this.catName = group == null ? "" : group;
         setBackgroundColor(Color.BLACK);
         setFocusable(false);
 
         LinearLayout column = new LinearLayout(c);
         column.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout top = new LinearLayout(c);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setBackgroundColor(Color.parseColor("#E6050A18"));
+        top.setPadding(dp(10), dp(6), dp(10), dp(6));
+        catButton = new TextView(c);
+        catButton.setTextColor(Color.parseColor("#04101F"));
+        catButton.setTextSize(14);
+        catButton.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        catButton.setPadding(dp(14), dp(6), dp(14), dp(6));
+        catButton.setSingleLine(true);
+        catButton.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        catButton.setMaxWidth(dp(240));
+        GradientDrawable pill = new GradientDrawable();
+        pill.setCornerRadius(dp(18));
+        pill.setColor(ACCENT);
+        catButton.setBackground(pill);
+        if (!tv) { catButton.setClickable(true); catButton.setOnClickListener(v -> openPicker()); }
+        top.addView(catButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         bar = new TextView(c);
         bar.setTextColor(Color.WHITE);
         bar.setTextSize(15);
-        bar.setPadding(dp(16), dp(8), dp(16), dp(8));
-        bar.setBackgroundColor(Color.parseColor("#E6050A18"));
-        column.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        bar.setPadding(dp(12), dp(2), dp(6), dp(2));
+        bar.setSingleLine(true);
+        bar.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        top.addView(bar, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        column.addView(top, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         grid = new LinearLayout(c);
         grid.setOrientation(LinearLayout.VERTICAL);
         grid.setPadding(dp(3), dp(3), dp(3), dp(3));
@@ -115,12 +164,72 @@ final class MultiScreen extends FrameLayout {
         hint.setTextSize(12);
         hint.setPadding(dp(12), dp(4), dp(12), dp(4));
         hint.setBackgroundColor(Color.parseColor("#99000000"));
-        hint.setText(tv ? "◀ ▶ sound    ▲ ▼ channel    OK full screen    Menu screens    Back return"
+        hint.setText(tv ? "◀ ▶ sound    ▲ ▼ channel    OK full screen    Hold OK category    Menu screens    Back return"
                 : "Tap a screen for sound, tap again for full screen");
         addView(hint, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
 
+        // The picker, on top of everything.
+        pick = new FrameLayout(c);
+        pick.setBackgroundColor(Color.parseColor("#F2050A18"));
+        pick.setVisibility(View.GONE);
+        pick.setClickable(true);
+        LinearLayout panel = new LinearLayout(c);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(16), dp(12), dp(16), dp(12));
+        LinearLayout head = new LinearLayout(c);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        pickTitle = new TextView(c);
+        pickTitle.setTextColor(Color.WHITE);
+        pickTitle.setTextSize(17);
+        pickTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        head.addView(pickTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView close = chip("Close", false);
+        close.setOnClickListener(v -> closePicker());
+        head.addView(close);
+        panel.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        HorizontalScrollView scroller = new HorizontalScrollView(c);
+        scroller.setHorizontalScrollBarEnabled(false);
+        chipRow = new LinearLayout(c);
+        chipRow.setOrientation(LinearLayout.HORIZONTAL);
+        chipRow.setPadding(0, dp(8), 0, dp(8));
+        scroller.addView(chipRow);
+        panel.addView(scroller, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        pickStatus = new TextView(c);
+        pickStatus.setTextColor(Color.parseColor("#9FB0E0"));
+        pickStatus.setTextSize(14);
+        pickStatus.setPadding(dp(4), dp(4), dp(4), dp(4));
+        pickStatus.setVisibility(View.GONE);
+        panel.addView(pickStatus, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        pickList = new ListView(c);
+        pickList.setDivider(null);
+        pickList.setSelector(new ColorDrawable(Color.parseColor("#33FFFFFF")));
+        pickList.setFocusable(true);
+        pickAdapter = new BaseAdapter() {
+            @Override public int getCount() { return shown.size(); }
+            @Override public Object getItem(int i) { return shown.get(i); }
+            @Override public long getItemId(int i) { return i; }
+            @Override public View getView(int i, View convert, ViewGroup parent) {
+                TextView t = convert instanceof TextView ? (TextView) convert : new TextView(getContext());
+                LivePlayerActivity.Channel ch = shown.get(i);
+                t.setText((ch.num.isEmpty() ? "" : ch.num + "  ") + ch.name);
+                t.setTextColor(Color.WHITE);
+                t.setTextSize(16);
+                t.setSingleLine(true);
+                t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                t.setPadding(dp(12), dp(11), dp(12), dp(11));
+                return t;
+            }
+        };
+        pickList.setAdapter(pickAdapter);
+        pickList.setOnItemClickListener((p, v, pos, id) -> chooseChannel(pos));
+        panel.addView(pickList, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        pick.addView(panel, plp);
+        addView(pick, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         layout = Math.min(2, maxScreens(c));
-        for (int i = 0; i < layout; i++) addCell((start + i) % channels.size());
+        for (int i = 0; i < layout; i++) addCell(channels.get((start + i) % channels.size()));
         arrange();
     }
 
@@ -128,10 +237,10 @@ final class MultiScreen extends FrameLayout {
 
     // ---------- screens ----------
 
-    private void addCell(int idx) {
+    private void addCell(LivePlayerActivity.Channel channel) {
         Context c = getContext();
         final Cell cell = new Cell();
-        cell.idx = idx;
+        cell.ch = channel;
         DefaultTrackSelector selector = new DefaultTrackSelector(c);
         // The screens are small: standard definition is plenty and keeps a weak device from choking.
         selector.setParameters(selector.buildUponParameters().setMaxVideoSizeSd());
@@ -162,7 +271,7 @@ final class MultiScreen extends FrameLayout {
         cell.box.addView(cell.note, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         cell.box.setOnClickListener(v -> {
             int i = cells.indexOf(cell);
-            if (i == focus) host.onFull(cells.get(i).idx);
+            if (i == focus) host.onFull(fullIndex(cells.get(i)));
             else setFocus(i);
         });
         cell.player.addListener(new Player.Listener() {
@@ -194,8 +303,8 @@ final class MultiScreen extends FrameLayout {
     }
 
     private void play(Cell cell) {
-        LivePlayerActivity.Channel ch = channels.get(cell.idx);
-        cell.label.setText((ch.num.isEmpty() ? "" : ch.num + "  ") + ch.name);
+        LivePlayerActivity.Channel ch = cell.ch;
+        cell.label.setText(nameOf(ch));
         cell.note.setVisibility(View.GONE);
         cell.player.setMediaItem(LiveDrm.item(ch.url, ch.drm)); // protected channels carry their DRM part
         cell.player.prepare();
@@ -212,7 +321,8 @@ final class MultiScreen extends FrameLayout {
             cell.sound.setVisibility(on ? View.VISIBLE : View.GONE);
             cell.box.setForeground(on ? strokeOnly() : null);
         }
-        bar.setText(layout + " screens   ·   " + channelName(cells.get(focus).idx));
+        bar.setText(layout + " screens   ·   " + nameOf(cells.get(focus).ch));
+        catButton.setText("Category: " + (catName == null || catName.isEmpty() ? "Channels" : catName) + " ▾");
     }
 
     private android.graphics.drawable.Drawable strokeOnly() {
@@ -222,9 +332,20 @@ final class MultiScreen extends FrameLayout {
         return g;
     }
 
-    private String channelName(int idx) {
-        LivePlayerActivity.Channel ch = channels.get(idx);
+    private static String nameOf(LivePlayerActivity.Channel ch) {
         return (ch.num.isEmpty() ? "" : ch.num + "  ") + ch.name;
+    }
+
+    private int indexOfChannel(LivePlayerActivity.Channel ch) {
+        for (int i = 0; i < channels.size(); i++) if (channels.get(i) == ch || channels.get(i).url.equals(ch.url)) return i;
+        return -1;
+    }
+
+    /** The place of this screen's channel in the player's list (a channel from another category is added to the end). */
+    private int fullIndex(Cell cell) {
+        int i = indexOfChannel(cell.ch);
+        if (i < 0) { channels.add(cell.ch); i = channels.size() - 1; }
+        return i;
     }
 
     private void setFocus(int i) {
@@ -286,7 +407,10 @@ final class MultiScreen extends FrameLayout {
             Cell gone = cells.remove(cells.size() - 1);
             gone.player.release();
         }
-        while (cells.size() < target) addCell((cells.get(cells.size() - 1).idx + 1) % channels.size());
+        while (cells.size() < target) {
+            int next = (indexOfChannel(cells.get(cells.size() - 1).ch) + 1) % channels.size();
+            addCell(channels.get(next));
+        }
         layout = target;
         if (focus >= cells.size()) focus = 0;
         arrange();
@@ -294,20 +418,171 @@ final class MultiScreen extends FrameLayout {
 
     private void changeChannel(int delta) {
         Cell cell = cells.get(focus);
-        cell.idx = (cell.idx + delta + channels.size()) % channels.size();
+        int n = channels.size(), i = indexOfChannel(cell.ch);
+        int next = i < 0 ? (delta > 0 ? 0 : n - 1) : (i + delta + n) % n;
+        cell.ch = channels.get(next);
         cell.tries = 0;
         play(cell);
         applyAudio();
+    }
+
+    // ---------- the category and channel picker ----------
+
+    private TextView chip(String text, boolean selected) {
+        TextView t = new TextView(getContext());
+        t.setText(text);
+        t.setTextSize(14);
+        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        t.setSingleLine(true);
+        t.setPadding(dp(14), dp(8), dp(14), dp(8));
+        t.setTextColor(selected ? Color.parseColor("#04101F") : Color.WHITE);
+        GradientDrawable normal = new GradientDrawable();
+        normal.setCornerRadius(dp(20));
+        normal.setColor(selected ? ACCENT : Color.parseColor("#16204A"));
+        GradientDrawable focusedLook = new GradientDrawable();
+        focusedLook.setCornerRadius(dp(20));
+        focusedLook.setColor(selected ? ACCENT : Color.parseColor("#2A3A7A"));
+        focusedLook.setStroke(dp(2), Color.WHITE);
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused}, focusedLook);
+        states.addState(new int[]{android.R.attr.state_pressed}, focusedLook);
+        states.addState(new int[]{}, normal);
+        t.setBackground(states);
+        t.setFocusable(true);
+        t.setClickable(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, dp(8), 0);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    private void paintChips() {
+        chipRow.removeAllViews();
+        if (cats == null) return;
+        TextView selectedChip = null;
+        for (final String[] cat : cats) {
+            boolean on = cat[0].equals(shownCatId);
+            TextView t = chip(cat[1], on);
+            t.setOnClickListener(v -> chooseCategory(cat[0], cat[1]));
+            chipRow.addView(t);
+            if (on) selectedChip = t;
+        }
+        if (selectedChip != null && tv) selectedChip.requestFocus();
+    }
+
+    private void openPicker() {
+        if (pickerOpen) return;
+        pickerOpen = true;
+        shown = new ArrayList<>(channels);
+        shownCatId = catId;
+        shownName = catName == null ? "" : catName;
+        pickTitle.setText("Screen " + (focus + 1) + ": choose a channel");
+        pickStatus.setVisibility(View.GONE);
+        pickAdapter.notifyDataSetChanged();
+        int at = indexOfChannel(cells.get(focus).ch);
+        if (at >= 0) pickList.setSelection(at);
+        pick.setVisibility(View.VISIBLE);
+        hint.setVisibility(View.GONE);
+        if (cats == null) {
+            if (!catsAsked) { catsAsked = true; MainActivity.callPage("window.auroraMultiCats&&window.auroraMultiCats()"); }
+            pickStatus.setText("Loading categories…");
+            pickStatus.setVisibility(View.VISIBLE);
+        } else paintChips();
+        pickList.requestFocus();
+    }
+
+    private void closePicker() {
+        if (!pickerOpen) return;
+        pickerOpen = false;
+        pendingCat = "";
+        okHandled = true; // the key-up of the OK that chose a channel must not also take a screen full size
+        pick.setVisibility(View.GONE);
+        hint.setVisibility(View.VISIBLE);
+    }
+
+    private void chooseCategory(String id, String name) {
+        if (id.equals(shownCatId)) return;
+        pendingCat = id;
+        pendingName = name;
+        shownCatId = id;
+        paintChips();
+        pickStatus.setText("Loading channels…");
+        pickStatus.setVisibility(View.VISIBLE);
+        MainActivity.callPage("window.auroraMultiCat&&window.auroraMultiCat(" + JSONObject.quote(id) + ")");
+    }
+
+    private void chooseChannel(int pos) {
+        if (pos < 0 || pos >= shown.size()) return;
+        LivePlayerActivity.Channel ch = shown.get(pos);
+        if (!shownCatId.equals(catId) || shown.size() != channels.size()) {
+            // Another category: it becomes the list the up and down keys step through.
+            List<LivePlayerActivity.Channel> keep = new ArrayList<>(shown);
+            channels.clear();
+            channels.addAll(keep);
+            catId = shownCatId;
+            catName = shownName;
+            host.onChannelsChanged(catName);
+        }
+        Cell cell = cells.get(focus);
+        cell.ch = ch;
+        cell.tries = 0;
+        play(cell);
+        closePicker();
+    }
+
+    /** The page's answer: the list of categories, or one category's channels. */
+    void onData(String kind, String id, String json) {
+        if (released) return;
+        try {
+            if ("cats".equals(kind)) {
+                JSONArray arr = new JSONArray(json);
+                List<String[]> list = new ArrayList<>();
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.getJSONObject(i);
+                    list.add(new String[]{o.optString("id", ""), o.optString("name", "Channels")});
+                }
+                cats = list;
+                if (pickerOpen) { pickStatus.setVisibility(View.GONE); paintChips(); }
+            } else if ("cat".equals(kind) && pickerOpen && id.equals(pendingCat)) {
+                JSONArray arr = new JSONArray(json);
+                List<LivePlayerActivity.Channel> list = new ArrayList<>();
+                for (int i = 0; i < arr.length(); i++) list.add(LivePlayerActivity.parseChannel(arr.getJSONObject(i)));
+                shown = list;
+                shownName = pendingName;
+                pickAdapter.notifyDataSetChanged();
+                pickList.setSelection(0);
+                pickStatus.setText("No channels in this category.");
+                pickStatus.setVisibility(list.isEmpty() ? View.VISIBLE : View.GONE);
+            } else if ("error".equals(kind) && pickerOpen) {
+                pickStatus.setText("Could not load that. Check the connection and try again.");
+                pickStatus.setVisibility(View.VISIBLE);
+            }
+        } catch (Exception e) {
+            if (pickerOpen) { pickStatus.setText("Could not load that."); pickStatus.setVisibility(View.VISIBLE); }
+        }
     }
 
     // ---------- remote ----------
 
     /** Returns true if the key was used. */
     boolean onKey(KeyEvent e) {
+        if (pickerOpen) {
+            int k = e.getKeyCode();
+            if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) {
+                if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) closePicker();
+                return true;
+            }
+            return false; // arrows and OK move around the picker the usual way
+        }
         if (e.getAction() != KeyEvent.ACTION_DOWN) {
             switch (e.getKeyCode()) { // keep key-up from reaching anything underneath
+                case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER: case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                    // A short press of OK takes the screen full size; holding it opens the picker instead (handled below).
+                    if (!okHandled && !cells.isEmpty()) host.onFull(fullIndex(cells.get(focus)));
+                    okHandled = true;
+                    return true;
                 case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_DPAD_RIGHT: case KeyEvent.KEYCODE_DPAD_UP:
-                case KeyEvent.KEYCODE_DPAD_DOWN: case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER:
+                case KeyEvent.KEYCODE_DPAD_DOWN:
                 case KeyEvent.KEYCODE_BACK: case KeyEvent.KEYCODE_MENU: case KeyEvent.KEYCODE_ESCAPE:
                 case KeyEvent.KEYCODE_CHANNEL_UP: case KeyEvent.KEYCODE_CHANNEL_DOWN:
                     return true;
@@ -332,7 +607,8 @@ final class MultiScreen extends FrameLayout {
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
             case KeyEvent.KEYCODE_NUMPAD_ENTER:
-                if (e.getRepeatCount() == 0) host.onFull(cells.get(focus).idx);
+                if (e.getRepeatCount() == 0) okHandled = false;
+                else if (!okHandled) { okHandled = true; openPicker(); } // OK held down
                 return true;
             case KeyEvent.KEYCODE_MENU:
             case KeyEvent.KEYCODE_GUIDE:
@@ -359,5 +635,5 @@ final class MultiScreen extends FrameLayout {
     }
 
     /** The channel the sound is on. */
-    int soundChannel() { return cells.isEmpty() ? 0 : cells.get(focus).idx; }
+    int soundChannel() { return cells.isEmpty() ? 0 : fullIndex(cells.get(focus)); }
 }

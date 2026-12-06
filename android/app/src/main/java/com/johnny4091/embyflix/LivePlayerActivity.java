@@ -161,9 +161,38 @@ public class LivePlayerActivity extends Activity {
         java.util.Map<String, String> headers = new java.util.HashMap<>();
     }
 
+    /** One channel from the page's JSON. */
+    static Channel parseChannel(JSONObject o) {
+        Channel c = new Channel();
+        c.name = o.optString("name", "Channel");
+        c.url = o.optString("url", "");
+        c.baseUrl = c.url;
+        JSONArray altArr = o.optJSONArray("alts");
+        if (altArr != null) for (int ai = 0; ai < altArr.length() && ai < 3; ai++) { String au = altArr.optString(ai, ""); if (!au.isEmpty()) c.alts.add(au); }
+        c.logo = o.optString("logo", "");
+        c.num = o.optString("num", "");
+        c.now = o.optString("now", "");
+        c.next = o.optString("next", "");
+        c.nowStart = o.optLong("nowStart", 0);
+        c.nowEnd = o.optLong("nowEnd", 0);
+        c.fav = c.favInitial = o.optBoolean("fav", false);
+        c.drm = LiveDrm.parse(o.optJSONObject("drm"), o.optString("manifest", ""));
+        c.headers = LiveDrm.headers(o.optJSONObject("headers"));
+        return c;
+    }
+
+    /** The player that is open, so the page's answers (see MainActivity.multiData) can reach the split screen. */
+    private static LivePlayerActivity live;
+
+    static void multiData(final String kind, final String id, final String json) {
+        final LivePlayerActivity a = live;
+        if (a != null) a.runOnUiThread(() -> { if (a.multi != null) a.multi.onData(kind, id, json); });
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        live = this;
         MainActivity.playersAlive++;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hideSystemBars();
@@ -172,23 +201,7 @@ public class LivePlayerActivity extends Activity {
         try {
             JSONArray arr = new JSONArray(pendingChannels == null ? "[]" : pendingChannels);
             for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.getJSONObject(i);
-                Channel c = new Channel();
-                c.name = o.optString("name", "Channel");
-                c.url = o.optString("url", "");
-                c.baseUrl = c.url;
-                JSONArray altArr = o.optJSONArray("alts");
-                if (altArr != null) for (int ai = 0; ai < altArr.length() && ai < 3; ai++) { String au = altArr.optString(ai, ""); if (!au.isEmpty()) c.alts.add(au); }
-                c.logo = o.optString("logo", "");
-                c.num = o.optString("num", "");
-                c.now = o.optString("now", "");
-                c.next = o.optString("next", "");
-                c.nowStart = o.optLong("nowStart", 0);
-                c.nowEnd = o.optLong("nowEnd", 0);
-                c.fav = c.favInitial = o.optBoolean("fav", false);
-                c.drm = LiveDrm.parse(o.optJSONObject("drm"), o.optString("manifest", ""));
-                c.headers = LiveDrm.headers(o.optJSONObject("headers"));
-                channels.add(c);
+                channels.add(parseChannel(arr.getJSONObject(i)));
             }
         } catch (Exception e) {
             finish();
@@ -1136,10 +1149,17 @@ public class LivePlayerActivity extends Activity {
         // The single picture lets go of its stream and decoder while the screens are up.
         player.stop();
         playerView.setVisibility(View.INVISIBLE);
+        multiCategoryChanged = false;
         multi = new MultiScreen(this, channels, index, httpFactory, softwareDecoders, new MultiScreen.Host() {
             @Override public void onFull(int channelIndex) { exitMulti(channelIndex); }
-            @Override public void onClose() { exitMulti(index); }
-        });
+            @Override public void onClose() { exitMulti(multiCategoryChanged && multi != null ? multi.soundChannel() : index); }
+            @Override public void onChannelsChanged(String groupName) {
+                multiCategoryChanged = true; // the list is another category's now, so the old position means nothing
+                lastIndex = -1;
+                group = groupName == null ? "" : groupName;
+                if (adapter != null) adapter.notifyDataSetChanged();
+            }
+        }, group);
         rootFrame.addView(multi, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         multi.requestFocus();
     }
@@ -1173,6 +1193,7 @@ public class LivePlayerActivity extends Activity {
     private TextView listScreensRow, listLastRow;
     /** Several channels at once; null while the single picture is showing. */
     private MultiScreen multi;
+    private boolean multiCategoryChanged;
     private final Runnable hideBanner = () -> {
         banner.animate().alpha(0f).setDuration(300).start();
         if (favButton != null && !listOpen()) {
@@ -1648,6 +1669,7 @@ public class LivePlayerActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (live == this) live = null;
         MainActivity.playersAlive--;
         handler.removeCallbacksAndMessages(null);
         logoLoader.shutdownNow();
