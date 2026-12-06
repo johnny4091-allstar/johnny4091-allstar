@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.73.0';
+const VERSION = '1.74.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -86,6 +86,10 @@ function loadConfig() {
     // Paused too long (guard 1.45.0): a movie or TV show left paused this many minutes is stopped and the device is signed out, which frees
     // the connection for someone else. 120 = 2 hours. 0 switches it off. Live TV and administrators are never touched.
     pausedKillMinutes: 120,
+    // Gone-quiet playback (guard 1.74.0): a movie or TV show that Emby still lists as playing but has not heard from for this many minutes
+    // (the app closed or lost its connection without saying it stopped) is told to stop and its conversion is ended, so it no longer
+    // sits in the Now watching list and holds a stream. Nobody is signed out. 0 switches it off. Paused, live TV and administrators are left alone.
+    staleSessionMinutes: 30,
     // Stricter rules (guard 1.49.0)
     loginLockTries: 5, loginLockMinutes: 15, // website sign-in for one account locks for a while after this many wrong passwords in a row
     idleDeviceDays: 30, // a customer's device not used for this many days is signed out (0 = off)
@@ -2286,6 +2290,7 @@ const windowMs = () => cfg.activeWindowMinutes * 60000;
 let lastRun = { at: 0, ok: false, error: '', actions: 0, ms: 0 };
 // Could the last every-minute check reach Emby with the configured key? (The public /status page shows this.)
 let embyReach = { at: 0, ok: false, error: '' };
+const staleCleared = new Set(); // session id + item id of a gone-quiet playback already cleared (guard 1.74.0)
 const pausedSince = new Map(); // session id + item id -> when the guard first saw it paused (guard 1.45.0)
 
 function activeByUser(sessions) {
@@ -2453,6 +2458,36 @@ async function enforce(onlyUserId) {
       }
     }
     for (const k of [...pausedSince.keys()]) if (!seenPaused.has(k)) pausedSince.delete(k); // resumed, stopped or gone
+  }
+  // Gone-quiet playback (guard 1.74.0): see staleSessionMinutes.
+  if (!onlyUserId) {
+    const staleMin = Number(cfg.staleSessionMinutes);
+    const limit = (Number.isFinite(staleMin) ? staleMin : 30) * 60000, seenStale = new Set();
+    if (limit > 0) {
+      const byId = new Map((Array.isArray(users) ? users : []).map((u) => [u.Id, u]));
+      for (const sess of Array.isArray(sessions) ? sessions : []) {
+        const item = sess.NowPlayingItem;
+        if (!sess.Id || !sess.UserId || sess.DeviceId === 'aurora-guard' || !item || sess.PlayState?.IsPaused) continue;
+        if (!['Movie', 'Episode', 'Video'].includes(item.Type)) continue; // live TV and anything else is left alone
+        const user = byId.get(sess.UserId);
+        if (!user || user.Policy?.IsAdministrator) continue;
+        const quiet = Date.now() - (Date.parse(sess.LastActivityDate || 0) || 0);
+        if (quiet < limit) continue;
+        const key = sess.Id + '|' + item.Id; seenStale.add(key);
+        if (staleCleared.has(key)) continue;
+        if (cfg.dryRun) { log('Dry run: would clear the gone-quiet playback of', item.Name || 'a title', 'for', user.Name); continue; }
+        // Best effort: ask the session to stop (a client that is gone will not answer), and end its conversion when Emby told us which one it is.
+        await emby('POST', `/Sessions/${encodeURIComponent(sess.Id)}/Playing/Stop`).catch(() => {});
+        const playSession = sess.PlayState?.PlaySessionId || sess.PlaySessionId || sess.TranscodingInfo?.PlaySessionId || '';
+        if (playSession && sess.DeviceId) {
+          await emby('DELETE', `/Videos/ActiveEncodings?DeviceId=${encodeURIComponent(sess.DeviceId)}&PlaySessionId=${encodeURIComponent(playSession)}`).catch(() => {});
+        }
+        staleCleared.add(key);
+        log('Cleared a playback that went quiet:', item.Name || 'a title', 'for', user.Name, 'on', sess.DeviceName || 'a device', `(${Math.round(quiet / 60000)} minutes without a sign of life)`);
+        actions++;
+      }
+    }
+    for (const k of [...staleCleared]) if (!seenStale.has(k)) staleCleared.delete(k); // gone from the list, or started again
   }
   // Forget devices not seen for a week.
   const cutoff = Date.now() - 7 * 86400000;
