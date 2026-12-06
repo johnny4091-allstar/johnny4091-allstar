@@ -20,7 +20,7 @@
     var MARK = ['M29,40 C40,25 63,22 81,33', 'M38,79 L54,47 L70,79'];
     var WORD = 'M7.0 100 L51.0 15.4 L95.0 100 M155.0 0 V57.0 A36 36 0 0 0 227.0 57.0 V0 M287.0 100 V7.0 H317.0 A24.5 24.5 0 0 1 317.0 56.0 H287.0 M319.0 56.0 L351.0 100 M411.0 50 A43.0 43.0 0 1 0 497.0 50 A43.0 43.0 0 1 0 411.0 50 Z M557.0 100 V7.0 H587.0 A24.5 24.5 0 0 1 587.0 56.0 H557.0 M589.0 56.0 L621.0 100 M681.0 100 L725.0 15.4 L769.0 100';
     var TAG = 'WHERE STREAMING IS POSSIBLE';
-    var look = null;
+    var look = null, hol = '', theme = null;
     var canvas, ctx, W = 0, H = 0, R = 0, L = null, stars = [], glow = null, logo = null, tvMode = false, last = 0, base = 1;
     var ease = function (x) { return 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3); };
     var clamp = function (x, a, b) { return Math.min(b, Math.max(a, x)); };
@@ -73,10 +73,90 @@
       var y0 = H * 0.47 - (markH + gap1 + wordH + gap2 + tagH) / 2;
       L = { sw: sw, sm: sm, ww: ww, markY: y0, wordY: y0 + markH + gap1, tagY: y0 + markH + gap1 + wordH + gap2, tagSize: ww * 0.043, cx: W / 2 };
     }
+
+    // ---------- holiday effects: what fills the screen instead of the space streaks on a holiday ----------
+    // Snow, hearts, clovers, eggs, bats and leaves fall, rise or fly across the screen (faster and thicker through the first two seconds,
+    // then settling behind the logo). New Year and the 4th of July launch fireworks faster and faster, with a finale as the logo lands.
+    var TH = {
+      xmas: { shape: 'flake', mode: 'fall', n: 110, cols: ['#ffffff', '#e6f4ff', '#cfe9ff'] },
+      valentine: { shape: 'heart', mode: 'rise', n: 34, cols: ['#ff5a8a', '#ffb3cc', '#ff8aa8'] },
+      patrick: { shape: 'clover', mode: 'fall', n: 34, cols: ['#3fd070', '#8ff0a8', '#2aa850'] },
+      easter: { shape: 'egg', mode: 'rise', n: 28, cols: ['#8ad8ff', '#ff8ad8', '#ffe08a', '#9affb3'] },
+      halloween: { shape: 'bat', mode: 'fly', n: 14, cols: ['#7a4ab0', '#5a3a8a', '#8a5ac0'] },
+      thanks: { shape: 'leaf', mode: 'fall', n: 34, cols: ['#e08a1f', '#c85a14', '#f2b84a', '#a8480f'] },
+      newyear: { fire: true, cols: ['#ffe08a', '#ffffff', '#ff8ad8', '#7ef0ec'] },
+      july4: { fire: true, cols: ['#ff4d6a', '#ffffff', '#4f7bff', '#ffffff'] }
+    };
+    function drawShape(c, kind, sz, col, rot, t) {
+      c.save(); c.fillStyle = col; var j, q;
+      if (kind === 'flake') { c.beginPath(); c.arc(0, 0, sz * 0.5, 0, 7); c.fill(); }
+      else if (kind === 'heart') { c.rotate(Math.sin(rot) * 0.4); q = sz * 0.9; c.beginPath(); c.moveTo(0, q * 0.35); c.bezierCurveTo(-q, -q * 0.4, -q * 0.4, -q, 0, -q * 0.35); c.bezierCurveTo(q * 0.4, -q, q, -q * 0.4, 0, q * 0.35); c.fill(); }
+      else if (kind === 'clover') { c.rotate(rot); q = sz * 0.6; for (j = 0; j < 4; j++) { c.rotate(Math.PI / 2); c.beginPath(); c.arc(q * 0.55, 0, q * 0.55, 0, 7); c.fill(); } }
+      else if (kind === 'leaf') { c.rotate(rot); q = sz * 0.9; c.beginPath(); c.moveTo(0, -q); c.quadraticCurveTo(q * 0.9, -q * 0.2, 0, q); c.quadraticCurveTo(-q * 0.9, -q * 0.2, 0, -q); c.fill(); }
+      else if (kind === 'egg') { c.rotate(Math.sin(rot) * 0.3); c.beginPath(); c.ellipse(0, 0, sz * 0.45, sz * 0.6, 0, 0, 7); c.fill(); c.fillStyle = 'rgba(255,255,255,.7)'; c.fillRect(-sz * 0.45, -sz * 0.05, sz * 0.9, sz * 0.12); }
+      else if (kind === 'bat') {
+        var fl = Math.sin(t * 14 + rot) * 0.6; q = sz * 0.7; c.beginPath(); c.arc(0, 0, q * 0.22, 0, 7); c.fill();
+        for (j = -1; j <= 1; j += 2) { c.save(); c.scale(j, 1); c.rotate(-fl); c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(q * 0.6, -q * 0.7, q * 1.3, -q * 0.2); c.quadraticCurveTo(q * 1.0, 0, q * 0.8, q * 0.2); c.quadraticCurveTo(q * 0.5, 0, q * 0.3, q * 0.3); c.fill(); c.restore(); }
+      }
+      c.restore();
+    }
+    function makeTheme(kind) {
+      var K = TH[kind]; if (!K) return null;
+      var u = Math.min(W, H) / 400, parts = [], rockets = [], sparks = [], nextLaunch = 0.05, nextAmb = 2.3, finale = false, i;
+      var pick = function (arr) { return arr[Math.floor(Math.random() * arr.length)]; };
+      function spawn(first) {
+        var z = rnd(0.4, 1), q = { x: rnd(0, W), y: first ? rnd(0, H) : (K.mode === 'rise' ? H + 20 : -20), z: z, vy: (0.6 + z * 1.1) * (H / 640), vx: rnd(-0.15, 0.15), size: base * (K.shape === 'flake' ? 2 + z * 4.5 : 5 + z * 7), c: pick(K.cols), ph: rnd(0, 6), rot: rnd(0, 6), vr: rnd(-1.5, 1.5) };
+        if (K.mode === 'fly') { q.x = first ? rnd(0, W) : -30; q.y = rnd(0.05, 0.85) * H; q.vx = rnd(0.6, 1.4) * (W / 390); q.size = base * rnd(12, 20); }
+        return q;
+      }
+      if (!K.fire) for (i = 0; i < (tvMode ? Math.round(K.n * 0.5) : K.n); i++) parts.push(spawn(true));
+      function burst(x, y, col, big) {
+        var n = (tvMode ? 0.55 : 1) * (big ? 90 : 56), c2 = pick(K.cols), a, sp;
+        for (var k = 0; k < n; k++) { a = (k / n) * 6.283 + Math.random() * 0.2; sp = rnd(0.55, 1) * (big ? 330 : 240) * u; sparks.push({ x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rnd(1.0, 1.6), age: 0, col: k % 3 === 0 ? c2 : col }); }
+      }
+      function launch(t, x, y0, ty) { rockets.push({ x: x, y: y0, tx: x + rnd(-30, 30) * u, ty: ty, t0: t, dur: rnd(0.5, 0.75), col: pick(K.cols) }); }
+      return {
+        frame: function (c, t, dt, speed) {
+          var p, a, k, e, x, y;
+          c.lineCap = 'round';
+          if (K.fire) {
+            if (t < 2.0) { while (t >= nextLaunch) { launch(t, rnd(0.15, 0.85) * W, H, rnd(0.18, 0.55) * H); nextLaunch += Math.max(0.1, 0.45 - 0.37 * Math.pow(t / 2, 1.1)); } }
+            else if (!finale) { finale = true; burst(W / 2, H * 0.4, '#ffffff', true); for (i = 0; i < 6; i++) burst(rnd(0.1, 0.9) * W, rnd(0.15, 0.6) * H, pick(K.cols), i % 2 === 0); }
+            else if (t >= nextAmb) { nextAmb = t + rnd(0.7, 1.3); launch(t, rnd(0.15, 0.85) * W, H, rnd(0.15, 0.5) * H); }
+            c.save(); c.globalCompositeOperation = 'lighter';
+            for (i = rockets.length - 1; i >= 0; i--) {
+              p = rockets[i]; k = Math.min(1, (t - p.t0) / p.dur); e = 1 - Math.pow(1 - k, 2); x = p.x + (p.tx - p.x) * e; y = p.y + (p.ty - p.y) * e;
+              c.strokeStyle = p.col; c.globalAlpha = 0.8; c.lineWidth = 2 * base; c.beginPath(); c.moveTo(x - (p.tx - p.x) * 0.03, y + (H - p.ty) * 0.06 * (1 - k)); c.lineTo(x, y); c.stroke();
+              if (k >= 1) { burst(x, y, p.col, false); rockets.splice(i, 1); }
+            }
+            for (i = sparks.length - 1; i >= 0; i--) {
+              p = sparks[i]; p.age += dt; if (p.age > p.life) { sparks.splice(i, 1); continue; }
+              p.vy += 120 * u * dt; p.vx *= 0.985; p.x += p.vx * dt; p.y += p.vy * dt;
+              a = 1 - p.age / p.life; c.globalAlpha = a; c.strokeStyle = p.col; c.lineWidth = (2 + 2.2 * a) * base;
+              c.beginPath(); c.moveTo(p.x - p.vx * 0.06, p.y - p.vy * 0.06); c.lineTo(p.x, p.y); c.stroke();
+            }
+            c.restore(); c.globalAlpha = 1;
+            return;
+          }
+          // it falls (or rises, or flies) faster and thicker as the jump builds, then settles after the flash
+          var f = 1 + Math.min(4, speed) * 0.5, g = Math.min(1, t / 0.7);
+          for (i = 0; i < parts.length; i++) {
+            p = parts[i];
+            if (K.mode === 'fall') { p.y += p.vy * dt * 60 * f; p.x += (Math.sin(t * 1.3 + p.ph) * 0.4 + p.vx) * f; if (p.y > H + 20) parts[i] = p = spawn(false); }
+            else if (K.mode === 'rise') { p.y -= p.vy * dt * 60 * f; p.x += Math.sin(t * 1.1 + p.ph) * 0.4; if (p.y < -20) parts[i] = p = spawn(false); }
+            else { p.x += p.vx * dt * 60 * f; p.y += Math.sin(t * 2 + p.ph) * 0.8; if (p.x > W + 30) parts[i] = p = spawn(false); }
+            c.globalAlpha = (K.shape === 'flake' ? 0.45 + 0.45 * p.z : 0.8) * g;
+            c.save(); c.translate(p.x, p.y); drawShape(c, K.shape, p.size, p.c, p.rot + t * p.vr * 0.4, t); c.restore();
+          }
+          c.globalAlpha = 1;
+        }
+      };
+    }
     function size(w, h) {
       W = canvas.width = Math.max(2, w); H = canvas.height = Math.max(2, h);
       base = Math.max(1, W / 390 * 0.5);
       layout(); drawLogoLayer();
+      theme = hol ? makeTheme(hol) : null;
     }
     function tag(t, t0) {
       var s = L.tagSize; ctx.save(); ctx.font = '500 ' + s + 'px Inter, system-ui, sans-serif'; ctx.textBaseline = 'top';
@@ -100,7 +180,7 @@
     }
     return {
       init: function (c, o) {
-        canvas = c; tvMode = !!o.tv; look = o.look || null; ctx = canvas.getContext('2d');
+        canvas = c; tvMode = !!o.tv; look = o.look || null; hol = o.hol || ''; ctx = canvas.getContext('2d');
         if (!ctx) throw new Error('no 2d context');
         drawGlowSprite();
         var n = tvMode ? 150 : 300;
@@ -116,6 +196,7 @@
         var cy = H * 0.47;
         ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.fillStyle = '#02030a'; ctx.fillRect(0, 0, W, H);
         var speed = t < 2 ? 0.15 + 7 * Math.pow(t / 2, 2.4) : 0.35 + Math.max(0, 1.2 - (t - 2) * 1.1);
+        if (theme) { theme.frame(ctx, t, dt, speed); } else {
         ctx.save(); ctx.translate(W / 2, cy); ctx.lineCap = 'butt';
         var fade = t < 2 ? 1 : 0.7;
         for (var i = 0; i < stars.length; i++) {
@@ -128,6 +209,7 @@
           ctx.beginPath(); ctx.moveTo(ca * (s.r - len) * R, sa * (s.r - len) * R); ctx.lineTo(ca * s.r * R, sa * s.r * R); ctx.stroke();
         }
         ctx.restore(); ctx.globalAlpha = 1;
+        }
         var gl = ease(t / 1.9) * (t < 2 ? 1 : Math.max(0, 1 - (t - 2) * 1.4));
         if (gl > 0.01) { var gr = R * 0.55; ctx.globalAlpha = 0.55 * gl; ctx.drawImage(glow, W / 2 - gr, cy - gr, gr * 2, gr * 2); ctx.globalAlpha = 1; }
         if (t > 1.95) {
