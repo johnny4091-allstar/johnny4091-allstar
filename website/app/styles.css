@@ -2516,3 +2516,23 @@ html.adminshell #page { padding: 0 !important; }
 .mv-pick-cats[hidden] { display: none; }
 .mv-pick-cats .btn { padding: 6px 12px; font-size: .85rem; }
 .mv-pick-cats [aria-pressed="true"] { background: #3da5ff; color: #04101f; }
+
+/* Live TV guide: search box and category bar above the grid */
+.tm-bar { display: flex; align-items: center; gap: .6rem; min-width: 0; }
+.tm-search { flex: 0 1 280px; min-width: 150px; }
+.tm-search input { width: 100%; padding: .55rem .9rem; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.06); color: #fff; font-size: .95rem; }
+.tm-cats { flex: 1; min-width: 0; display: flex; gap: .4rem; overflow-x: auto; scrollbar-width: none; padding: 2px; }
+.tm-cats::-webkit-scrollbar { display: none; }
+.tm-cat { flex: none; padding: .5rem .9rem; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.06); color: #fff; font-size: .88rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.tm-cat.active { background: #3da5ff; color: #04101f; border-color: transparent; }
+.tm-results { min-height: 160px; max-height: calc(100vh - 300px); overflow-y: auto; padding: .4rem .2rem; }
+.tm-results h3 { margin: .2rem 0 .5rem; font-size: .85rem; color: #9fb0e0; font-weight: 600; }
+.tm-res-list { display: grid; gap: .4rem; }
+.tm-res { text-align: left; display: grid; gap: 2px; padding: .65rem .85rem; border-radius: 10px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.05); color: #fff; cursor: pointer; }
+.tm-res small { color: #9fb0e0; }
+.tm-res mark { background: rgba(61,165,255,.35); color: #fff; border-radius: 3px; padding: 0 1px; }
+.tm-res-tag { justify-self: start; font-size: .68rem; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: #7a5cff; color: #fff; }
+.tm-res-tag.now { background: #2ad4d0; color: #04101f; }
+.tm-res-none, .tm-res-note { color: #9fb0e0; text-align: center; padding: 1rem .5rem; margin: 0; }
+.tm-res-note { padding: .2rem .5rem .6rem; font-size: .82rem; text-align: left; }
+@media (max-width: 560px) { .tm-bar { flex-direction: column; align-items: stretch; } .tm-search { flex: none; } }

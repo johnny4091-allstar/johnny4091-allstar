@@ -3708,6 +3708,11 @@
           <div class="tm-clock"><strong></strong><span></span></div>
         </section>
         <p class="guide-status hidden"></p>
+        <div class="tm-bar">
+          <label class="tm-search"><input type="search" placeholder="Search channels and shows" autocomplete="off" aria-label="Search channels and shows"></label>
+          <div class="tm-cats" role="group" aria-label="Category">${cats.filter((c) => c.id !== '__adult').map((c) => `<button class="tm-cat${c.id === current ? ' active' : ''}" data-cat="${esc(c.id)}" aria-pressed="${c.id === current}">${esc(c.name)}</button>`).join('')}</div>
+        </div>
+        <div class="tm-results hidden" aria-live="polite"></div>
         <div class="guide tm-grid" tabindex="-1">
           <div class="guide-head">
             <button class="guide-corner tm-group-btn" title="Channel groups"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M3 6h18v2H3V6Zm0 5h18v2H3v-2Zm0 5h18v2H3v-2Z"/></svg><span></span></button>
@@ -4011,12 +4016,79 @@
     $$('.tm-group', groupsEl).forEach((b) => { b.__onRightEdge = () => closeGroups(); });
     root.addEventListener('click', (e) => { if (groupsEl.classList.contains('open') && !e.target.closest('.tm-groups, .tm-group-btn')) closeGroups(false); });
 
+    // ----- Category bar and search (they sit above the guide, so changing category never means going back) -----
+    const catsEl = $('.tm-cats', root), searchEl = $('.tm-search input', root), resultsEl = $('.tm-results', root);
+    let searchToken = 0, catTimer = 0, searchTimer = 0;
+    function setActiveChip(id) {
+      $$('.tm-cat', catsEl).forEach((b) => {
+        const on = b.dataset.cat === id;
+        b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on));
+        if (on) { try { b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch { /* old engine */ } }
+      });
+    }
+    const showGrid = (on) => { guideEl.classList.toggle('hidden', !on); resultsEl.classList.toggle('hidden', on); };
+    const leaveSearch = () => { searchToken++; clearTimeout(searchTimer); showGrid(true); };
+    // Back clears a search first.
+    root.__closeSearch = () => { if (!searchEl.value) return false; searchEl.value = ''; leaveSearch(); setActiveChip(current); return true; };
+    const hl = (text, q) => { const i = text.toLowerCase().indexOf(q); return i < 0 ? esc(text) : `${esc(text.slice(0, i))}<mark>${esc(text.slice(i, i + q.length))}</mark>${esc(text.slice(i + q.length))}`; };
+    const runSearch = async (raw) => {
+      const q = raw.trim().toLowerCase();
+      const t = ++searchToken;
+      if (!q) { showGrid(true); setActiveChip(current); return; }
+      showGrid(false); setActiveChip('');
+      resultsEl.innerHTML = '<div class="spinner"></div>';
+      try {
+        const all = await iptvAllChannels();
+        if (t !== searchToken || !isCurrent()) return;
+        const now = Date.now();
+        const chans = all.filter((c) => c.name.toLowerCase().includes(q) || String(c.num || '') === q);
+        const shows = [];
+        if (iptv.guide) {
+          outer: for (const c of all) {
+            const progs = guideFor(c)?.progs;
+            if (!progs) continue;
+            for (const pr of progs) { if (pr.end > now && String(pr.title || '').toLowerCase().includes(q)) { shows.push({ c, p: pr }); if (shows.length >= 80) break outer; } }
+          }
+          shows.sort((a, b) => a.p.start - b.p.start);
+        }
+        const items = [...shows, ...chans.slice(0, 80).map((c) => ({ c }))];
+        const playList = [...new Set(items.map((it) => it.c))];
+        const play = (c) => (previewOn && previewCh?.id !== c.id ? startPreview(c) : playIptv(playList, playList.indexOf(c), 'Search results'));
+        const note = guidePending ? '<p class="tm-res-note">Show titles are still loading, so only channel names are searched for now.</p>' : (!iptv.guide ? '<p class="tm-res-note">Show titles need the TV guide, which is not available here yet. Channel names and numbers are searched.</p>' : '');
+        const dayTag = (pr) => (pr.start <= now ? 'On now' : new Date(pr.start).toDateString() === new Date().toDateString() ? clock(new Date(pr.start)) : `${new Date(pr.start).toLocaleDateString([], { weekday: 'short' })} ${clock(new Date(pr.start))}`);
+        resultsEl.innerHTML = items.length
+          ? `<h3>${items.length}${items.length >= 80 ? '+' : ''} result${items.length === 1 ? '' : 's'} in all categories</h3>${note}<div class="tm-res-list">${items.map((it, i) => it.p
+            ? `<button class="tm-res" data-i="${i}"><span class="tm-res-tag${it.p.start <= now ? ' now' : ''}">${esc(dayTag(it.p))}</span><strong>${hl(String(it.p.title || ''), q)}</strong><small>${esc([it.c.num, it.c.name].filter(Boolean).join('  '))}</small></button>`
+            : `<button class="tm-res" data-i="${i}"><strong>${hl(it.c.name, q)}</strong><small>Channel${it.c.num ? ' ' + esc(it.c.num) : ''}</small></button>`).join('')}</div>`
+          : `<p class="tm-res-none">Nothing matches \u201C${esc(raw.trim())}\u201D in any category.<br>Try part of the name, or a channel number.</p>${note}`;
+        $$('.tm-res', resultsEl).forEach((b) => b.addEventListener('click', () => {
+          const it = items[+b.dataset.i];
+          if (!it) return;
+          if (it.p && it.p.start > now) showIptvProgram(it.p, it.c, () => play(it.c)); else play(it.c);
+        }));
+        if (nav.on) focusEl($('.tm-res', resultsEl) || searchEl);
+      } catch (e) { if (t === searchToken) resultsEl.innerHTML = `<p class="tm-res-none">Search failed: ${esc(e.message)}</p>`; }
+    };
+    searchEl.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => runSearch(searchEl.value), 280); });
+    catsEl.addEventListener('click', (e) => {
+      const b = e.target.closest('.tm-cat'); if (!b) return;
+      searchEl.value = ''; leaveSearch(); openCat(b.dataset.cat, nav.on);
+    });
+    // On a remote, moving along the bar changes the category once you rest on it.
+    catsEl.addEventListener('focusin', (e) => {
+      const b = e.target.closest('.tm-cat');
+      if (!b || !nav.on || b.dataset.cat === current) return;
+      clearTimeout(catTimer);
+      catTimer = setTimeout(() => { if (document.activeElement === b && root.isConnected) { searchEl.value = ''; leaveSearch(); openCat(b.dataset.cat, false); } }, 450);
+    });
+
     const openCat = async (id, focus) => {
       if (id === '__adult') { adultToggle(); return; }
       const t = ++token;
       current = id;
       store.set('ef.iptv.group', id);
       $$('.tm-group', groupsEl).forEach((b) => b.classList.toggle('active', b.dataset.cat === id));
+      setActiveChip(id);
       const cat = cats.find((c) => c.id === id);
       $('span', groupBtn).textContent = cat?.name || '';
       rows.innerHTML = '<div class="spinner"></div>';
@@ -4045,6 +4117,7 @@
           ? 'No TV guide has been set up for these channels yet.' + (isAdmin() ? ' Add a guide (XMLTV) link in Admin → Live TV.' : '')
           : 'The TV guide is available in the Aurora app for Android and Android TV.');
         $$('.guide-row', rows).forEach((el) => fillLane(el));
+        if (searchEl.value.trim()) runSearch(searchEl.value); // the show titles are in now
       }).catch((e) => {
         if (!isCurrent()) return;
         guidePending = false;
@@ -14710,6 +14783,7 @@
     }
     if (trailerOpen()) { closeTrailerWindow(); return true; }
     if ($('#page .tm-guide')?.__closeGroups?.()) return true;
+    if ($('#page .tm-guide')?.__closeSearch?.()) return true;
     if (adminMenuOpen()) { setAdminMenu(false); focusEl($('[data-admin-menu]')); return true; }
     if ($('#subs-find')) { $('#subs-find').remove(); return true; }
     if ($('#radio-full')) { closeRadioSheet(); return true; } // the radio player closes on Back (the radio carries on)
