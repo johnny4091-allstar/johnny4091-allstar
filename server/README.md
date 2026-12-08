@@ -402,6 +402,10 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.75.0
+
+**Live TV categories for one customer.** Admin → Users → a customer now has a Live TV categories card: choose their categories from the full list, give them packages, or put them back on the categories their plan allows (`PUT /limits/:id/categories` with `{ categories: [ids] }`, `{ packs: [ids] }` or `{ categories: null }`). Works for any customer, yours or a reseller's, is admin-only, and is written to the audit log. A customer set by hand keeps the choice through renewals. Needs an Xtream provider, as plans do.
+
 ## 1.74.0
 
 **Gone-quiet playback.** A movie or show that Emby still lists as playing after its app closed or lost connection is told to stop, and its conversion is ended, after 30 minutes with no sign of life (`staleSessionMinutes`, 0 = off). Nobody is signed out. Details are in the list of rules below.
