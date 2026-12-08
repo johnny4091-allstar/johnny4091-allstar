@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.74.0';
+const VERSION = '1.75.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -3510,7 +3510,7 @@ async function handle(req, res) {
   if (url.pathname === '/account' && req.method === 'GET') {
     const me = await userOfToken(token, url.searchParams.get('userId'));
     if (!me) return send(res, 401, { error: 'Not signed in' });
-    if (me.Policy?.IsAdministrator) return send(res, 200, { admin: true, name: me.Name, radio: radioCfg().enabled }); // an administrator always sees their own library; the provider's titles are for customers
+    if (me.Policy?.IsAdministrator) { const ar = store.users[me.Id]; return send(res, 200, { admin: true, name: me.Name, radio: radioCfg().enabled, categories: ar && ar.catsCustom && Array.isArray(ar.categories) ? ar.categories : null }); } // an administrator sees every category unless one was chosen for them (guard 1.75.0); // an administrator always sees their own library; the provider's titles are for customers
     const rec = store.users[me.Id];
     const devices = activeByUser(await sessionsShared()).get(me.Id);
     const mine = (store.extensions || []).filter((x) => x.userId === me.Id);
@@ -6160,6 +6160,40 @@ async function handle(req, res) {
     rec.adult = on; rec.updated = Date.now();
     recordAudit(auditBy, `${on ? 'Switched on' : 'Switched off'} adult channels for ${user.Name}`); saveStore();
     return send(res, 200, { ok: true, adult: rec.adult });
+  }
+  // Live TV categories for one customer, set by the administrator (guard 1.75.0): their own list ({ categories: [ids] }), packages
+  // ({ packs: [ids] }), or back to what their plan allows ({ categories: null }). Works for any account, whoever owns it, an administrator's too
+  // (their own Live TV screens only; the Admin tools always show everything). Admins only (not in MOD_ROUTES). An account set by hand keeps
+  // the choice through renewals, like a reseller's choice does.
+  const ucm = url.pathname.match(/^\/limits\/([\w-]{1,64})\/categories$/);
+  if (ucm && req.method === 'PUT') {
+    let body;
+    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    let user;
+    try { user = await emby('GET', `/Users/${ucm[1]}`); } catch (e) { return send(res, e.status === 404 ? 404 : 502, { error: e.status === 404 ? 'No such user' : e.message }); }
+    const rec = store.users[ucm[1]] || (store.users[ucm[1]] = { limit: cfg.defaultLimit, expires: null, name: user.Name, updated: Date.now() });
+    if (Array.isArray(body.packs)) {
+      const ids = [...new Set(body.packs.map(String))];
+      if (ids.some((id) => !packList().some((x) => x.id === id))) return send(res, 400, { error: 'One of those packages no longer exists.' });
+      rec.packs = ids; syncPacks(rec);
+      const names = ids.map((id) => packList().find((x) => x.id === id).name);
+      recordAudit(auditBy, ids.length ? `Gave ${user.Name} the package${ids.length === 1 ? '' : 's'}: ${names.join(', ')}` : `Took the packages off ${user.Name} (back to their plan)`); saveStore();
+      return send(res, 200, { ok: true, packs: rec.packs, categories: rec.categories ?? null, custom: !!rec.catsCustom });
+    }
+    if (body.categories === null || body.categories === undefined) {
+      rec.packs = []; rec.packsOn = false; rec.catsCustom = false; rec.categories = rec.plan && Array.isArray(rec.plan.categories) ? [...rec.plan.categories] : null; rec.updated = Date.now();
+      recordAudit(auditBy, `Gave ${user.Name} the categories from their plan`); saveStore();
+      return send(res, 200, { ok: true, packs: [], categories: rec.categories, custom: false });
+    }
+    if (!Array.isArray(body.categories) || body.categories.length > 5000) return send(res, 400, { error: 'The categories are not valid.' });
+    let allowed;
+    try { allowed = await assignableCategories(); } catch (e) { return send(res, 502, { error: e.message }); }
+    if (!allowed.supported) return send(res, 400, { error: 'Your TV provider does not support choosing categories.' });
+    const okIds = new Set(allowed.categories.map((x) => x.id)), chosen = [...new Set(body.categories.map(String))].filter((x) => okIds.has(x));
+    if (!chosen.length) return send(res, 400, { error: 'Choose at least one category, or put the customer back on their plan.' });
+    rec.packs = []; rec.packsOn = false; rec.categories = chosen; rec.catsCustom = true; rec.updated = Date.now();
+    recordAudit(auditBy, `Set ${chosen.length} Live TV categor${chosen.length === 1 ? 'y' : 'ies'} for ${user.Name}`); saveStore();
+    return send(res, 200, { ok: true, packs: [], categories: rec.categories, custom: true });
   }
   // Move a customer to a reseller, or back to the owner's own customers (guard 1.71.0). Admins only (not in MOD_ROUTES, and resellers
   // only reach /reseller/...). Nothing about the account changes: plan, end date and limits stay; the reseller sees them from now on.

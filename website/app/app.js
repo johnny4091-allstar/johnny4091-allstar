@@ -2653,7 +2653,8 @@
     // On top of that, a customer's plan may include only some categories (Admin -> Plans). Applies to the account's own app
     // view; admins always see everything. (It limits what the app lists; the provider's own address still works for anyone
     // who has it.)
-    const mine = planCategories();
+    // The Admin screens always list every category (an administrator limited to some still has to be able to manage them all).
+    const mine = isAdmin() && (ADMIN_SHELL || /^#\/admin/.test(location.hash)) ? null : planCategories();
     if (cfg !== iptv.config) return base;
     // Adult categories (Admin -> Live TV tags them) are shown only to an account that has the switch on and has entered its PIN.
     // They are shown even when the plan or the admin's choice leaves them out: the switch is what decides.
@@ -2753,7 +2754,7 @@
     if (!guardEnabled || !state.userId || !state.apiKey) return;
     try {
       const a = await guard('/account', { params: { userId: state.userId }, quick: true });
-      applyPlanCategories(a.admin ? null : a.categories); applyAdultFlag(a);
+      applyPlanCategories(a.categories); applyAdultFlag(a);
       setProviderAllowed(!a.admin && !!a.vod);
       setLiveBlocked(!a.admin && a.live === false);
       setRadioAllowed(a.radio === true);
@@ -6603,7 +6604,7 @@
         return;
       }
       if (!isCurrent() || !section.isConnected) return;
-      applyPlanCategories(a.admin ? null : a.categories); applyAdultFlag(a);
+      applyPlanCategories(a.categories); applyAdultFlag(a);
       setProviderAllowed(!a.admin && !!a.vod);
       setLiveBlocked(!a.admin && a.live === false);
       setRadioAllowed(a.radio === true);
@@ -11522,6 +11523,7 @@
         <div class="m-actions"><button class="btn btn-red" data-xfer>Move customer</button></div>
         <div class="live-result" data-xfer-result></div>
       </section>` : ''}
+      ${guardEnabled && !guardError && isAdmin() && !lim?.mod ? `<section class="admin-card" data-ucats><h2>Live TV categories${exempt ? ' <small>Administrator</small>' : ''}</h2>${exempt ? `<p class="muted">${self ? 'This is your own account. ' : ''}An administrator sees every category unless you choose some here. It only changes what ${self ? 'you see' : esc(user.Name) + ' sees'} in Live TV; the Admin screens always show everything.${self ? ' Be careful: you may not see a channel you are looking for.' : ''}</p>` : ''}<div data-ucats-body><div class="spinner"></div></div></section>` : ''}
       ${guardEnabled && !guardError && !exempt ? `<section class="admin-card">
         <h2>Live TV</h2>
         <label class="admin-check"><input type="checkbox" data-live${lim?.noLive ? '' : ' checked'}> Let ${esc(user.Name)} watch Live TV</label>
@@ -11683,6 +11685,64 @@
       } catch (e) { say('[data-xfer-result]', e.status === 404 && !/reseller/i.test(e.message) ? 'Update Aurora Guard to 1.71.0 first.' : esc(e.message), 'bad'); }
       ev.target.disabled = false;
     });
+    // ----- Live TV categories for this customer (guard 1.75.0) -----
+    (async () => {
+      const card = $('[data-ucats-body]', body);
+      if (!card) return;
+      let data;
+      try { data = await guard('/packages'); } catch (e) { if (card.isConnected) card.innerHTML = `<p class="live-result bad">${e.status === 404 ? 'Update Aurora Guard to 1.41.0 or newer to use this.' : esc(e.message)}</p>`; return; }
+      if (!card.isConnected) return;
+      if (!data.supported) { card.innerHTML = '<p class="muted">Your TV provider does not support choosing categories (it needs an Xtream provider).</p>'; return; }
+      const cats = data.categories || [], packs = data.packages || [];
+      let picking = false;
+      const catsOf = () => (Array.isArray(lim?.categories) ? new Set(lim.categories.map(String)) : null);
+      const say2 = (html, cls = '') => { const o = $('[data-ucats-result]', card); if (o) { o.className = 'live-result' + (cls ? ' ' + cls : ''); o.innerHTML = html; } };
+      const draw = () => {
+        const mine = Array.isArray(lim?.packs) ? lim.packs : [], custom = !!lim?.catsCustom, set = catsOf();
+        const names = mine.map((id) => packs.find((x) => x.id === id)?.name).filter(Boolean);
+        const sum = names.length ? `${set ? set.size : 0} categor${set?.size === 1 ? 'y' : 'ies'} from packages: ${esc(names.join(', '))}`
+          : custom ? `${set ? set.size : 0} of ${cats.length} categories chosen by you`
+          : set ? `${set.size} categor${set.size === 1 ? 'y' : 'ies'} (from the plan${lim?.plan ? ' "' + esc(lim.plan.name) + '"' : ''})` : `All categories${lim?.plan ? ' (from the plan "' + esc(lim.plan.name) + '")' : ''}`;
+        const pill = names.length ? '<span class="pill warn">Packages</span>' : custom ? '<span class="pill warn">Custom</span>' : '<span class="pill">From plan</span>';
+        card.innerHTML = `<p class="muted">${sum} ${pill}</p>
+          ${packs.length ? `<div class="chip-row" data-ucats-packs>${packs.map((x) => `<button class="chip${mine.includes(x.id) ? ' active' : ''}" data-pack="${esc(x.id)}" aria-pressed="${mine.includes(x.id)}">${esc(x.name)}</button>`).join('')}</div>` : ''}
+          <div class="m-actions"><button class="btn btn-gray" data-ucats-choose>Choose categories</button>${custom || names.length ? '<button class="btn btn-gray" data-ucats-plan>Use the plan\'s categories</button>' : ''}</div>
+          ${picking ? `<div class="ucats-picker"><input type="search" class="users-search" data-ucats-q placeholder="Search categories" autocomplete="off" spellcheck="false">
+            <div class="m-actions"><span class="muted" data-ucats-count></span><button class="btn btn-gray btn-small" data-ucats-all>All</button><button class="btn btn-gray btn-small" data-ucats-none>None</button><button class="btn btn-gray btn-small" data-ucats-247>Only 24/7</button></div>
+            <div class="admin-list" data-ucats-list style="max-height:300px;overflow:auto">${cats.map((k) => `<label class="admin-row" data-n="${esc(k.name.toLowerCase())}"><input type="checkbox" value="${esc(k.id)}"${(set ? set.has(String(k.id)) : true) ? ' checked' : ''}> <span>${esc(k.name)}</span>${k.count ? `<small class="muted"> ${k.count}</small>` : ''}</label>`).join('')}</div>
+            <div class="m-actions"><button class="btn btn-red" data-ucats-save>Save for ${esc(user.Name)}</button><button class="btn btn-gray" data-ucats-cancel>Cancel</button></div></div>` : ''}
+          <div class="live-result" data-ucats-result></div>`;
+        const boxes = () => $$('[data-ucats-list] input', card);
+        const count = () => { const c = $('[data-ucats-count]', card); if (c) c.textContent = `${boxes().filter((b) => b.checked).length} of ${cats.length} selected`; };
+        count();
+        $$('[data-pack]', card).forEach((b) => b.addEventListener('click', async () => {
+          const ids = new Set(mine); if (ids.has(b.dataset.pack)) ids.delete(b.dataset.pack); else ids.add(b.dataset.pack);
+          b.disabled = true;
+          try { const r = await guard(`/limits/${userId}/categories`, { method: 'PUT', body: { packs: [...ids] } }); lim = { ...(lim || {}), packs: r.packs, categories: r.categories, catsCustom: r.custom }; picking = false; draw(); say2('Saved. Their app updates the next time it opens.', 'good'); }
+          catch (e) { b.disabled = false; say2(e.status === 404 && !/package/i.test(e.message) ? 'Update Aurora Guard to 1.75.0 first.' : esc(e.message), 'bad'); }
+        }));
+        $('[data-ucats-choose]', card)?.addEventListener('click', () => { picking = !picking; draw(); });
+        $('[data-ucats-cancel]', card)?.addEventListener('click', () => { picking = false; draw(); });
+        $('[data-ucats-q]', card)?.addEventListener('input', (e) => { const t = e.target.value.trim().toLowerCase(); $$('[data-ucats-list] [data-n]', card).forEach((r) => { r.hidden = !!t && !r.dataset.n.includes(t); }); });
+        $('[data-ucats-list]', card)?.addEventListener('change', count);
+        $('[data-ucats-all]', card)?.addEventListener('click', () => { boxes().forEach((b) => { b.checked = true; }); count(); });
+        $('[data-ucats-none]', card)?.addEventListener('click', () => { boxes().forEach((b) => { b.checked = false; }); count(); });
+        $('[data-ucats-247]', card)?.addEventListener('click', () => { boxes().forEach((b) => { b.checked = /24\s*[\/x]?\s*7/i.test(b.closest('[data-n]').dataset.n); }); count(); });
+        $('[data-ucats-save]', card)?.addEventListener('click', async (ev) => {
+          const chosen = boxes().filter((b) => b.checked).map((b) => b.value);
+          if (!chosen.length) return say2('Choose at least one category, or put the customer back on their plan.', 'bad');
+          ev.target.disabled = true;
+          try { const r = await guard(`/limits/${userId}/categories`, { method: 'PUT', body: { categories: chosen } }); lim = { ...(lim || {}), packs: [], categories: r.categories, catsCustom: true }; picking = false; draw(); say2(`Saved: ${chosen.length} categor${chosen.length === 1 ? 'y' : 'ies'} for ${esc(user.Name)}. Their app updates the next time it opens.`, 'good'); }
+          catch (e) { ev.target.disabled = false; say2(e.status === 404 && !/categor|user/i.test(e.message) ? 'Update Aurora Guard to 1.75.0 first.' : esc(e.message), 'bad'); }
+        });
+        $('[data-ucats-plan]', card)?.addEventListener('click', async (ev) => {
+          ev.target.disabled = true;
+          try { const r = await guard(`/limits/${userId}/categories`, { method: 'PUT', body: { categories: null } }); lim = { ...(lim || {}), packs: [], categories: r.categories, catsCustom: false }; picking = false; draw(); say2(`${esc(user.Name)} is back on the categories from their plan.`, 'good'); }
+          catch (e) { ev.target.disabled = false; say2(esc(e.message), 'bad'); }
+        });
+      };
+      draw();
+    })();
     $('[data-live]', body)?.addEventListener('change', async (ev) => {
       const on = ev.target.checked; ev.target.disabled = true;
       try { await guard(`/limits/${userId}/live`, { method: 'PUT', body: { on } }); say('[data-live-result]', on ? 'Live TV is on for this account.' : 'Live TV is off for this account.', 'good'); }
