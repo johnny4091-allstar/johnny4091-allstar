@@ -2653,7 +2653,8 @@
     // On top of that, a customer's plan may include only some categories (Admin -> Plans). Applies to the account's own app
     // view; admins always see everything. (It limits what the app lists; the provider's own address still works for anyone
     // who has it.)
-    const mine = planCategories();
+    // The Admin screens always list every category (an administrator limited to some still has to be able to manage them all).
+    const mine = isAdmin() && (ADMIN_SHELL || /^#\/admin/.test(location.hash)) ? null : planCategories();
     if (cfg !== iptv.config) return base;
     // Adult categories (Admin -> Live TV tags them) are shown only to an account that has the switch on and has entered its PIN.
     // They are shown even when the plan or the admin's choice leaves them out: the switch is what decides.
@@ -2753,7 +2754,7 @@
     if (!guardEnabled || !state.userId || !state.apiKey) return;
     try {
       const a = await guard('/account', { params: { userId: state.userId }, quick: true });
-      applyPlanCategories(a.admin ? null : a.categories); applyAdultFlag(a);
+      applyPlanCategories(a.categories); applyAdultFlag(a);
       setProviderAllowed(!a.admin && !!a.vod);
       setLiveBlocked(!a.admin && a.live === false);
       setRadioAllowed(a.radio === true);
@@ -6603,7 +6604,7 @@
         return;
       }
       if (!isCurrent() || !section.isConnected) return;
-      applyPlanCategories(a.admin ? null : a.categories); applyAdultFlag(a);
+      applyPlanCategories(a.categories); applyAdultFlag(a);
       setProviderAllowed(!a.admin && !!a.vod);
       setLiveBlocked(!a.admin && a.live === false);
       setRadioAllowed(a.radio === true);
@@ -11522,7 +11523,7 @@
         <div class="m-actions"><button class="btn btn-red" data-xfer>Move customer</button></div>
         <div class="live-result" data-xfer-result></div>
       </section>` : ''}
-      ${guardEnabled && !guardError && !exempt && isAdmin() && !lim?.mod ? `<section class="admin-card" data-ucats><h2>Live TV categories</h2><div data-ucats-body><div class="spinner"></div></div></section>` : ''}
+      ${guardEnabled && !guardError && isAdmin() && !lim?.mod ? `<section class="admin-card" data-ucats><h2>Live TV categories${exempt ? ' <small>Administrator</small>' : ''}</h2>${exempt ? `<p class="muted">${self ? 'This is your own account. ' : ''}An administrator sees every category unless you choose some here. It only changes what ${self ? 'you see' : esc(user.Name) + ' sees'} in Live TV; the Admin screens always show everything.${self ? ' Be careful: you may not see a channel you are looking for.' : ''}</p>` : ''}<div data-ucats-body><div class="spinner"></div></div></section>` : ''}
       ${guardEnabled && !guardError && !exempt ? `<section class="admin-card">
         <h2>Live TV</h2>
         <label class="admin-check"><input type="checkbox" data-live${lim?.noLive ? '' : ' checked'}> Let ${esc(user.Name)} watch Live TV</label>

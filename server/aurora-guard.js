@@ -3510,7 +3510,7 @@ async function handle(req, res) {
   if (url.pathname === '/account' && req.method === 'GET') {
     const me = await userOfToken(token, url.searchParams.get('userId'));
     if (!me) return send(res, 401, { error: 'Not signed in' });
-    if (me.Policy?.IsAdministrator) return send(res, 200, { admin: true, name: me.Name, radio: radioCfg().enabled }); // an administrator always sees their own library; the provider's titles are for customers
+    if (me.Policy?.IsAdministrator) { const ar = store.users[me.Id]; return send(res, 200, { admin: true, name: me.Name, radio: radioCfg().enabled, categories: ar && ar.catsCustom && Array.isArray(ar.categories) ? ar.categories : null }); } // an administrator sees every category unless one was chosen for them (guard 1.75.0); // an administrator always sees their own library; the provider's titles are for customers
     const rec = store.users[me.Id];
     const devices = activeByUser(await sessionsShared()).get(me.Id);
     const mine = (store.extensions || []).filter((x) => x.userId === me.Id);
@@ -6162,15 +6162,15 @@ async function handle(req, res) {
     return send(res, 200, { ok: true, adult: rec.adult });
   }
   // Live TV categories for one customer, set by the administrator (guard 1.75.0): their own list ({ categories: [ids] }), packages
-  // ({ packs: [ids] }), or back to what their plan allows ({ categories: null }). Works for any customer, whoever owns them. Admins only
-  // (not in MOD_ROUTES). A customer set by hand keeps the choice through renewals, like a reseller's choice does.
+  // ({ packs: [ids] }), or back to what their plan allows ({ categories: null }). Works for any account, whoever owns it, an administrator's too
+  // (their own Live TV screens only; the Admin tools always show everything). Admins only (not in MOD_ROUTES). An account set by hand keeps
+  // the choice through renewals, like a reseller's choice does.
   const ucm = url.pathname.match(/^\/limits\/([\w-]{1,64})\/categories$/);
   if (ucm && req.method === 'PUT') {
     let body;
     try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
     let user;
     try { user = await emby('GET', `/Users/${ucm[1]}`); } catch (e) { return send(res, e.status === 404 ? 404 : 502, { error: e.status === 404 ? 'No such user' : e.message }); }
-    if (user.Policy?.IsAdministrator) return send(res, 400, { error: 'An administrator always sees every category.' });
     const rec = store.users[ucm[1]] || (store.users[ucm[1]] = { limit: cfg.defaultLimit, expires: null, name: user.Name, updated: Date.now() });
     if (Array.isArray(body.packs)) {
       const ids = [...new Set(body.packs.map(String))];

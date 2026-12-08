@@ -404,7 +404,7 @@ The admin chooses which customers can browse and play the TV provider's movies a
 
 ## 1.75.0
 
-**Live TV categories for one customer.** Admin → Users → a customer now has a Live TV categories card: choose their categories from the full list, give them packages, or put them back on the categories their plan allows (`PUT /limits/:id/categories` with `{ categories: [ids] }`, `{ packs: [ids] }` or `{ categories: null }`). Works for any customer, yours or a reseller's, is admin-only, and is written to the audit log. A customer set by hand keeps the choice through renewals. Needs an Xtream provider, as plans do.
+**Live TV categories for one customer.** Admin → Users → a customer now has a Live TV categories card: choose their categories from the full list, give them packages, or put them back on the categories their plan allows (`PUT /limits/:id/categories` with `{ categories: [ids] }`, `{ packs: [ids] }` or `{ categories: null }`). Works for any account, yours, a reseller's or an administrator's (an administrator sees every category unless you choose some for them, and the Admin tools always show everything), is admin-only, and is written to the audit log. A customer set by hand keeps the choice through renewals. Needs an Xtream provider, as plans do.
 
 ## 1.74.0
 
