@@ -3331,7 +3331,29 @@
       nativeApp?.multiData?.('cat', String(id), JSON.stringify(list.map(nativeMultiChannel)));
     } catch (e) { nativeApp?.multiData?.('error', String(id), ''); }
   };
-  function startIptv(list, index, groupName) {
+  // ----- Live TV through the Aurora server (for a network that blocks the TV provider) -----
+  // Setting "Live TV connection": Direct (the provider's own address, as always) or Through the Aurora server, which sends the channel
+  // through Aurora Guard, the same way the web and Windows apps play it. Used when a home network blocks the provider's address.
+  let nativeRelay = { at: 0, ok: false };
+  async function nativeRelayReady() {
+    if (!guardEnabled) return false;
+    if (Date.now() - nativeRelay.at < 5 * 60000) return nativeRelay.ok;
+    let ok = false;
+    try { const r = await fetch(guardUrl.replace(/\/+$/, '') + '/relay/info', { cache: 'no-store', signal: timeoutSignal(6000) }); ok = r.ok && (await r.json()).enabled === true; } catch { ok = false; }
+    nativeRelay = { at: Date.now(), ok };
+    return ok;
+  }
+  // One channel as the Android player gets it, through the server: its address (and the other format and backups) become Guard addresses,
+  // and the Guard is told who is asking with a header the player sends with every request to it. Protected (DRM) channels go direct.
+  function viaServerChannel(o, c, ua) {
+    if (c.drm) return o;
+    const tries = [c.url, ...liveTries(c).filter((x) => x !== c.url)];
+    o.url = relayAddress(tries[0], 'stream', ua);
+    o.alts = tries.slice(1, 4).map((t) => relayAddress(t, 'stream', ua));
+    o.headers = { ...(o.headers || {}), 'X-Emby-Token': state.apiKey };
+    return o;
+  }
+  async function startIptv(list, index, groupName) {
     const ch = list[index];
     if (!ch) return;
     radioPause();
@@ -3348,11 +3370,18 @@
     iptvPlaying = { list: slice, offset: from, group: groupName };
     lastLive = { name: ch.name, t: Date.now() };
     store.set('ef.liveReturn', JSON.stringify({ hash: location.hash || '#/home', t: Date.now() }));
+    let viaServer = false;
+    if (getPref('liveVia') === 'server') {
+      viaServer = await nativeRelayReady();
+      if (!viaServer) toast("Live TV through the Aurora server isn't available right now (Aurora Guard did not answer), so it plays directly.", 6000);
+    }
+    const ua = iptv.config?.userAgent || '';
     // A protected channel also hands over its DRM details and the headers its stream wants.
     const withDrm = (c, o) => { if (c.drm) { o.drm = c.drm; o.manifest = c.manifest || ''; } if (c.headers) o.headers = c.headers; return o; };
-    nativeApp.playLive(JSON.stringify(slice.map((c, i) => withDrm(c, near(i)
+    const asSent = (c, i) => withDrm(c, near(i)
       ? { name: c.name, url: c.url, alts: c.alts || [], logo: channelLogo(c), num: c.num, now: iptvNowCached(c), ...nowNextFields(c), fav: isIptvFav(c) }
-      : { name: c.name, url: c.url, alts: c.alts || [], logo: c.logo || '', num: c.num, now: '', fav: isIptvFav(c) }))),
+      : { name: c.name, url: c.url, alts: c.alts || [], logo: c.logo || '', num: c.num, now: '', fav: isIptvFav(c) });
+    nativeApp.playLive(JSON.stringify(slice.map((c, i) => (viaServer ? viaServerChannel(asSent(c, i), c, ua) : asSent(c, i)))),
       index - from, groupName || '', iptv.config?.userAgent || '',
       // So the player can tell the Emby server what's on (Admin shows it; the provider's streams bypass Emby).
       JSON.stringify({ base: state.server + '/emby', apiKey: state.apiKey, userId: state.userId, deviceId: state.deviceId,
@@ -6447,12 +6476,12 @@
 
   // ---------- Settings ----------
   // Device settings live in this browser/app; language and subtitle choices are saved to the Emby account.
-  const PREF_DEFAULTS = { guidePreview: 'on', splashSound: 'on', seasonalLogo: 'auto', autoplay: 'on', stillWatching: 'on', subSize: 'm', subBg: 'semi', subColor: 'white', subEdge: 'shadow', allowShots: 'off', player: 'aurora', liveBuffer: 'medium', appLock: 'off', showsAsIs: 'on', ffmpeg: 'on', skipGuess: 'on', theme: 'aurora', menuSide: 'off', streamInfo: 'off', preferEnglish: 'on' };
+  const PREF_DEFAULTS = { guidePreview: 'on', splashSound: 'on', liveVia: 'direct', seasonalLogo: 'auto', autoplay: 'on', stillWatching: 'on', subSize: 'm', subBg: 'semi', subColor: 'white', subEdge: 'shadow', allowShots: 'off', player: 'aurora', liveBuffer: 'medium', appLock: 'off', showsAsIs: 'on', ffmpeg: 'on', skipGuess: 'on', theme: 'aurora', menuSide: 'off', streamInfo: 'off', preferEnglish: 'on' };
   // Playback settings the admin set for everyone (Admin → Playback). A value set there wins over the viewer's own.
   const PLAYBACK_PREFS = 'aurora-playback';
   let playbackCfg = (() => { try { return JSON.parse(store.get('ef.playbackCfg') || '{}') || {}; } catch { return {}; } })();
   // Playback settings apply on phones, TVs and in a browser. (The app lock is phones only: see the Android app.)
-  const lockedPref = (key) => (key === 'liveBuffer' || key === 'player' || key === 'appLock') && playbackCfg[key] ? playbackCfg[key] : '';
+  const lockedPref = (key) => (key === 'liveBuffer' || key === 'player' || key === 'appLock' || key === 'liveVia') && playbackCfg[key] ? playbackCfg[key] : '';
   const stallSeconds = () => Number(playbackCfg.stallSeconds) || 0; // 0 = the player's own default
   const getPref = (key) => lockedPref(key) || store.get('ef.pref.' + key) || PREF_DEFAULTS[key];
   const setPref = (key, value) => store.set('ef.pref.' + key, value);
@@ -6871,6 +6900,7 @@
         ${nativeApp?.playVod ? settingRow('Video player', lockedPref('player') ? 'Set by Aurora for everyone.' : 'Aurora player plays most files as they are, with no converting. Switch to Basic only if a video won\'t play.', selectHtml('player', [['aurora', 'Aurora player (smoothest)'], ['web', 'Basic']], getPref('player'), !!lockedPref('player'))) : ''}
         ${nativeApp?.previewStart ? settingRow('Live picture in the guide', 'Keeps a small live picture of your channel at the top of the Live TV guide while you browse. It uses one connection from the TV provider. Turn it off if you only have one.', selectHtml('guidePreview', [['on', 'On'], ['off', 'Off']], getPref('guidePreview'))) : ''}
         ${nativeApp?.playLive ? settingRow('Stream information', 'Shows what the player is receiving while you watch Live TV: video and sound format, the decoder, how fast the stream arrives, buffer and dropped frames. You can also hold OK on the remote to show or hide it.', selectHtml('streamInfo', [['off', 'Off'], ['on', 'On']], getPref('streamInfo'))) : ''}
+        ${nativeApp?.playLive && guardEnabled ? settingRow('Live TV connection', lockedPref('liveVia') ? 'Set by Aurora for everyone.' : 'Direct is how Live TV normally plays. If Live TV does not work on this Wi-Fi but works on mobile data or a VPN, the network is blocking the TV provider: choose Through the Aurora server.', selectHtml('liveVia', [['direct', 'Direct'], ['server', 'Through the Aurora server']], getPref('liveVia'), !!lockedPref('liveVia'))) : ''}
         ${nativeApp?.playLive ? settingRow('Live TV buffer', lockedPref('liveBuffer') ? 'Set by Aurora for everyone.' : 'How much of a channel is loaded before it plays. Bigger rides out slow internet better but changes channel more slowly.', selectHtml('liveBuffer', [['small', 'Small (fastest channel changes)'], ['medium', 'Medium (recommended)'], ['large', 'Large (smoothest, for slow internet)']], getPref('liveBuffer'), !!lockedPref('liveBuffer'))) : ''}
         ${nativeApp?.setAppLock && !nativeApp.isTv?.() ? settingRow('Lock Aurora', !nativeApp.canAppLock?.() ? "Set a screen lock on your phone first (phone Settings → Security), then you can turn this on." : lockedPref('appLock') ? 'Set by Aurora for everyone.' : "Asks for your phone's PIN, pattern or fingerprint when Aurora opens, and when you come back after a minute away.", selectHtml('appLock', [['off', 'Off'], ['on', 'On']], getPref('appLock'), !!lockedPref('appLock') || !nativeApp.canAppLock?.())) : ''}
         ${nativeApp?.setAllowScreenshots && !nativeApp.isTv?.() ? settingRow('Allow screenshots', 'Lock Aurora hides the app from screenshots and screen recordings. Turn this on to allow them while the lock is on.', selectHtml('allowShots', [['off', 'Off'], ['on', 'On']], getPref('allowShots'))) : ''}
@@ -12252,6 +12282,8 @@
           Aurora plays Live TV straight from your provider, and Emby converts movies and shows, so these are the settings that matter for smoothness.</p>
         ${sel('liveBuffer', 'Live TV buffer', 'How much of a channel loads before it plays, in the Android app and TV app. Large rides out slow internet and bursts best; Small changes channel fastest.',
           [['', "Customer's choice"], ['small', 'Small (fastest channel changes)'], ['medium', 'Medium (recommended)'], ['large', 'Large (smoothest)']], cfg.liveBuffer)}
+        ${sel('liveVia', 'Live TV connection', "Direct plays Live TV straight from the TV provider. 'Through the Aurora server' sends it through Aurora Guard, which gets around a network that blocks the provider (for example an ISP block), but every stream then uses your server's upload. Leave it to the customer unless most of your customers need it.",
+          [['', "Customer's choice (Direct unless they change it)"], ['direct', 'Direct for everyone'], ['server', 'Through the Aurora server for everyone']], cfg.liveVia || '')}
         ${sel('maxQuality', 'Streaming quality limit', 'The highest quality movies and shows may use, whatever the customer picks. Lowering it saves your server and upload bandwidth.',
           [[0, 'No limit'], ...QUALITY_OPTIONS.slice(1).map((q) => [q.bitrate, q.label])], Number(cfg.maxQuality) || 0)}
         ${sel('stallSeconds', 'Reconnect a stalled stream after', 'If a movie, show or channel sits buffering this long without recovering, the player reconnects at the same spot. Shorter recovers faster from a dead connection but may cut in on a slow one. Normal is 30 seconds for movies and shows, 25 for Live TV.',
@@ -12286,7 +12318,7 @@
     };
     const pick = (id) => $(`[data-pb="${id}"]`, body).value;
     $('[data-save]', body).addEventListener('click', () => {
-      const value = { liveBuffer: pick('liveBuffer'), maxQuality: Number(pick('maxQuality')) || 0, stallSeconds: Number(pick('stallSeconds')) || 0, appLock: pick('appLock'), player: pick('player'), asIs: pick('asIs'), downloads: pick('downloads'), seasonal: pick('seasonal'), t: Date.now() };
+      const value = { liveBuffer: pick('liveBuffer'), maxQuality: Number(pick('maxQuality')) || 0, stallSeconds: Number(pick('stallSeconds')) || 0, appLock: pick('appLock'), player: pick('player'), asIs: pick('asIs'), downloads: pick('downloads'), seasonal: pick('seasonal'), liveVia: pick('liveVia'), t: Date.now() };
       save(value, 'Playback settings saved.');
     });
     $('[data-reset]', body).addEventListener('click', () => save(null, 'Customers choose again.'));
