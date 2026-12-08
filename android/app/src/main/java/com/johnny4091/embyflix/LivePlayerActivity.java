@@ -830,7 +830,14 @@ public class LivePlayerActivity extends Activity {
             // A provider refusal (any HTTP answer) switches at once; anything else after one quick retry. The next backup gets a fresh run.
             String alt = c.alts.get(c.altUsed++);
             c.url = alt;
-            if (httpFactory != null) { httpFactory.setUserAgent(BACKUP_USER_AGENT); httpFactory.setDefaultRequestProperties(LiveDrm.none()); }
+            if (httpFactory != null) {
+                httpFactory.setUserAgent(BACKUP_USER_AGENT);
+                // A channel played through the Aurora server needs its sign-in header on the backups too (they go through the server as well).
+                java.util.Map<String, String> keep = new java.util.HashMap<>();
+                String token = c.headers.get("X-Emby-Token");
+                if (token != null && !token.isEmpty()) keep.put("X-Emby-Token", token);
+                httpFactory.setDefaultRequestProperties(keep);
+            }
             c.triedOther = false;
             retries = 0;
             failureCounted = false;
