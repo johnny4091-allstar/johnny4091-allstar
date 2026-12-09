@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.75.0';
+const VERSION = '1.76.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -2586,6 +2586,57 @@ function addUsage(userId, name, title, minutes) {
   usageDirtyAt = Date.now();
 }
 
+// Why movies and shows get converted (guard 1.76.0). Each minute a movie or show is playing, it is counted as direct (the device plays the file
+// as it is, or Emby only repackages it) or converted (Emby re-encodes the picture or the sound), and a converted minute is also counted under
+// every reason Emby gives, the device, and the file's container, picture and sound formats. Kept by day for about two months.
+function tallyConversion(s, minutes) {
+  if (!(minutes > 0)) return;
+  const it = s.NowPlayingItem;
+  if (!it || !['Movie', 'Episode', 'Video'].includes(it.Type)) return;
+  const all = store.convert || (store.convert = {});
+  const d = all[dayKey()] || (all[dayKey()] = { total: 0, direct: 0, repack: 0, conv: 0, reasons: {}, devices: {}, video: {}, audio: {}, containers: {} });
+  const ti = s.TranscodingInfo, converting = s.PlayState?.PlayMethod === 'Transcode' || !!ti;
+  const light = converting && !!ti && ti.IsVideoDirect === true && ti.IsAudioDirect === true; // repackaged only: nothing re-encoded
+  const bump = (o, k, v) => { o[k] = round2((o[k] || 0) + v); };
+  d.total = round2(d.total + minutes);
+  const key = `${s.Client || 'App'} \u00b7 ${s.DeviceName || 'Device'}`.slice(0, 60);
+  const dev = d.devices[key] || (Object.keys(d.devices).length < 60 ? (d.devices[key] = { total: 0, conv: 0, reasons: {} }) : null);
+  if (dev) dev.total = round2(dev.total + minutes);
+  if (!converting) { d.direct = round2(d.direct + minutes); return; }
+  if (light) { d.repack = round2(d.repack + minutes); return; }
+  d.conv = round2(d.conv + minutes);
+  const reasons = Array.isArray(ti?.TranscodeReasons) && ti.TranscodeReasons.length ? [...new Set(ti.TranscodeReasons.map(String))] : ['Unknown'];
+  for (const r of reasons) { bump(d.reasons, r.slice(0, 40), minutes); if (dev) bump(dev.reasons, r.slice(0, 40), minutes); }
+  if (dev) dev.conv = round2(dev.conv + minutes);
+  const streams = it.MediaStreams || it.MediaSources?.[0]?.MediaStreams || [];
+  const v = streams.find((x) => x.Type === 'Video'), a = streams.find((x) => x.Type === 'Audio' && x.IsDefault) || streams.find((x) => x.Type === 'Audio');
+  if (v?.Codec) bump(d.video, String(v.Codec).slice(0, 20), minutes);
+  if (a?.Codec) bump(d.audio, String(a.Codec).slice(0, 20), minutes);
+  const ctn = String(it.Container || it.MediaSources?.[0]?.Container || '').split(',')[0].slice(0, 12);
+  if (ctn) bump(d.containers, ctn, minutes);
+}
+function conversionReport(days) {
+  const out = { days, total: 0, direct: 0, repack: 0, conv: 0, reasons: {}, devices: {}, video: {}, audio: {}, containers: {} };
+  for (let i = 0; i < days; i++) {
+    const d = (store.convert || {})[dayKey(Date.now() - i * 86400000)];
+    if (!d) continue;
+    for (const k of ['total', 'direct', 'repack', 'conv']) out[k] = round2(out[k] + (d[k] || 0));
+    for (const g of ['reasons', 'video', 'audio', 'containers']) for (const [k, v] of Object.entries(d[g] || {})) out[g][k] = round2((out[g][k] || 0) + v);
+    for (const [k, v] of Object.entries(d.devices || {})) {
+      const e = out.devices[k] || (out.devices[k] = { total: 0, conv: 0, reasons: {} });
+      e.total = round2(e.total + v.total); e.conv = round2(e.conv + v.conv);
+      for (const [r, m] of Object.entries(v.reasons || {})) e.reasons[r] = round2((e.reasons[r] || 0) + m);
+    }
+  }
+  const top = (o, n) => Object.entries(o).sort((x, y) => y[1] - x[1]).slice(0, n).map(([name, min]) => ({ name, min }));
+  return {
+    days, total: out.total, direct: out.direct, repack: out.repack, conv: out.conv,
+    reasons: top(out.reasons, 12), video: top(out.video, 8), audio: top(out.audio, 8), containers: top(out.containers, 8),
+    devices: Object.entries(out.devices).filter(([, v]) => v.total > 0).sort((x, y) => y[1].conv - x[1].conv).slice(0, 15)
+      .map(([name, v]) => ({ name, total: v.total, conv: v.conv, reasons: top(v.reasons, 3) })),
+  };
+}
+
 // A network, not an address: the first three parts of an IPv4 address (a phone's address changes all the time, its
 // network mostly doesn't); the first three groups of an IPv6 one. Addresses inside the house count as one "home" network.
 function networkOf(raw) {
@@ -2642,6 +2693,7 @@ function samplePass(users, sessions) {
       playing++;
       if (s.PlayState?.PlayMethod === 'Transcode' || s.TranscodingInfo) transcoding++; else direct++;
       addUsage(u.Id, u.Name, itemTitle(s.NowPlayingItem), elapsed / 60000);
+      try { tallyConversion(s, elapsed / 60000); } catch (e) { /* a count that fails must never stop the sampling */ }
     }
     if (u.Policy?.IsAdministrator) continue;
     const net = networkOf(s.RemoteEndPoint);
@@ -2664,6 +2716,7 @@ function samplePass(users, sessions) {
   }
   const keep = dayKey(now - 62 * 86400000);
   for (const d of Object.keys(store.usage || {})) if (d < keep) delete store.usage[d];
+  for (const d of Object.keys(store.convert || {})) if (d < keep) delete store.convert[d];
   // Server health.
   const cpu = cpuPercent(), total = os.totalmem(), memPct = total ? Math.round(100 * (1 - os.freemem() / total)) : null;
   health = { cpu, memPct, playing, transcoding, direct };
@@ -5469,6 +5522,11 @@ async function handle(req, res) {
   if (url.pathname === '/usage' && req.method === 'GET') {
     const days = Math.max(1, Math.min(60, parseInt(url.searchParams.get('days'), 10) || 30));
     return send(res, 200, usageReport(days));
+  }
+  // Why movies and shows get converted (guard 1.76.0): minutes by reason, device and format. Admins only.
+  if (url.pathname === '/convert-report' && req.method === 'GET') {
+    const days = Math.max(1, Math.min(60, parseInt(url.searchParams.get('days'), 10) || 7));
+    return send(res, 200, conversionReport(days));
   }
   // Possible shared logins: an account seen on many different networks, or playing from two at once.
   if (url.pathname === '/sharing' && req.method === 'GET') {
