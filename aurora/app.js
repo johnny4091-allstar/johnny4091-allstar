@@ -12350,7 +12350,7 @@
           [[0, 'Normal'], [10, '10 seconds'], [15, '15 seconds'], [20, '20 seconds'], [30, '30 seconds'], [45, '45 seconds'], [60, '60 seconds']], Number(cfg.stallSeconds) || 0)}
         ${sel('appLock', 'Lock Aurora with the phone\'s PIN or fingerprint', "Phones only (never on TVs). With 'Required', Aurora asks for the phone's screen lock when it opens and after a minute away. Phones with no screen lock set are not affected.",
           [['', "Customer's choice"], ['on', 'Required']], cfg.appLock)}
-        ${sel('asIs', 'Play as they are', "Converting needs your server's ffmpeg to start in time; when it can't, a video never starts. 'Shows and movies' sends every file untouched (no converting, no limit; a customer on a slow line may buffer). 'Each device decides' plays shows as they are, and any device whose conversions fail twice stops asking for them for 6 hours. 'Let Aurora convert' is the old behaviour.",
+        ${sel('asIs', 'Play as they are', "Converting needs your server's ffmpeg to start in time; when it can't, a video never starts. 'Shows and movies' sends every file untouched (no converting, no limit; a customer on a slow line may buffer). 'Each device decides' plays shows as they are, and any device whose conversions fail twice stops asking for them for 6 hours. 'Let Aurora convert' is the old behaviour. Applies to the Android apps and the iPhone app.",
           [['', 'Each device decides (shows as they are)'], ['all', 'Shows and movies as they are'], ['off', 'Let Aurora convert when it helps']], cfg.asIs || '')}
         ${sel('downloads', 'Offline downloads (Android app)', 'Lets customers save movies and shows on their phone to watch without internet. Downloads use your server\'s upload bandwidth once per title. Off removes the Download button and deletes saved downloads the next time Aurora opens.',
           [['', 'On'], ['off', 'Off']], cfg.downloads || '')}
@@ -13537,7 +13537,10 @@
       // TV shows play as they are (Aurora's own player, quality on Auto): no speed test and no limit, so Emby sends the file
       // itself instead of converting it. Converting is the slow, failure-prone part (it needs the server's ffmpeg to start in
       // time). A quality the viewer picked by hand, and an admin's limit, still apply. Setting: Settings -> Play shows as they are.
-      const asIs = native && !forceTranscode && autoQuality() && playAsIs(full);
+      // The iPhone app plays in the page's own player too, and it follows the same rule: no speed test and no limit on Auto, so Emby
+      // copies the picture (a light repackage into HLS where the iPhone needs one) instead of re-encoding it to fit a measured speed.
+      // It does so even when a particular audio track is asked for (that already makes Emby repackage the file).
+      const asIs = (native ? !forceTranscode : !!window.AuroraIOS) && autoQuality() && playAsIs(full);
       player.asIs = asIs;
       // noCap: Emby's conversion failed at the measured limit, so this time let the file play as it is (an admin's limit still holds).
       const bitrate = noCap || asIs ? (qualityCap() || QUALITY_OPTIONS[0].bitrate) : await playbackBitrate();
