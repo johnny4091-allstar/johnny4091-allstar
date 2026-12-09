@@ -2455,7 +2455,7 @@
   // ----- Live TV in a web browser or the Windows app: Aurora Guard fetches the provider's list, pictures and streams (guard 1.52.0) -----
   let relayKnown = { at: 0, ok: false };
   async function relayReady() {
-    if (nativeApp || !guardEnabled) return false;
+    if ((nativeApp && !window.AuroraIOS) || !guardEnabled) return false; // the Android app has its own relay path; the iPhone app can use this one
     if (Date.now() - relayKnown.at < 5 * 60000) return relayKnown.ok;
     let ok = false;
     try { const r = await fetch(guardUrl.replace(/\/+$/, '') + '/relay/info', { cache: 'no-store', signal: timeoutSignal(5000) }); ok = r.ok && (await r.json()).enabled === true; } catch { ok = false; }
@@ -3259,6 +3259,8 @@
     if (!document.fullscreenElement) { try { await el.requestFullscreen?.(); } catch { /* not allowed, fine */ } }
     const ua = iptv.config?.userAgent || '';
     const tries = liveTries(ch);
+    // The iPhone app asks for the plain stream first (it is what providers do best), and HLS only if that fails.
+    if (window.AuroraIOS) tries.sort((a, b) => /\.ts(\?|$)/i.test(b) - /\.ts(\?|$)/i.test(a));
     let lastErr = null;
     for (const target of tries) {
       if (stale()) return;
@@ -3361,6 +3363,10 @@
     if (!ch) return;
     radioPause();
     rememberChannel(ch);
+    // The iPhone app plays Live TV in the page's own player through the Aurora server, like Safari does: it takes the provider's
+    // plain stream (.ts) as it is. Asking the provider for HLS instead (all Apple's player can take) stalls on many providers.
+    // Picking "Direct" in Settings, or no Aurora server, keeps Apple's own player.
+    if (window.AuroraIOS && guardEnabled && getPref('liveVia') !== 'direct' && !list[index]?.drm && await relayReady()) { startIptvWeb(list, index); return; }
     if (!nativeApp?.playLive) { if (guardEnabled) startIptvWeb(list, index); else toast('Live TV channels play in the Aurora app for Android and Android TV.'); return; }
     // Keep the hand-over a sensible size for very long lists.
     let from = 0, to = list.length;
