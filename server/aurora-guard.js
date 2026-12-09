@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.76.0';
+const VERSION = '1.77.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -96,6 +96,7 @@ function loadConfig() {
     resellerWarningsMax: 3, resellerWarningDays: 90, // warnings that may be active at once, and how long one counts; one more suspends the reseller
     resellerTrialLinkPerIpPerDay: 3, // reseller trial links (guard 1.50.0): most trials from one internet address in a day
     liveRelay: true, liveRelayPerUser: 3, liveRelayMax: 60, // Live TV in a web browser or the Windows app (guard 1.52.0): on or off, streams per person, streams in all
+    siteUrl: 'https://aurora-streaming.org', checkoutCurrency: 'USD', // paying on the account page (guard 1.77.0): where PayPal sends the customer back to, and the currency charged
     resellerRulesRequired: true, // a reseller must agree to the rules and regulations before changing anything
     // Set to true (and restart the guard) to remove a forgotten Reseller PIN. Then set it back to false.
     resetResellerPin: false,
@@ -732,15 +733,15 @@ const trialsPaused = (r) => !!r && !(Number(r.credits) >= 1);
 const TRIALS_PAUSED_TEXT = 'Free trials are paused because you have no credits left. Add credits to start trials again.';
 function resDefaults() {
   const d = store.resellerDefaults || {};
-  return { subMinCredits: subMinCredits(), reminders: d.reminders !== false, pay: d.pay !== false, referrals: d.referrals !== false, bundles: d.bundles !== false, health: d.health !== false, staff: d.staff !== false, scheduling: d.scheduling !== false, branding: d.branding !== false, remindDays: cleanDays(d.remindDays) || remindDefault(), reward: cleanReward(d.reward) };
+  return { subMinCredits: subMinCredits(), reminders: d.reminders !== false, pay: d.pay !== false, referrals: d.referrals !== false, bundles: d.bundles !== false, health: d.health !== false, staff: d.staff !== false, scheduling: d.scheduling !== false, branding: d.branding !== false, checkout: d.checkout !== false, remindDays: cleanDays(d.remindDays) || remindDefault(), reward: cleanReward(d.reward) };
 }
 const optOf = (r, k) => { const o = (r && r.opts) || {}; return typeof o[k] === 'boolean' ? o[k] : resDefaults()[k]; };
 const rewardOf = (r) => cleanReward((r && r.opts && r.opts.reward) || resDefaults().reward);
 const remindDaysOfReseller = (r) => cleanDays(r && r.opts && r.opts.remindDays) || resDefaults().remindDays;
 const payOf = (r) => (r && optOf(r, 'pay') && r.pay && (r.pay.text || r.pay.url) ? { text: r.pay.text || '', url: r.pay.url || '' } : null);
-const FEATURE_KEYS = ['reminders', 'pay', 'referrals', 'bundles', 'health', 'staff', 'scheduling', 'branding'];
-const optsView = (r) => ({ reminders: optOf(r, 'reminders'), pay: optOf(r, 'pay'), referrals: optOf(r, 'referrals'), bundles: optOf(r, 'bundles'), health: optOf(r, 'health'), staff: optOf(r, 'staff'), scheduling: optOf(r, 'scheduling'), branding: optOf(r, 'branding'), remindDays: remindDaysOfReseller(r), reward: rewardOf(r),
-  own: { reminders: typeof (r.opts || {}).reminders === 'boolean', pay: typeof (r.opts || {}).pay === 'boolean', referrals: typeof (r.opts || {}).referrals === 'boolean', bundles: typeof (r.opts || {}).bundles === 'boolean', health: typeof (r.opts || {}).health === 'boolean', staff: typeof (r.opts || {}).staff === 'boolean', scheduling: typeof (r.opts || {}).scheduling === 'boolean', branding: typeof (r.opts || {}).branding === 'boolean', remindDays: !!cleanDays((r.opts || {}).remindDays), reward: !!(r.opts || {}).reward }, defaults: resDefaults() });
+const FEATURE_KEYS = ['reminders', 'pay', 'referrals', 'bundles', 'health', 'staff', 'scheduling', 'branding', 'checkout'];
+const optsView = (r) => ({ reminders: optOf(r, 'reminders'), pay: optOf(r, 'pay'), referrals: optOf(r, 'referrals'), bundles: optOf(r, 'bundles'), health: optOf(r, 'health'), staff: optOf(r, 'staff'), scheduling: optOf(r, 'scheduling'), branding: optOf(r, 'branding'), checkout: optOf(r, 'checkout'), remindDays: remindDaysOfReseller(r), reward: rewardOf(r),
+  own: { reminders: typeof (r.opts || {}).reminders === 'boolean', pay: typeof (r.opts || {}).pay === 'boolean', referrals: typeof (r.opts || {}).referrals === 'boolean', bundles: typeof (r.opts || {}).bundles === 'boolean', health: typeof (r.opts || {}).health === 'boolean', staff: typeof (r.opts || {}).staff === 'boolean', scheduling: typeof (r.opts || {}).scheduling === 'boolean', checkout: typeof (r.opts || {}).checkout === 'boolean', branding: typeof (r.opts || {}).branding === 'boolean', remindDays: !!cleanDays((r.opts || {}).remindDays), reward: !!(r.opts || {}).reward }, defaults: resDefaults() });
 const bundleCreditsOf = (b, plan) => (Number.isInteger(b.credits) && b.credits >= 0 ? b.credits : planCredits(plan) * b.times);
 const bundleView = (r, b) => { const plan = (store.plans || []).find((p) => p.id === b.planId && p.active !== false && resellerPlanIds(r).includes(p.id)); return { id: b.id, name: b.name, planId: b.planId, planName: plan ? plan.name : '', times: b.times, price: b.price, credits: plan ? bundleCreditsOf(b, plan) : null, ok: !!plan }; };
 // What a customer may pick: only bundles whose plan the reseller can still sell, and only while the reseller offers them.
@@ -910,6 +911,136 @@ const trialResellerByCode = (code) => { const c = String(code || '').trim().toUp
 // A reseller's customer page (guard 1.60.0): aurora-streaming.org/account/?r=CODE shows their name, welcome text and contact details to their own customers.
 const brandResellerByCode = (code) => { const c = String(code || '').trim().toUpperCase(); if (!/^[A-Z2-9]{8}$/.test(c)) return null; return Object.values(resellerList()).find((r) => r.status === 'active' && r.pageCode === c) || null; };
 const newTrialCode = () => { const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let c = ''; const b = crypto.randomBytes(8); for (let i = 0; i < 8; i++) c += A[b[i] % A.length]; return c; };
+
+// ---------- Paying on the account page (guard 1.77.0) ----------
+// A reseller turns on ways to get paid. PayPal is automatic: the reseller connects their own PayPal business account (client ID and secret),
+// the customer pays on PayPal's own page, and when they come back the guard captures the payment itself and switches the account on.
+// Cash App, Venmo, Zelle and Apple Cash cannot tell the guard about a payment: the customer says they paid and the reseller approves it.
+// Money always goes straight to the reseller; the guard never holds it and never sees a card number. Each activation uses the reseller's credits as before.
+const CHECKOUT_MANUAL = [{ id: 'cashapp', name: 'Cash App' }, { id: 'venmo', name: 'Venmo' }, { id: 'zelle', name: 'Zelle' }, { id: 'applecash', name: 'Apple Cash' }];
+const checkoutLive = (r) => !!r && r.status === 'active' && optOf(r, 'checkout') && !!(r.checkout && r.checkout.on);
+const paypalLive = (r) => { const p = (r.checkout && r.checkout.paypal) || {}; return !!(p.on && p.connected && p.clientId && p.secret); };
+const checkoutAuto = (r) => !(r.checkout && r.checkout.autoActivate === false);
+function checkoutMethods(r) {
+  const out = [];
+  if (paypalLive(r)) out.push({ id: 'paypal', name: 'PayPal', auto: checkoutAuto(r), handle: '', label: '' });
+  const man = (r.checkout && r.checkout.manual) || {};
+  for (const m of CHECKOUT_MANUAL) if (man[m.id] && man[m.id].on && man[m.id].handle) out.push({ id: m.id, name: m.name, auto: false, handle: man[m.id].handle, label: 'Send to' });
+  return out;
+}
+// The plans a customer may buy from this reseller: the ones they can sell and have put a price on.
+const checkoutPlans = (r) => (store.plans || []).filter((p) => p.active !== false && resellerPlanIds(r).includes(p.id) && Number((r.prices || {})[p.id]) > 0)
+  .map((p) => ({ id: p.id, name: p.name, price: Math.round(Number(r.prices[p.id]) * 100) / 100, length: p.length, unit: p.unit, connections: p.connections }));
+const goodColor = (v) => (/^#[0-9a-fA-F]{6}$/.test(String(v || '')) ? String(v).toLowerCase() : '');
+const goodLogo = (v) => (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]{20,52000}$/.test(String(v || '')) ? String(v) : '');
+const brandOfReseller = (r) => { const b = r.brand || {}, ok = optOf(r, 'branding'), sup = supportOfReseller(r.id) || {};
+  return { name: ok && b.name ? b.name : (sup.name || r.name), welcome: ok && b.welcome ? b.welcome : '', color: ok ? goodColor(b.color) : '', logo: ok ? goodLogo(b.logo) : '' }; };
+function checkoutView(r) {
+  const c = r.checkout || {}, p = c.paypal || {}, man = c.manual || {};
+  return { allowed: optOf(r, 'checkout'), on: !!c.on, autoActivate: c.autoActivate !== false, siteUrl: cfg.siteUrl, pageCode: r.pageCode || '', link: r.pageCode ? `${cfg.siteUrl}/account/?r=${r.pageCode}` : '',
+    paypal: { on: !!p.on, connected: !!p.connected, clientId: p.clientId || '', hasSecret: !!p.secret, sandbox: !!p.sandbox, error: p.error || '' },
+    manual: CHECKOUT_MANUAL.map((m) => ({ id: m.id, name: m.name, on: !!(man[m.id] && man[m.id].on), handle: (man[m.id] && man[m.id].handle) || '' })),
+    plans: checkoutPlans(r), pending: (store.orders || []).filter((o) => o.reseller === r.id && (o.status === 'waiting' || o.status === 'paid')).length };
+}
+const checkoutBusy = new Set();
+const orderList = () => store.orders || (store.orders = []);
+const publicOrder = (o) => ({ id: o.id, status: o.status, planName: o.planName, price: o.price, currency: o.currency, method: o.method, username: o.username, expires: o.expires || null, message: o.message || '', at: o.at });
+
+// A call to PayPal's REST API. Never rejects. In the tests AURORA_TEST_PAYPAL points it at a fake PayPal on this machine.
+function paypalRequest(c, method, path, headers, body) {
+  return new Promise((resolve) => {
+    let done = false, req = null;
+    const fin = (x) => { if (!done) { done = true; try { req && req.destroy(); } catch {} resolve(x); } };
+    try {
+      const base = new URL(process.env.AURORA_TEST_PAYPAL || (c.sandbox ? 'https://api-m.sandbox.paypal.com' : 'https://api-m.paypal.com'));
+      const payload = body === undefined ? '' : typeof body === 'string' ? body : JSON.stringify(body);
+      const lib = base.protocol === 'http:' ? http : https;
+      const opts = { method, hostname: base.hostname, port: base.port || undefined, path, timeout: 15000, headers: { 'User-Agent': `AuroraGuard/${VERSION}`, Accept: 'application/json', ...headers, 'Content-Length': Buffer.byteLength(payload) } };
+      if (lib === https) opts.lookup = safeLookup;
+      req = lib.request(opts, (r) => {
+        let text = '';
+        r.on('data', (d) => { if (text.length < 200000) text += d.toString('utf8'); });
+        r.on('end', () => { let json = {}; try { json = JSON.parse(text); } catch { /* not JSON */ } fin({ status: r.statusCode, json }); });
+        r.on('error', (e) => fin({ status: 0, json: {}, error: e.message }));
+      });
+      req.on('timeout', () => fin({ status: 0, json: {}, error: 'PayPal did not answer in time' }));
+      req.on('error', (e) => fin({ status: 0, json: {}, error: e.message }));
+      req.end(payload);
+    } catch (e) { fin({ status: 0, json: {}, error: String((e && e.message) || e) }); }
+  });
+}
+const paypalTokens = new Map();
+async function paypalToken(c) {
+  const key = [c.sandbox ? 's' : 'l', c.clientId, crypto.createHash('sha256').update(String(c.secret)).digest('hex').slice(0, 10)].join('|');
+  const hit = paypalTokens.get(key);
+  if (hit && hit.exp > Date.now() + 60000) return { token: hit.token };
+  const basic = Buffer.from(`${c.clientId}:${c.secret}`).toString('base64');
+  const x = await paypalRequest(c, 'POST', '/v1/oauth2/token', { Authorization: 'Basic ' + basic, 'Content-Type': 'application/x-www-form-urlencoded' }, 'grant_type=client_credentials');
+  if (x.status !== 200 || !x.json.access_token) return { error: x.status === 401 ? 'PayPal refused that client ID and secret. Copy them again from the PayPal developer dashboard (Apps & Credentials), and check Live or Sandbox matches.' : `PayPal did not accept the sign-in (${x.error || x.json.error_description || 'it answered ' + x.status}).` };
+  paypalTokens.set(key, { token: x.json.access_token, exp: Date.now() + (Number(x.json.expires_in) || 300) * 1000 });
+  return { token: x.json.access_token };
+}
+// Starts a PayPal payment for one order: returns the page PayPal wants the customer to approve it on.
+async function paypalCreate(r, o, plan, code) {
+  const c = r.checkout.paypal, t = await paypalToken(c);
+  if (t.error) return { error: t.error };
+  const brand = brandOfReseller(r).name, back = `${cfg.siteUrl}/account/?pp=${o.id}${code ? '&r=' + encodeURIComponent(code) : ''}`;
+  const body = { intent: 'CAPTURE',
+    purchase_units: [{ reference_id: o.id, custom_id: o.id, description: cleanText(`${plan.name} - ${brand}`, 120), amount: { currency_code: o.currency, value: o.price.toFixed(2) } }],
+    payment_source: { paypal: { experience_context: { brand_name: cleanText(brand, 120), user_action: 'PAY_NOW', shipping_preference: 'NO_SHIPPING', landing_page: 'LOGIN', return_url: back, cancel_url: back + '&cancel=1' } } } };
+  const x = await paypalRequest(c, 'POST', '/v2/checkout/orders', { Authorization: 'Bearer ' + t.token, 'Content-Type': 'application/json', 'PayPal-Request-Id': o.id }, body);
+  const link = ((x.json && x.json.links) || []).find((l) => l.rel === 'payer-action' || l.rel === 'approve');
+  if ((x.status !== 200 && x.status !== 201) || !x.json.id || !link) return { error: `PayPal could not start the payment (${x.error || (x.json && x.json.message) || 'it answered ' + x.status}).` };
+  return { id: x.json.id, url: link.href };
+}
+// Takes the payment the customer approved: ok only when PayPal says it is COMPLETED for exactly the amount asked.
+async function paypalCapture(r, o) {
+  const c = r.checkout.paypal, t = await paypalToken(c);
+  if (t.error) return { error: t.error };
+  const h = { Authorization: 'Bearer ' + t.token, 'Content-Type': 'application/json', 'PayPal-Request-Id': 'cap-' + o.id };
+  let x = await paypalRequest(c, 'POST', `/v2/checkout/orders/${encodeURIComponent(o.ppOrderId)}/capture`, h, '{}');
+  if (x.status === 422) x = await paypalRequest(c, 'GET', `/v2/checkout/orders/${encodeURIComponent(o.ppOrderId)}`, h); // already captured (a refresh of the page): look at what it says now
+  if (x.status !== 200 && x.status !== 201) return { error: `PayPal did not complete the payment (${x.error || (x.json && x.json.message) || 'it answered ' + x.status}).` };
+  const unit = ((x.json.purchase_units || [])[0]) || {}, cap = (((unit.payments || {}).captures) || [])[0];
+  if (x.json.status !== 'COMPLETED' || !cap || cap.status !== 'COMPLETED') return { pending: true, status: x.json.status || '' };
+  if (String((cap.amount || {}).currency_code) !== o.currency || Math.abs(Number((cap.amount || {}).value) - o.price) > 0.005) return { error: 'The amount PayPal took does not match the price. Nothing was switched on; the reseller will check it.', mismatch: true };
+  return { ok: true, captureId: cap.id };
+}
+
+// Switches an order on: the account gets the plan, the reseller's credits pay for it, and the payment is noted. Returns {ok} or {error}.
+async function fulfilOrder(o, r, by) {
+  const plan = (store.plans || []).find((p) => p.id === o.planId && p.active !== false && resellerPlanIds(r).includes(p.id));
+  if (!plan) return { error: 'That plan is not one this reseller can sell any more.' };
+  const rec = store.users[o.userId];
+  if (!rec) return { error: 'That account no longer exists.' };
+  const cost = planCredits(plan);
+  if (r.credits < cost) return { error: `Not enough credits: this costs ${cost} and there are ${r.credits}.` };
+  applyPlan(o.userId, rec.name, plan, o.newAccount ? 'today' : 'extend', o.price);
+  rec.trial = false; delete rec.pendingPay; rec.reseller = r.id;
+  creditEntry(r, -cost, (o.newAccount ? 'New customer: ' : 'Renewed ') + plan.name, by, { customer: rec.name, plan: plan.id });
+  store.payments = [{ id: crypto.randomBytes(5).toString('hex'), reseller: r.id, userId: o.userId, name: rec.name, at: Date.now(), amount: o.price, paid: true, method: o.method === 'paypal' ? 'PayPal' : (CHECKOUT_MANUAL.find((m) => m.id === o.method) || {}).name || o.method, note: o.captureId ? `PayPal ${o.captureId}` : 'Paid on the account page', plan: plan.name }, ...(store.payments || [])].slice(0, 5000);
+  o.status = 'done'; o.doneAt = Date.now(); o.expires = rec.expires; o.message = '';
+  recordAction({ type: o.newAccount ? 'plan' : 'extended', userId: o.userId, name: rec.name, why: `paid on the account page (${o.method}): ${plan.name}, now ends ${rec.expires}` });
+  recordAudit(by, `${o.newAccount ? 'Started' : 'Renewed'} ${rec.name} on ${plan.name} from an account page payment (${cost} credits)`);
+  saveStore();
+  try { await enforce(o.userId); } catch (e) { log('Applying', rec.name, 'failed:', e.message); }
+  if (o.newAccount) copyAppDefaults(o.userId).catch(() => {});
+  return { ok: true };
+}
+// A new customer's account is made when they start paying (so the password goes straight to Emby, not into the guard); it stays off until paid.
+async function dropUnpaidAccount(o) {
+  const rec = store.users[o.userId];
+  if (!o.newAccount || !rec || !rec.pendingPay) return;
+  delete store.users[o.userId];
+  try { await emby('DELETE', `/Users/${o.userId}`); } catch { /* already gone */ }
+}
+async function sweepUnpaidOrders() {
+  const cutoff = Date.now() - 3 * 86400000;
+  for (const o of orderList()) {
+    if (o.status === 'created' && o.at < cutoff) { o.status = 'expired'; await dropUnpaidAccount(o); }
+  }
+  saveStore();
+}
 const monthKey = (t) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
 const warnActive = (r) => (r.warnings || []).filter((w) => !w.expires || w.expires > Date.now());
 const warnPublic = (r) => warnActive(r).map((w) => ({ id: w.id, at: w.at, reason: w.reason, expires: w.expires || null }));
@@ -3851,7 +3982,7 @@ async function handle(req, res) {
     const r = brandResellerByCode(url.searchParams.get('code'));
     if (!r) return send(res, 200, { valid: false });
     const sup = supportOfReseller(r.id) || {}, branded = optOf(r, 'branding') && r.brand && r.brand.name;
-    return send(res, 200, { valid: true, name: branded ? r.brand.name : (sup.name || r.name), welcome: branded && r.brand.welcome ? r.brand.welcome : '',
+    return send(res, 200, { valid: true, color: branded ? goodColor(r.brand.color) : '', logo: branded ? goodLogo(r.brand.logo) : '', checkout: checkoutLive(r) && checkoutPlans(r).length > 0 && checkoutMethods(r).length > 0, name: branded ? r.brand.name : (sup.name || r.name), welcome: branded && r.brand.welcome ? r.brand.welcome : '',
       support: { name: sup.name || '', whatsapp: sup.whatsapp || '', phone: sup.phone || '', email: sup.email || '', note: sup.note || '' } });
   }
   if (url.pathname === '/trial/info' && req.method === 'GET') {
@@ -3896,6 +4027,118 @@ async function handle(req, res) {
       try { await enforce(user.Id); } catch (e) { log('Applying', username, 'failed:', e.message); }
       return send(res, 200, { ok: true, username, days, expires: store.users[user.Id].expires, connections: conns });
     });
+  }
+  // ===== Paying on the account page (guard 1.77.0) =====
+  // Who is paying whom: the reseller of a customer page code (new customers), or of the signed-in customer (returning ones).
+  const checkoutParty = async (code, userId) => {
+    if (userId) { const me = await userOfToken(token, userId); if (!me) return { status: 401 }; const rec = store.users[me.Id], r = rec && rec.reseller ? resellerList()[rec.reseller] : null; return { me, rec, r }; }
+    return { r: brandResellerByCode(code) };
+  };
+  if (url.pathname === '/checkout/info' && req.method === 'GET') {
+    if (overLimit('checkout-info', ip, 200, 3600000)) return send(res, 429, { error: 'Too many tries. Please wait a while and try again.' });
+    const who = await checkoutParty(url.searchParams.get('code'), url.searchParams.get('userId'));
+    if (who.status) return send(res, who.status, { error: 'Not signed in' });
+    const r = who.r;
+    if (!r || !checkoutLive(r)) return send(res, 200, { valid: false });
+    const plans = checkoutPlans(r), methods = checkoutMethods(r);
+    if (!plans.length || !methods.length) return send(res, 200, { valid: false });
+    return send(res, 200, { valid: true, ...brandOfReseller(r), currency: cfg.checkoutCurrency, plans, methods, open: r.credits >= 1 });
+  }
+  if (url.pathname === '/checkout/order' && req.method === 'POST') {
+    let body;
+    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    if (body.website) return send(res, 400, { error: 'Something went wrong. Please try again.' }); // hidden field only a robot fills in
+    if (overLimit('checkout-order', ip, 15, 3600000)) return send(res, 429, { error: 'Too many tries. Please wait a while and try again.' });
+    const code = String(body.code || '').trim().toUpperCase(), returning = !!body.userId;
+    const who = await checkoutParty(code, returning ? String(body.userId) : '');
+    if (who.status) return send(res, who.status, { error: 'Not signed in' });
+    const r = who.r;
+    if (!r || !checkoutLive(r)) return send(res, 404, { error: 'Paying here is not available. Ask the person who sent you this page.' });
+    const plan = checkoutPlans(r).find((x) => x.id === String(body.planId || ''));
+    if (!plan) return send(res, 400, { error: 'Choose one of the plans.' });
+    const method = checkoutMethods(r).find((x) => x.id === String(body.method || ''));
+    if (!method) return send(res, 400, { error: 'Choose how you want to pay.' });
+    const full = (store.plans || []).find((p) => p.id === plan.id);
+    if (r.credits < planCredits(full)) return send(res, 409, { error: 'This page cannot take new payments right now. Please contact the person who sent it.' });
+    const make = (userId, name, email, newAccount) => {
+      const o = { id: crypto.randomBytes(12).toString('hex'), reseller: r.id, userId, username: name, email, planId: plan.id, planName: plan.name, price: plan.price, currency: cfg.checkoutCurrency, method: method.id,
+        status: 'created', at: Date.now(), newAccount };
+      orderList().unshift(o); store.orders = store.orders.slice(0, 3000);
+      return o;
+    };
+    const finish = async (o) => {
+      if (method.id === 'paypal') {
+        const pp = await paypalCreate(r, o, full, code);
+        if (pp.error) { o.status = 'failed'; o.message = pp.error; await dropUnpaidAccount(o); saveStore(); log('PayPal order for', r.name, 'failed:', pp.error); return send(res, 502, { error: 'PayPal could not be started right now. Please try again, or pick another way to pay.' }); }
+        o.ppOrderId = pp.id; saveStore();
+        return send(res, 200, { ok: true, orderId: o.id, approveUrl: pp.url });
+      }
+      o.status = 'waiting'; o.waitingAt = Date.now(); saveStore();
+      notifyReseller(r, 'extension', 'Aurora: a customer says they paid', `${o.username} says they paid $${o.price} by ${method.name} for ${plan.name}.\nCheck your ${method.name} and approve it in your reseller panel (Settings, Paying on the account page).`, false);
+      return send(res, 200, { ok: true, orderId: o.id, status: 'waiting' });
+    };
+    if (returning) {
+      const { me, rec } = who;
+      if (!rec || rec.reseller !== r.id) return send(res, 400, { error: 'This account is not with this reseller.' });
+      if (me.Policy?.IsAdministrator) return send(res, 400, { error: 'Administrator accounts have no expiration.' });
+      if (orderList().some((x) => x.userId === me.Id && (x.status === 'waiting' || x.status === 'paid'))) return send(res, 409, { error: 'You already have a payment waiting to be approved.' });
+      return finish(make(me.Id, me.Name, (rec.contact && rec.contact.email) || '', false));
+    }
+    const username = cleanUserName(body.username), email = String(body.email || '').trim().toLowerCase(), password = String(body.password || '');
+    if (!username) return send(res, 400, { error: 'Pick a username of 3 to 32 letters, numbers, dots, dashes or underscores.' });
+    if (!emailOk(email)) return send(res, 400, { error: 'Enter a valid email address.' });
+    if (password.length < 8 || password.length > 64) return send(res, 400, { error: 'Your password needs 8 to 64 characters.' });
+    if (body.agree !== true) return send(res, 400, { error: 'Please agree to not share your login.' });
+    return serialSignup(async () => {
+      if (Object.values(store.users).some((u) => (u.contact?.email || '').toLowerCase() === email)) return send(res, 409, { error: 'That email address already has an account. Sign in and renew instead.' });
+      let existing;
+      try { existing = await emby('GET', '/Users'); } catch (e) { return send(res, 502, { error: 'Sign-up is not available right now. Please try again in a few minutes.' }); }
+      if ((existing || []).some((u) => String(u.Name).toLowerCase() === username.toLowerCase())) return send(res, 409, { error: 'That username is taken. Try another.' });
+      let user;
+      try { user = await newEmbyAccount(username, password); } catch (e) { log('Checkout could not make the account:', e.message); return send(res, 502, { error: 'Could not make your account. Please try again in a few minutes.' }); }
+      // Off until paid: the end date is yesterday, so the guard keeps it disabled.
+      store.users[user.Id] = { limit: full.connections, expires: addDays(localDay(new Date()), -1), categories: full.categories ? [...full.categories] : null, name: username, updated: Date.now(), created: Date.now(), site: true, reseller: r.id, pendingPay: true,
+        contact: { full: '', email, phone: '', note: 'Paid on the account page' } };
+      try { await enforce(user.Id); } catch (e) { log('Applying', username, 'failed:', e.message); }
+      return finish(make(user.Id, username, email, true));
+    });
+  }
+  if (url.pathname === '/checkout/capture' && req.method === 'POST') {
+    let body;
+    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    if (overLimit('checkout-capture', ip, 40, 3600000)) return send(res, 429, { error: 'Too many tries. Please wait a while and try again.' });
+    const o = orderList().find((x) => x.id === String(body.orderId || ''));
+    if (!o || o.method !== 'paypal') return send(res, 404, { error: 'That payment was not found.' });
+    if (o.status === 'done' || o.status === 'paid' || o.status === 'denied') return send(res, 200, publicOrder(o));
+    if (o.status !== 'created' || !o.ppOrderId || o.ppOrderId !== String(body.token || '')) return send(res, 400, { error: 'That payment cannot be completed. Start again from the account page.' });
+    const r = resellerList()[o.reseller];
+    if (!r || !paypalLive(r)) return send(res, 409, { error: 'PayPal is not set up for this page any more.' });
+    if (checkoutBusy.has(o.id)) return send(res, 409, { error: 'This payment is being finished. Please wait a moment.' });
+    checkoutBusy.add(o.id);
+    try {
+      const cap = await paypalCapture(r, o);
+      if (cap.pending) return send(res, 200, { ...publicOrder(o), status: 'created', message: 'PayPal has not finished this payment yet.' });
+      if (cap.error) { if (cap.mismatch) { o.status = 'paid'; o.message = cap.error; saveStore(); } return send(res, cap.mismatch ? 200 : 502, cap.mismatch ? publicOrder(o) : { error: cap.error }); }
+      o.captureId = cap.captureId; o.paidAt = Date.now(); o.status = 'paid'; saveStore();
+      if (checkoutAuto(r)) {
+        const f = await fulfilOrder(o, r, `${r.name} (PayPal)`);
+        if (f.error) { o.message = `Paid, but not switched on: ${f.error}`; saveStore(); notifyReseller(r, 'extension', 'Aurora: a PayPal payment needs you', `${o.username} paid $${o.price} on PayPal but the account was not switched on: ${f.error}\nApprove it in your reseller panel once that is fixed.`, true); }
+      } else notifyReseller(r, 'extension', 'Aurora: a PayPal payment to approve', `${o.username} paid $${o.price} on PayPal for ${o.planName}. Approve it in your reseller panel.`, false);
+      return send(res, 200, publicOrder(o));
+    } finally { checkoutBusy.delete(o.id); }
+  }
+  if (url.pathname === '/checkout/order' && req.method === 'GET') {
+    if (overLimit('checkout-poll', ip, 300, 3600000)) return send(res, 429, { error: 'Too many tries. Please wait a while and try again.' });
+    const o = orderList().find((x) => x.id === String(url.searchParams.get('id') || ''));
+    return o ? send(res, 200, publicOrder(o)) : send(res, 404, { error: 'That payment was not found.' });
+  }
+  if (url.pathname === '/checkout/cancel' && req.method === 'POST') {
+    let body;
+    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    const o = orderList().find((x) => x.id === String(body.orderId || ''));
+    if (!o || o.status !== 'created') return send(res, 200, { ok: true });
+    o.status = 'cancelled'; await dropUnpaidAccount(o); saveStore();
+    return send(res, 200, { ok: true });
   }
   // A customer checks a coupon from their reseller before asking for a renewal (guard 1.51.0).
   if (url.pathname === '/coupon/check' && req.method === 'GET') {
@@ -4214,10 +4457,59 @@ async function handle(req, res) {
       if (url.pathname === '/reseller/brand' && req.method === 'PUT') {
         if (!optOf(r, 'branding')) return featureOff(res, 'Branding');
         let body;
-        try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
-        r.brand = { name: cleanText(body.name, 40), welcome: cleanText(body.welcome, 300) };
-        recordAudit(by, 'Changed the name and welcome text customers see'); saveStore();
+        try { body = await readBody(req, 100 * 1024); } catch (e) { return send(res, 400, { error: e.message }); }
+        r.brand = { name: cleanText(body.name, 40), welcome: cleanText(body.welcome, 300), color: goodColor(body.color), logo: body.logo === undefined ? goodLogo((r.brand || {}).logo) : goodLogo(body.logo) };
+        recordAudit(by, 'Changed the name, colour, logo and welcome text customers see'); saveStore();
         return send(res, 200, { ok: true, brand: r.brand });
+      }
+      // ----- Paying on the account page (guard 1.77.0) -----
+      if (url.pathname === '/reseller/checkout' && req.method === 'GET') return send(res, 200, checkoutView(r));
+      if (url.pathname === '/reseller/checkout' && req.method === 'PUT') {
+        if (!optOf(r, 'checkout')) return featureOff(res, 'Paying on the account page');
+        let body;
+        try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+        const c = r.checkout || (r.checkout = { on: false, autoActivate: true, paypal: {}, manual: {} });
+        c.paypal = c.paypal || {}; c.manual = c.manual || {};
+        if (typeof body.autoActivate === 'boolean') c.autoActivate = body.autoActivate;
+        for (const m of CHECKOUT_MANUAL) { const b = (body.manual || {})[m.id]; if (b && typeof b === 'object') c.manual[m.id] = { on: !!b.on, handle: cleanText(b.handle, 80) }; }
+        if (body.paypal && typeof body.paypal === 'object') {
+          const b = body.paypal, p = c.paypal, before = [p.clientId, p.secret, !!p.sandbox].join('|');
+          if (typeof b.clientId === 'string') p.clientId = cleanText(b.clientId, 120);
+          if (typeof b.secret === 'string' && b.secret.trim() && !/^•+$/.test(b.secret.trim())) p.secret = b.secret.trim().slice(0, 200);
+          if (typeof b.sandbox === 'boolean') p.sandbox = b.sandbox;
+          if (typeof b.on === 'boolean') p.on = b.on;
+          if (b.disconnect === true) { p.on = false; p.connected = false; delete p.secret; delete p.clientId; p.error = ''; }
+          else if (p.on && p.clientId && p.secret && (!p.connected || [p.clientId, p.secret, !!p.sandbox].join('|') !== before)) {
+            const t = await paypalToken(p);
+            if (t.error) { p.connected = false; p.error = t.error; saveStore(); return send(res, 400, { error: t.error, view: checkoutView(r) }); }
+            p.connected = true; p.error = '';
+          } else if (p.on && (!p.clientId || !p.secret)) { p.connected = false; }
+        }
+        if (typeof body.on === 'boolean') {
+          if (body.on && !r.pageCode) r.pageCode = newTrialCode(); // the page link customers use
+          c.on = body.on;
+        }
+        if (c.on && !checkoutMethods(r).length) c.on = false;
+        recordAudit(by, 'Changed how customers pay on the account page'); saveStore();
+        return send(res, 200, checkoutView(r));
+      }
+      if (url.pathname === '/reseller/checkout/orders' && req.method === 'GET') {
+        const list = orderList().filter((o) => o.reseller === r.id).slice(0, 100).map((o) => ({ ...publicOrder(o), email: o.email || '', newAccount: !!o.newAccount, paidAt: o.paidAt || null }));
+        return send(res, 200, { orders: list });
+      }
+      const om = url.pathname.match(/^\/reseller\/checkout\/orders\/([0-9a-f]{24})\/(approve|deny)$/);
+      if (om && req.method === 'POST') {
+        const o = orderList().find((x) => x.id === om[1] && x.reseller === r.id);
+        if (!o) return send(res, 404, { error: 'No such payment.' });
+        if (o.status !== 'waiting' && o.status !== 'paid') return send(res, 409, { error: `That payment is already ${o.status}.` });
+        if (om[2] === 'deny') {
+          o.status = 'denied'; o.message = 'The reseller did not find this payment.'; o.decidedAt = Date.now(); await dropUnpaidAccount(o);
+          recordAudit(by, `Turned down a payment from ${o.username}`); saveStore();
+          return send(res, 200, { ok: true });
+        }
+        const f = await fulfilOrder(o, r, by);
+        if (f.error) return send(res, 402, { error: f.error });
+        return send(res, 200, { ok: true, credits: r.credits, expires: o.expires });
       }
       // ----- Growth tools (guard 1.54.0): options, payment instructions, bundles, referral rewards -----
       if (url.pathname === '/reseller/options' && req.method === 'GET') return send(res, 200, optsView(r));
@@ -6479,6 +6771,7 @@ function start() {
   tick();
   setInterval(tick, cfg.intervalSeconds * 1000);
   if (cfg.updateCheck !== false) { setTimeout(() => checkForUpdate().catch(() => {}), 6000); setInterval(() => checkForUpdate().catch(() => {}), 24 * 3600000).unref(); }
+  setInterval(() => sweepUnpaidOrders().catch(() => {}), 3600000).unref();
   setInterval(() => runSchedules().catch((e) => log('Scheduled changes failed:', e.message)), 60000).unref(); setTimeout(() => runSchedules().catch(() => {}), 20000).unref();
   try { noticeRulesChanged(); } catch (e) { log('Could not tell the resellers about the new rules:', e.message); }
   setTimeout(() => sweepIdleDevices().catch(() => {}), (Number(cfg.idleSweepStartSeconds) || 300) * 1000); setInterval(() => sweepIdleDevices().catch(() => {}), 6 * 3600000).unref();

@@ -402,6 +402,18 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.77.0
+
+**Paying on the account page.** New and returning customers can pay on `aurora-streaming.org/account` (a reseller's page link is `/account/?r=CODE`). No Stripe: each reseller turns on their own ways to be paid in the reseller panel (Settings → Paying on the account page), and the money goes straight to them. The guard never holds it and never sees a card number.
+
+- **PayPal (automatic).** The reseller pastes the client ID and secret of their own PayPal Business app. The guard checks them with PayPal before saving; the secret is stored here and never sent back to the panel. The customer pays on PayPal's page, comes back to the account page, and the guard captures the payment itself. The account is switched on only when PayPal says COMPLETED for exactly the price and currency. The reseller can turn automatic activation off and approve every payment by hand.
+- **Cash App, Venmo, Zelle, Apple Cash (one tap).** These cannot tell the guard about a payment. The customer sends it and taps "I've paid", the reseller is alerted, checks their app and taps Approve (or Not received) in the panel.
+- **Credits.** Each activation uses the reseller's credits as a renewal or a new customer does today, and is recorded in their payments list. A page whose reseller has no credits left takes no payments.
+- **New customers.** The Emby account is made when they start to pay (so the password goes straight to Emby, not into the guard) and stays off until paid. An unpaid account is removed when the customer cancels on PayPal, when the reseller marks "Not received", and after 3 days.
+- **Brand.** `PUT /reseller/brand` now also takes `color` (`#rrggbb`) and `logo` (a small png, jpeg or webp data address). The account page and sign-in show the reseller's name, logo, colour and welcome text.
+- New routes: `GET /checkout/info`, `POST /checkout/order`, `POST /checkout/capture`, `GET /checkout/order`, `POST /checkout/cancel` (public, rate limited); `GET/PUT /reseller/checkout`, `GET /reseller/checkout/orders`, `POST /reseller/checkout/orders/:id/approve|deny` (reseller only; helpers cannot use them). The administrator can switch the feature off for a reseller with the `checkout` option.
+- `config.json`: `siteUrl` (where PayPal sends the customer back to, default `https://aurora-streaming.org`) and `checkoutCurrency` (default `USD`).
+
 ## 1.76.0
 
 **Why movies and shows get converted.** Each minute a movie or show is playing, the Guard counts it as direct, repackaged only, or converted, and counts a converted minute under every reason Emby gives, the device, and the file's container, picture and sound format. Admin → Playback shows it for the last 3, 7, 14 or 30 days (`GET /convert-report?days=7`, admin only). It starts counting from the moment you update, so give it a few days. Kept for about two months.
