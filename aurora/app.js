@@ -13580,7 +13580,10 @@
       // The iPhone app plays in the page's own player too, and it follows the same rule: no speed test and no limit on Auto, so Emby
       // copies the picture (a light repackage into HLS where the iPhone needs one) instead of re-encoding it to fit a measured speed.
       // It does so even when a particular audio track is asked for (that already makes Emby repackage the file).
-      const asIs = (native ? !forceTranscode : !!window.AuroraIOS) && autoQuality() && playAsIs(full);
+      // On the iPhone that holds only for files light enough for any connection (up to 8 Mbps). A big file sent untouched, with no
+      // speed test, is what made everything buffer: heavy films need the measured speed to pick a stream the connection can carry.
+      const iosLight = !!window.AuroraIOS && (full.MediaSources?.[0]?.Bitrate || Infinity) <= 8000000;
+      const asIs = (native ? !forceTranscode : iosLight) && autoQuality() && playAsIs(full);
       player.asIs = asIs;
       // noCap: Emby's conversion failed at the measured limit, so this time let the file play as it is (an admin's limit still holds).
       const bitrate = noCap || asIs ? (qualityCap() || QUALITY_OPTIONS[0].bitrate) : await playbackBitrate();
