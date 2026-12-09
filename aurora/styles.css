@@ -2538,3 +2538,12 @@ html.adminshell #page { padding: 0 !important; }
 .tm-res-none, .tm-res-note { color: #9fb0e0; text-align: center; padding: 1rem .5rem; margin: 0; }
 .tm-res-note { padding: .2rem .5rem .6rem; font-size: .82rem; text-align: left; }
 @media (max-width: 560px) { .tm-bar { flex-direction: column; align-items: stretch; } .tm-search { flex: none; } }
+
+/* Reseller: paying on the account page, and the brand logo and colour */
+.ck-logo { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ck-mark { width: 52px; height: 52px; border-radius: 12px; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 18px; overflow: hidden; flex: none; }
+.ck-mark img { width: 100%; height: 100%; object-fit: cover; }
+.ck-file { cursor: pointer; }
+.ck-swatches { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ck-sw { width: 34px; height: 34px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; padding: 0; }
+.ck-sw[aria-pressed="true"] { border-color: #fff; box-shadow: 0 0 0 2px rgba(255, 255, 255, .5); }
