@@ -10,9 +10,11 @@ struct LiveChannel {
     let logo: String
     /// Backup addresses for this channel (another provider's copy of it), tried in order when the main one keeps failing.
     let alts: [String]
+    /// Headers the stream wants with every request (the Aurora server asks who is watching when Live TV goes through it).
+    let headers: [String: String]
 
     init(copy other: LiveChannel, url: String) {
-        name = other.name; self.url = url; number = other.number; now = other.now; logo = other.logo; alts = other.alts
+        name = other.name; self.url = url; number = other.number; now = other.now; logo = other.logo; alts = other.alts; headers = other.headers
     }
 
     init(_ json: [String: Any]) {
@@ -22,6 +24,7 @@ struct LiveChannel {
         name = (json["name"] as? String) ?? "Channel"
         number = (json["num"] as? String) ?? ""
         now = (json["now"] as? String) ?? ""
+        headers = (json["headers"] as? [String: String]) ?? [:]
     }
 }
 
@@ -278,7 +281,10 @@ final class LivePlayerViewController: UIViewController, UITableViewDataSource, U
         var options: [String: Any] = [:]
         // The provider's special user agent is for the provider only: a backup (another service) is asked for like an ordinary player.
         let onMain = url.host == URL(string: channels[index].url)?.host
-        if !userAgent.isEmpty && onMain { options["AVURLAssetHTTPHeaderFieldsKey"] = ["User-Agent": userAgent] }
+        var fields: [String: String] = [:]
+        if !userAgent.isEmpty && onMain { fields["User-Agent"] = userAgent }
+        for (k, v) in channels[index].headers { fields[k] = v }
+        if !fields.isEmpty { options["AVURLAssetHTTPHeaderFieldsKey"] = fields }
         let asset = AVURLAsset(url: url, options: options.isEmpty ? nil : options)
         let item = AVPlayerItem(asset: asset)
         item.preferredForwardBufferDuration = bufferSeconds
