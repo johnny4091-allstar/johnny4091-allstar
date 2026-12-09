@@ -9865,6 +9865,7 @@
       <section class="admin-card" data-rp="sales" hidden data-gw-bn></section>
       <section class="admin-card" data-rp="sales" hidden data-gw-rf></section>
       <section class="admin-card" data-rp="settings" data-gw-rm></section>
+      <section class="admin-card" data-rp="settings" data-gw-ck></section>
       <section class="admin-card" data-rp="settings" data-gw-pay></section>
       <section class="admin-card" data-rp="sales" hidden data-s-tp></section>
       <section class="admin-card" data-rp="overview" data-fc></section>
@@ -10292,7 +10293,7 @@
       $$('[data-rtab]', root).forEach((b) => { b.classList.toggle('on', b.dataset.rtab === name); if (b.dataset.rtab === name) { const c = b.cloneNode(true); $$('.pill', c).forEach((x) => x.remove()); $('[data-rmenu-label]', root).textContent = c.textContent.trim(); } });
       menuSync(); menuOpen(false);
       if (name === 'support') loadSupport(); else if (name === 'reports') loadReports(); else if (name === 'sales') paintSales(); else if (name === 'money') loadMoney(); else if (name === 'messages') paintMsgs(); else if (name === 'guides') paintGuides();
-      if (name === 'sales') { paintGwSales(); loadGwReferrals(); } if (name === 'settings') { paintGwSettings(); paintGw2(); } if (name === 'messages') loadGwSchedule(); if (name === 'customers') paintBulkCard();
+      if (name === 'sales') { paintGwSales(); loadGwReferrals(); } if (name === 'settings') { paintGwSettings(); paintGw2(); loadCheckout(); } if (name === 'messages') loadGwSchedule(); if (name === 'customers') paintBulkCard();
     };
     $$('[data-rtab]', root).forEach((b) => b.addEventListener('click', () => { setRp(b.dataset.rtab); root.scrollIntoView({ block: 'start' }); }));
 
@@ -10717,6 +10718,79 @@
       box.innerHTML = (gwRef.referrals || []).length ? `<h3 class="users-sub">Friends brought in</h3><div class="admin-list">${gwRef.referrals.map((x) => `<div class="admin-row" data-rid="${esc(x.id)}"><div class="admin-row-main"><strong>${esc(x.referrer)}</strong> brought <strong>${esc(x.friend)}</strong><div class="muted">${esc(timeAgo(x.at))}${x.status === 'given' ? ' · Rewarded: ' + (x.given?.type === 'coupon' ? x.given.percent + '% coupon' : (x.given?.days || 0) + ' free days') + ' to ' + esc((x.given?.to || []).join(' and ')) : x.status === 'dismissed' ? ' · Dismissed' : ''}</div>
         ${x.status === 'pending' ? '<label class="admin-check"><input type="checkbox" data-rf-both checked> Reward the friend too</label>' : ''}</div>${x.status === 'pending' ? '<div class="plan-actions"><button class="btn btn-white" data-rf-give>Give reward</button><button class="btn btn-gray" data-rf-no>Dismiss</button></div>' : ''}</div>`).join('')}</div>` : '<p class="muted">Nobody has used a code yet. Customers find their code under Refer a friend.</p>';
     };
+    // ===== Paying on the account page (guard 1.77.0): PayPal that switches accounts on by itself, and the manual ways to pay =====
+    let ck = null, ckOrders = [], brLogo = null, brColor = null;
+    const ckOld = (e) => (e.status === 404 ? 'Update Aurora Guard to 1.77.0 to use this.' : esc(e.message));
+    const loadCheckout = async () => {
+      const box = $('[data-gw-ck]', root); if (!box) return;
+      try { ck = await retry409(() => gq('/reseller/checkout')); ckOrders = (await retry409(() => gq('/reseller/checkout/orders'))).orders || []; } catch (e) { box.innerHTML = `<h2>Paying on the account page</h2><p class="muted">${ckOld(e)}</p>`; return; }
+      paintCheckout();
+    };
+    const paintCheckout = () => {
+      const box = $('[data-gw-ck]', root); if (!box || !ck) return;
+      if (!ck.allowed) { box.innerHTML = '<h2>Paying on the account page</h2><p class="muted">This is switched off for your account.</p>'; return; }
+      const pp = ck.paypal, waiting = ckOrders.filter((o) => o.status === 'waiting' || o.status === 'paid'), recent = ckOrders.filter((o) => o.status === 'done').slice(0, 5);
+      const money = (n, c) => `${c === 'USD' || !c ? '$' : ''}${Number(n).toFixed(2).replace(/\.00$/, '')}`;
+      box.innerHTML = `<h2>Paying on the account page</h2><p class="muted">New and returning customers pay on their account page and the money comes straight to you. Aurora never holds it. Each activation uses your credits the way it does now.</p>
+        <label class="admin-check"><input type="checkbox" data-ck-on${ck.on ? ' checked' : ''}> Let customers pay on their account page</label>
+        <h3 class="users-sub">PayPal (switches accounts on by itself)</h3>
+        <label class="admin-check"><input type="checkbox" data-ck-pp-on${pp.on ? ' checked' : ''}> Take PayPal payments ${pp.connected ? '<span class="pill good">Connected</span>' : pp.on ? '<span class="pill bad">Not connected</span>' : ''}</label>
+        <div class="plan-grid"><label class="admin-field"><span>PayPal client ID</span><input type="text" class="st-note-input" data-ck-pp-id maxlength="120" autocomplete="off" value="${esc(pp.clientId)}"></label>
+          <label class="admin-field"><span>PayPal secret</span><input type="password" class="st-note-input" data-ck-pp-secret maxlength="200" autocomplete="off" placeholder="${pp.hasSecret ? '•••••••• (saved)' : ''}"></label></div>
+        <label class="admin-check"><input type="checkbox" data-ck-pp-sandbox${pp.sandbox ? ' checked' : ''}> Test mode (PayPal sandbox, no real money)</label>
+        ${pp.error ? `<p class="live-result bad">${esc(pp.error)}</p>` : ''}
+        <p class="muted">Get these from developer.paypal.com: Apps &amp; Credentials, Live, Create App, then copy the Client ID and Secret. You need a PayPal Business account.</p>
+        <label class="admin-check"><input type="checkbox" data-ck-auto${ck.autoActivate ? ' checked' : ''}> Switch the account on as soon as PayPal confirms (off: you approve every payment)</label>
+        <h3 class="users-sub">Other ways to pay (you approve each one)</h3>
+        <p class="muted">These can't tell Aurora about a payment. The customer taps "I've paid" and you check your app, then approve it below.</p>
+        ${ck.manual.map((m) => `<div class="plan-grid"><label class="admin-check"><input type="checkbox" data-ck-man="${esc(m.id)}"${m.on ? ' checked' : ''}> ${esc(m.name)}</label><label class="admin-field"><span>Your ${esc(m.name)}</span><input type="text" class="st-note-input" data-ck-hd="${esc(m.id)}" maxlength="80" value="${esc(m.handle)}"></label></div>`).join('')}
+        <p class="muted">${ck.plans.length ? `Customers can buy: ${ck.plans.map((x) => `${esc(x.name)} (${money(x.price)})`).join(', ')}.` : 'No plan has a price yet. Set your prices first, or customers will have nothing to buy.'}</p>
+        <div class="m-actions"><button class="btn btn-red" data-ck-save>Save</button>${ck.link ? '<button class="btn btn-gray" data-ck-copy>Copy my page link</button>' : ''}</div>
+        ${ck.link ? `<p class="muted">Your page: <strong>${esc(ck.link)}</strong></p>` : ''}<div class="live-result" data-ck-msg></div>
+        <h3 class="users-sub">Payments waiting for you${waiting.length ? ` (${waiting.length})` : ''}</h3>
+        ${waiting.length ? `<div class="admin-list">${waiting.map((o) => `<div class="admin-row" data-ckid="${esc(o.id)}"><div class="admin-row-main"><strong>${esc(o.username)}</strong> ${o.newAccount ? '<span class="pill">New customer</span>' : ''}<div class="muted">${esc(o.planName)} · ${money(o.price, o.currency)} · ${esc(o.method === 'paypal' ? 'PayPal (paid)' : o.method)}${o.message ? ' · ' + esc(o.message) : ''}</div></div><div class="plan-actions"><button class="btn btn-red" data-ck-ok>Approve</button><button class="btn btn-gray" data-ck-no>Not received</button></div></div>`).join('')}</div>` : '<p class="muted">Nothing is waiting.</p>'}
+        ${recent.length ? `<h3 class="users-sub">Recent</h3><div class="admin-list">${recent.map((o) => `<div class="admin-row"><div class="admin-row-main"><strong>${esc(o.username)}</strong><div class="muted">${esc(o.planName)} · ${money(o.price, o.currency)} · ${esc(o.method)} · until ${esc(o.expires || '')}</div></div></div>`).join('')}</div>` : ''}`;
+    };
+    // A logo is shrunk to a small square picture in the browser before it is sent.
+    const shrinkLogo = (file) => new Promise((resolve, reject) => {
+      const img = new Image(), url = URL.createObjectURL(file);
+      img.onload = () => {
+        const n = 160, c = document.createElement('canvas'); c.width = c.height = n; const x = c.getContext('2d'), m = Math.min(img.width, img.height);
+        x.drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, n, n); URL.revokeObjectURL(url);
+        let out = c.toDataURL('image/png'); if (out.length > 50000) out = c.toDataURL('image/jpeg', 0.85); if (out.length > 50000) return reject(new Error('That picture is too detailed. Try a simpler one.'));
+        resolve(out);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('That file could not be read as a picture.')); };
+      img.src = url;
+    });
+    root.addEventListener('change', async (e) => {
+      if (!e.target.matches('[data-br-logo]') || !e.target.files[0]) return;
+      try { brLogo = await shrinkLogo(e.target.files[0]); paintGw2(); } catch (err) { say2('[data-br-msg]', esc(err.message), 'bad'); }
+    });
+    root.addEventListener('click', async (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      try {
+        if (b.matches('[data-br-nologo]')) { brLogo = ''; paintGw2(); }
+        else if (b.matches('[data-br-color]')) { brColor = b.dataset.brColor; paintGw2(); }
+        else if (b.matches('[data-ck-save]')) {
+          b.disabled = true;
+          const man = {}; $$('[data-ck-man]', root).forEach((c) => { man[c.dataset.ckMan] = { on: c.checked, handle: $(`[data-ck-hd="${c.dataset.ckMan}"]`, root).value.trim() }; });
+          const body = { autoActivate: $('[data-ck-auto]', root).checked, manual: man,
+            paypal: { on: $('[data-ck-pp-on]', root).checked, clientId: $('[data-ck-pp-id]', root).value.trim(), secret: $('[data-ck-pp-secret]', root).value, sandbox: $('[data-ck-pp-sandbox]', root).checked } };
+          // "On" goes last: it needs a way to be paid to be on.
+          try { await gq('/reseller/checkout', { method: 'PUT', body }); ck = await gq('/reseller/checkout', { method: 'PUT', body: { on: $('[data-ck-on]', root).checked } }); }
+          catch (err) { await loadCheckout(); say2('[data-ck-msg]', esc(err.message), 'bad'); return; }
+          paintCheckout(); say2('[data-ck-msg]', ck.on ? 'Saved. Customers can pay on their account page.' : 'Saved. Paying on the account page is off (turn it on and add a way to be paid).', 'good');
+        } else if (b.matches('[data-ck-copy]')) copyText(ck.link);
+        else if (b.matches('[data-ck-ok], [data-ck-no]')) {
+          const id = b.closest('[data-ckid]').dataset.ckid, ok = b.matches('[data-ck-ok]');
+          if (!ok && !(await confirmAction('You did not get this payment?', 'The customer is told it was not found and a new account that was waiting is removed.', 'Not received'))) return;
+          b.disabled = true; await gq(`/reseller/checkout/orders/${encodeURIComponent(id)}/${ok ? 'approve' : 'deny'}`, { method: 'POST', body: {} });
+          toast(ok ? 'Approved. The account is on.' : 'Turned down.', 3000); loadCheckout();
+        }
+      } catch (err) { b.disabled = false; const m = $('[data-ck-msg]', root); if (m) { m.className = 'live-result bad'; m.innerHTML = ckOld(err); } else toast(err.message, 4000); }
+    });
+
     root.addEventListener('click', async (e) => {
       const b = e.target.closest('button'); if (!b) return;
       try {
@@ -10832,8 +10906,12 @@
     const paintGw2 = async () => {
       const br = d.brand || {};
       $('[data-gw-br]', root).hidden = !gwOn('branding');
-      $('[data-gw-br]', root).innerHTML = `<h2>Your name and welcome text</h2><p class="muted">Customers see this on your trial sign-up page and on their account, instead of Aurora's.</p>
+      const brLogoNow = brLogo === null ? (br.logo || '') : brLogo, brColorNow = brColor === null ? (br.color || '') : brColor;
+      $('[data-gw-br]', root).innerHTML = `<h2>Your name, logo and welcome text</h2><p class="muted">Customers see your brand on your trial sign-up page, when they sign in to their account, and when they pay, instead of Aurora's.</p>
         <label class="admin-field"><span>Business name</span><input type="text" class="st-note-input" data-br-name maxlength="40" value="${esc(br.name || '')}"></label>
+        <div class="admin-field"><span>Logo (optional)</span><div class="ck-logo"><span class="ck-mark" style="background:${esc(brColorNow || '#2a5bd7')}">${brLogoNow ? `<img alt="" src="${esc(brLogoNow)}">` : esc((br.name || '?').trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</span>
+          <label class="btn btn-gray ck-file">Choose a picture<input type="file" accept="image/png,image/jpeg,image/webp" data-br-logo hidden></label>${brLogoNow ? '<button class="btn btn-gray" data-br-nologo type="button">Remove</button>' : ''}</div><p class="muted">A square picture works best. It is shrunk for you.</p></div>
+        <div class="admin-field"><span>Colour</span><div class="ck-swatches">${['#19b394', '#2a7de1', '#e8663d', '#c2477a', '#8a5cf5', '#d9a21b'].map((c) => `<button type="button" class="ck-sw" data-br-color="${c}" style="background:${c}" aria-label="Colour ${c}" aria-pressed="${c === brColorNow}"></button>`).join('')}<button type="button" class="btn btn-gray" data-br-color="">Default</button></div></div>
         <label class="admin-field"><span>Welcome text (optional)</span><textarea class="st-note-input" rows="3" data-br-welcome maxlength="300">${esc(br.welcome || '')}</textarea></label>
         <div class="m-actions"><button class="btn btn-red" data-br-save>Save</button></div><div class="live-result" data-br-msg></div>`;
       $('[data-gw-ot]', root).innerHTML = `<h2>Optional tools</h2><p class="muted">Switch off the tools you do not want. Your provider sets what is on to start with.</p>
@@ -10847,7 +10925,7 @@
       const b = e.target.closest('button'); if (!b) return;
       try {
         if (b.matches('[data-th-save]')) { const r = await gq('/reseller/trial-hide', { method: 'PUT', body: { hide: $$('[data-th]:checked', root).map((x) => x.value) } }); d.trialHide = r.trialHide; say2('[data-th-msg]', `Saved. ${r.updated} running trial${r.updated === 1 ? '' : 's'} updated.`, 'good'); }
-        else if (b.matches('[data-br-save]')) { const r = await gq('/reseller/brand', { method: 'PUT', body: { name: $('[data-br-name]', root).value.trim(), welcome: $('[data-br-welcome]', root).value.trim() } }); d.brand = r.brand; say2('[data-br-msg]', 'Saved.', 'good'); }
+        else if (b.matches('[data-br-save]')) { const r = await gq('/reseller/brand', { method: 'PUT', body: { name: $('[data-br-name]', root).value.trim(), welcome: $('[data-br-welcome]', root).value.trim(), color: brColor === null ? (d.brand?.color || '') : brColor, ...(brLogo === null ? {} : { logo: brLogo }) } }); d.brand = r.brand; brLogo = null; brColor = null; paintGw2(); say2('[data-br-msg]', 'Saved.', 'good'); }
         else if (b.matches('[data-ot-save]')) { const body = {}; $$('[data-ot]', root).forEach((c) => { body[c.dataset.ot] = c.checked; }); d.opts = await gq('/reseller/options', { method: 'PUT', body }); paintGw2(); say2('[data-ot-msg]', 'Saved.', 'good'); loadHealth(); }
         else if (b.matches('[data-tm-add]')) {
           const name = $('[data-tm-name]', root).value.trim(), user = $('[data-tm-user]', root).value.trim(); b.disabled = true;
