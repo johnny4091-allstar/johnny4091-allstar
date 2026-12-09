@@ -402,6 +402,10 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.76.0
+
+**Why movies and shows get converted.** Each minute a movie or show is playing, the Guard counts it as direct, repackaged only, or converted, and counts a converted minute under every reason Emby gives, the device, and the file's container, picture and sound format. Admin → Playback shows it for the last 3, 7, 14 or 30 days (`GET /convert-report?days=7`, admin only). It starts counting from the moment you update, so give it a few days. Kept for about two months.
+
 ## 1.75.0
 
 **Live TV categories for one customer.** Admin → Users → a customer now has a Live TV categories card: choose their categories from the full list, give them packages, or put them back on the categories their plan allows (`PUT /limits/:id/categories` with `{ categories: [ids] }`, `{ packs: [ids] }` or `{ categories: null }`). Works for any account, yours, a reseller's or an administrator's (an administrator sees every category unless you choose some for them, and the Admin tools always show everything), is admin-only, and is written to the audit log. A customer set by hand keeps the choice through renewals. Needs an Xtream provider, as plans do.

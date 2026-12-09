@@ -12363,7 +12363,44 @@
           <button class="btn btn-gray" data-reset>Back to customer's choice</button>
         </div>
         <div class="live-result" data-result></div>
-      </section>`;
+      </section>
+      ${guardEnabled ? '<section class="admin-card" data-convert><h2>Why movies and shows get converted</h2><div data-convert-body><div class="spinner"></div></div></section>' : ''}`;
+    // ----- Why movies and shows get converted (Aurora Guard 1.76.0) -----
+    (async () => {
+      const card = $('[data-convert-body]', body);
+      if (!card) return;
+      let days = 7;
+      const REASON_TIPS = {
+        ContainerBitrateExceedsLimit: 'A quality limit: Admin → Playback "Play as they are", the customer\'s own quality, or Emby\'s limit on the user.',
+        AudioCodecNotSupported: 'A sound format the device could not play. Turn on Software decoders (Settings → Playback) in the Android apps.',
+        VideoCodecNotSupported: 'A picture format the device has no decoder for.', ContainerNotSupported: 'A file type the player can\'t open (iPhone and Apple TV: MKV).',
+        SubtitleCodecNotSupported: 'A subtitle type that had to be burned into the picture.', SubtitleBurn: 'A subtitle was drawn into the picture.',
+        VideoProfileNotSupported: 'A video profile (for example 10-bit H.264) the device can\'t decode.', VideoBitDepthNotSupported: '10-bit video the device can\'t decode.',
+        VideoLevelNotSupported: 'A video level the device can\'t handle.', DirectPlayError: 'Direct play failed, so the server converted it.',
+      };
+      const hours = (m) => (m >= 90 ? `${(m / 60).toFixed(1)} h` : `${Math.round(m)} min`);
+      const pct = (a, b) => (b > 0 ? Math.round((100 * a) / b) : 0);
+      const draw = async () => {
+        card.innerHTML = '<div class="spinner"></div>';
+        let r;
+        try { r = await guard('/convert-report', { params: { days } }); }
+        catch (e) { if (card.isConnected) card.innerHTML = `<p class="live-result bad">${e.status === 404 ? 'Update Aurora Guard to 1.76.0 to see this.' : esc(e.message)}</p>`; return; }
+        if (!card.isConnected) return;
+        const chips = [3, 7, 14, 30].map((d) => `<button class="chip${d === days ? ' active' : ''}" data-cdays="${d}" aria-pressed="${d === days}">${d} days</button>`).join('');
+        if (!r.total) { card.innerHTML = `<div class="chip-row">${chips}</div><p class="muted">Nothing counted yet. Aurora Guard counts each minute of a movie or show while it plays, so give it a day or two after updating.</p>`; }
+        else {
+          const row = (name, min, tip) => `<div class="admin-row"><div class="admin-row-main">${esc(name)}${tip ? `<div class="muted">${esc(tip)}</div>` : ''}</div><div class="admin-row-time">${esc(hours(min))} · ${pct(min, r.conv)}%</div></div>`;
+          card.innerHTML = `<div class="chip-row">${chips}</div>
+            <p class="muted">Last ${r.days} days: <strong>${esc(hours(r.total))}</strong> of movies and shows. <span class="pill good">${pct(r.direct, r.total)}% direct</span>
+              <span class="pill">${pct(r.repack, r.total)}% repackaged only</span> <span class="pill ${r.conv ? 'warn' : 'good'}">${pct(r.conv, r.total)}% converted (${esc(hours(r.conv))})</span></p>
+            ${r.conv ? `<h3>Why they were converted</h3><div class="admin-list">${r.reasons.map((x) => row(reasonText(x.name), x.min, REASON_TIPS[x.name])).join('')}</div>
+            ${r.audio.length || r.video.length || r.containers.length ? `<h3>What the converted files were</h3><p class="muted">Sound: ${esc(r.audio.map((x) => codecName(x.name) + ' ' + hours(x.min)).join(', ') || 'none')}<br>Picture: ${esc(r.video.map((x) => codecName(x.name) + ' ' + hours(x.min)).join(', ') || 'none')}<br>File type: ${esc(r.containers.map((x) => String(x.name).toUpperCase() + ' ' + hours(x.min)).join(', ') || 'none')}</p>` : ''}
+            <h3>Which devices</h3><div class="admin-list">${r.devices.filter((x) => x.conv > 0).map((x) => `<div class="admin-row"><div class="admin-row-main">${esc(x.name)}<div class="muted">${esc(x.reasons.map((y) => reasonText(y.name)).join('; '))}</div></div><div class="admin-row-time">${pct(x.conv, x.total)}% of ${esc(hours(x.total))}</div></div>`).join('') || '<p class="muted">None.</p>'}</div>` : '<p class="muted">Nothing was converted in this time.</p>'}`;
+        }
+        $$('[data-cdays]', card).forEach((b) => b.addEventListener('click', () => { days = Number(b.dataset.cdays); draw(); }));
+      };
+      draw();
+    })();
     const result = $('[data-result]', body);
     const say = (html, cls = '') => { result.className = 'live-result' + (cls ? ' ' + cls : ''); result.innerHTML = html; };
     const save = async (value, done) => {
@@ -13343,13 +13380,13 @@
   function nativeDeviceProfile(bitrate) {
     const c = deviceCodecs();
     const video = c.video.filter((v) => ['h264', 'hevc', 'vp9', 'av1', 'vp8', 'mpeg2video', 'mpeg4'].includes(v));
-    const audio = c.audio.filter((a) => ['aac', 'mp3', 'ac3', 'eac3', 'opus', 'flac', 'vorbis', 'dts', 'truehd', 'mp2', 'pcm_s16le'].includes(a));
+    const audio = c.audio.filter((a) => ['aac', 'mp3', 'ac3', 'eac3', 'opus', 'flac', 'vorbis', 'dts', 'truehd', 'mp2', 'pcm_s16le', 'pcm_s24le', 'pcm_s32le', 'alac'].includes(a));
     if (!audio.includes('aac')) audio.unshift('aac');
     if (!audio.includes('mp3')) audio.push('mp3');
     // The device's own decoders are only part of the story: the player also carries FFmpeg decoders (Settings -> Playback -> Software
     // decoders) that play sound formats most devices have no decoder for, such as DTS and TrueHD. Say so, so Emby sends those files
     // as they are instead of converting them. (Picture formats stay with the device: FFmpeg is far too slow for video on a TV stick.)
-    if (getPref('ffmpeg') !== 'off') for (const a of ['ac3', 'eac3', 'dts', 'truehd', 'flac', 'opus', 'vorbis', 'mp2']) if (!audio.includes(a)) audio.push(a);
+    if (getPref('ffmpeg') !== 'off') for (const a of ['ac3', 'eac3', 'dts', 'truehd', 'flac', 'opus', 'vorbis', 'mp2', 'alac', 'pcm_s24le', 'pcm_s32le']) if (!audio.includes(a)) audio.push(a);
     const surround = audio.includes('ac3');
     // When Emby has to convert, it copies the picture if the device takes it and only redoes what's needed.
     const hlsVideo = ['h264', ...(video.includes('hevc') ? ['hevc'] : [])].join(',');
@@ -13361,14 +13398,15 @@
     if (video.includes('hevc') && !c.hevc10) {
       codecProfiles.push({ Type: 'Video', Codec: 'hevc', Conditions: [{ Condition: 'LessThanEqual', Property: 'VideoBitDepth', Value: '8', IsRequired: false }] });
     }
-    const embed = ['srt', 'subrip', 'ass', 'ssa', 'pgssub', 'pgs', 'dvdsub', 'dvbsub', 'vtt', 'webvtt'];
+    // VobSub (dvdsub) is not one of the formats the player can draw, so it is asked for burned into the picture (otherwise the subtitle would just not show).
+    const embed = ['srt', 'subrip', 'ass', 'ssa', 'pgssub', 'pgs', 'dvbsub', 'vtt', 'webvtt'];
     return {
       Name: 'Aurora (Android)',
       MaxStreamingBitrate: bitrate,
       MaxStaticBitrate: bitrate,
       MusicStreamingTranscodingBitrate: 192000,
       DirectPlayProfiles: [
-        { Container: 'mkv,webm,mp4,m4v,mov,ts,m2ts,mpegts,mts', Type: 'Video', VideoCodec: video.join(','), AudioCodec: audio.join(',') },
+        { Container: 'mkv,webm,mp4,m4v,mov,ts,m2ts,mpegts,mts,mpg,mpeg,mpegps,vob,flv,3gp', Type: 'Video', VideoCodec: video.join(','), AudioCodec: audio.join(',') },
         { Container: 'mp3,aac,m4a,flac,webma,ogg,opus,wav', Type: 'Audio' },
       ],
       TranscodingProfiles: [
@@ -13383,7 +13421,7 @@
       SubtitleProfiles: [
         ...embed.map((f) => ({ Format: f, Method: 'Embed' })),
         ...['srt', 'vtt', 'ass', 'ssa'].map((f) => ({ Format: f, Method: 'External' })),
-        ...['pgssub', 'dvdsub', 'dvbsub'].map((f) => ({ Format: f, Method: 'Encode' })),
+        ...['dvdsub'].map((f) => ({ Format: f, Method: 'Encode' })),
       ],
       ResponseProfiles: [{ Type: 'Video', Container: 'm4v', MimeType: 'video/mp4' }],
     };
