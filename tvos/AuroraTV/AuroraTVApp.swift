@@ -138,6 +138,7 @@ struct SignInView: View {
 
 struct SettingsView: View {
     @EnvironmentObject var session: Session
+    @AppStorage("mpvDirect") private var mpvDirect = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
@@ -145,7 +146,10 @@ struct SettingsView: View {
             Text("Signed in as \(session.userName)")
             Text("Aurora for Apple TV \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""))")
                 .foregroundColor(.secondary)
-            Button("Sign out") { session.signOut() }
+            Toggle("Play MKV and other formats directly (beta)", isOn: $mpvDirect)
+            Text("Uses a second video player, so files Apple's player can't open (most MKV files, and sound like DTS and TrueHD) are sent as they are instead of being converted by your server. If a file won't start, Aurora falls back to the old way.")
+                .font(.footnote).foregroundColor(.secondary)
+                        Button("Sign out") { session.signOut() }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(80)

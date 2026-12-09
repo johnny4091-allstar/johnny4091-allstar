@@ -221,6 +221,47 @@ final class EmbyClient {
         ]
     }
 
+    /// What the mpv player can open as it is: nearly every container, picture and sound format. Used only when Apple's player cannot play a
+    /// file as it is (see directPlaySource). Subtitles inside the file are shown by mpv itself.
+    private func mpvProfile() -> [String: Any] {
+        [
+            "Name": "Aurora Apple TV (direct)",
+            "MaxStreamingBitrate": 120_000_000,
+            "MaxStaticBitrate": 120_000_000,
+            "DirectPlayProfiles": [
+                ["Container": "mkv,mp4,m4v,mov,avi,ts,m2ts,mts,mpegts,webm,wmv,asf,flv,ogm,ogv,3gp,mpg,mpeg,vob", "Type": "Video"],
+            ],
+            "TranscodingProfiles": [
+                ["Container": "ts", "Type": "Video", "VideoCodec": "h264,hevc", "AudioCodec": "aac,ac3,eac3", "Protocol": "hls",
+                 "Context": "Streaming", "MaxAudioChannels": "6", "MinSegments": "1", "BreakOnNonKeyFrames": true],
+            ],
+            "CodecProfiles": [],
+            "SubtitleProfiles": [
+                ["Format": "srt", "Method": "Embed"], ["Format": "subrip", "Method": "Embed"], ["Format": "ass", "Method": "Embed"],
+                ["Format": "ssa", "Method": "Embed"], ["Format": "pgssub", "Method": "Embed"], ["Format": "dvdsub", "Method": "Embed"],
+                ["Format": "dvbsub", "Method": "Embed"], ["Format": "vtt", "Method": "Embed"],
+            ],
+        ]
+    }
+
+    /// The file itself, to be played by mpv, or nil when the server says even that is not possible (then the converted stream is used).
+    func directPlaySource(for item: Item, startTicks: Int64) async throws -> PlaybackSource? {
+        let data = try await request("/Items/\(item.id)/PlaybackInfo", query: ["UserId": userId, "StartTimeTicks": String(startTicks), "IsPlayback": "true",
+                                                                               "AutoOpenLiveStream": "true", "MaxStreamingBitrate": "120000000"],
+                                     method: "POST", body: ["DeviceProfile": mpvProfile()])
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let sources = json["MediaSources"] as? [[String: Any]], let source = sources.first,
+              let sourceId = source["Id"] as? String,
+              (source["SupportsDirectPlay"] as? Bool) == true else { return nil }
+        let session = (json["PlaySessionId"] as? String) ?? UUID().uuidString
+        var components = URLComponents(string: server + "/emby/Videos/\(item.id)/stream")
+        components?.queryItems = [URLQueryItem(name: "Static", value: "true"), URLQueryItem(name: "MediaSourceId", value: sourceId),
+                                  URLQueryItem(name: "api_key", value: token), URLQueryItem(name: "DeviceId", value: deviceId),
+                                  URLQueryItem(name: "PlaySessionId", value: session)]
+        guard let url = components?.url else { return nil }
+        return PlaybackSource(url: url, mediaSourceId: sourceId, playSessionId: session, method: "DirectPlay")
+    }
+
     func playbackSource(for item: Item, startTicks: Int64) async throws -> PlaybackSource {
         let data = try await request("/Items/\(item.id)/PlaybackInfo", query: ["UserId": userId, "StartTimeTicks": String(startTicks), "IsPlayback": "true",
                                                                                "AutoOpenLiveStream": "true", "MaxStreamingBitrate": "120000000"],
