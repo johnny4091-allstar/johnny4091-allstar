@@ -3348,7 +3348,9 @@
   // and the Guard is told who is asking with a header the player sends with every request to it. Protected (DRM) channels go direct.
   function viaServerChannel(o, c, ua) {
     if (c.drm) return o;
-    const tries = [c.url, ...liveTries(c).filter((x) => x !== c.url)];
+    let tries = [c.url, ...liveTries(c).filter((x) => x !== c.url)];
+    // The iPhone plays HLS only: a raw .ts address would never start there.
+    if (window.AuroraIOS) { const hls = tries.filter((x) => !/\.ts(\?|$)/i.test(x)); if (hls.length) tries = hls; }
     o.url = relayAddress(tries[0], 'stream', ua);
     o.alts = tries.slice(1, 4).map((t) => relayAddress(t, 'stream', ua));
     o.headers = { ...(o.headers || {}), 'X-Emby-Token': state.apiKey };
@@ -6477,7 +6479,7 @@
 
   // ---------- Settings ----------
   // Device settings live in this browser/app; language and subtitle choices are saved to the Emby account.
-  const PREF_DEFAULTS = { guidePreview: 'on', splashSound: 'on', liveVia: 'direct', seasonalLogo: 'auto', autoplay: 'on', stillWatching: 'on', subSize: 'm', subBg: 'semi', subColor: 'white', subEdge: 'shadow', allowShots: 'off', player: 'aurora', liveBuffer: 'medium', appLock: 'off', showsAsIs: 'on', ffmpeg: 'on', skipGuess: 'on', theme: 'aurora', menuSide: 'off', streamInfo: 'off', preferEnglish: 'on' };
+  const PREF_DEFAULTS = { guidePreview: 'on', splashSound: 'on', liveVia: window.AuroraIOS ? 'server' : 'direct', seasonalLogo: 'auto', autoplay: 'on', stillWatching: 'on', subSize: 'm', subBg: 'semi', subColor: 'white', subEdge: 'shadow', allowShots: 'off', player: 'aurora', liveBuffer: 'medium', appLock: 'off', showsAsIs: 'on', ffmpeg: 'on', skipGuess: 'on', theme: 'aurora', menuSide: 'off', streamInfo: 'off', preferEnglish: 'on' };
   // Playback settings the admin set for everyone (Admin → Playback). A value set there wins over the viewer's own.
   const PLAYBACK_PREFS = 'aurora-playback';
   let playbackCfg = (() => { try { return JSON.parse(store.get('ef.playbackCfg') || '{}') || {}; } catch { return {}; } })();

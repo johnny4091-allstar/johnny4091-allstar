@@ -10,9 +10,11 @@ struct LiveChannel {
     let logo: String
     /// Backup addresses for this channel (another provider's copy of it), tried in order when the main one keeps failing.
     let alts: [String]
+    /// Headers the stream wants with every request (the Aurora server asks who is watching when Live TV goes through it).
+    let headers: [String: String]
 
     init(copy other: LiveChannel, url: String) {
-        name = other.name; self.url = url; number = other.number; now = other.now; logo = other.logo; alts = other.alts
+        name = other.name; self.url = url; number = other.number; now = other.now; logo = other.logo; alts = other.alts; headers = other.headers
     }
 
     init(_ json: [String: Any]) {
@@ -22,6 +24,7 @@ struct LiveChannel {
         name = (json["name"] as? String) ?? "Channel"
         number = (json["num"] as? String) ?? ""
         now = (json["now"] as? String) ?? ""
+        headers = (json["headers"] as? [String: String]) ?? [:]
     }
 }
 
@@ -278,7 +281,10 @@ final class LivePlayerViewController: UIViewController, UITableViewDataSource, U
         var options: [String: Any] = [:]
         // The provider's special user agent is for the provider only: a backup (another service) is asked for like an ordinary player.
         let onMain = url.host == URL(string: channels[index].url)?.host
-        if !userAgent.isEmpty && onMain { options["AVURLAssetHTTPHeaderFieldsKey"] = ["User-Agent": userAgent] }
+        var fields: [String: String] = [:]
+        if !userAgent.isEmpty && onMain { fields["User-Agent"] = userAgent }
+        for (k, v) in channels[index].headers { fields[k] = v }
+        if !fields.isEmpty { options["AVURLAssetHTTPHeaderFieldsKey"] = fields }
         let asset = AVURLAsset(url: url, options: options.isEmpty ? nil : options)
         let item = AVPlayerItem(asset: asset)
         item.preferredForwardBufferDuration = bufferSeconds
@@ -310,8 +316,10 @@ final class LivePlayerViewController: UIViewController, UITableViewDataSource, U
         }
     }
 
+    private var lastErrorWasNetwork = false
     private func itemFailed(_ channel: LiveChannel, _ error: Error?) {
         guard !closed, channels.indices.contains(index), currentURL == channel.url else { return }
+        if let e = error as NSError?, e.domain == NSURLErrorDomain || (e.userInfo[NSUnderlyingErrorKey] as? NSError)?.domain == NSURLErrorDomain { lastErrorWasNetwork = true }
         // The player reports one failure in two ways: only the first one counts.
         if retryPending { return }
         stableWork?.cancel()
@@ -342,7 +350,12 @@ final class LivePlayerViewController: UIViewController, UITableViewDataSource, U
             return
         }
         let isTS = channel.url.lowercased().contains(".ts") && LivePlayerViewController.playableURL(channel.url)?.absoluteString == channel.url
-        fail(channel, isTS
+        // The provider never answered this phone (a network that blocks it): say so, rather than blaming the stream's format.
+        let unreachable = [NSURLErrorTimedOut, NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost, NSURLErrorNetworkConnectionLost, NSURLErrorSecureConnectionFailed]
+            .contains((error as NSError?)?.code ?? 0) || lastErrorWasNetwork
+        fail(channel, unreachable
+            ? "This phone can't reach the TV provider on this network. In Settings, set Live TV connection to \"Through the Aurora server\"."
+            : isTS
             ? "This channel is sent in a format the iPhone can't play. Ask the person who runs your service to turn on the HLS (m3u8) format."
             : "This channel isn't working right now. It may be busy, or your account may be in use on another device.")
     }

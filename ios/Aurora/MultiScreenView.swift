@@ -162,7 +162,10 @@ final class MultiScreenView: UIView {
         cell.note.isHidden = true
         guard let url = LivePlayerViewController.playableURL(channel.url) else { return }
         var options: [String: Any] = [:]
-        if !userAgent.isEmpty { options["AVURLAssetHTTPHeaderFieldsKey"] = ["User-Agent": userAgent] }
+        var fields: [String: String] = [:]
+        if !userAgent.isEmpty { fields["User-Agent"] = userAgent }
+        for (k, v) in channel.headers { fields[k] = v }
+        if !fields.isEmpty { options["AVURLAssetHTTPHeaderFieldsKey"] = fields }
         let item = AVPlayerItem(asset: AVURLAsset(url: url, options: options.isEmpty ? nil : options))
         item.preferredForwardBufferDuration = 4
         item.preferredMaximumResolution = CGSize(width: 960, height: 540) // small screens: standard definition is plenty
