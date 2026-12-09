@@ -74,6 +74,9 @@ final class LivePlayerViewController: UIViewController, UITableViewDataSource, U
     private var stallCount = 0
     private var startCount = 0, startSumMs = 0, startMaxMs = 0, slowStartCount = 0
     private var closed = false
+    /// How many seconds of a channel to hold ahead of the picture: the Live TV buffer setting (Settings, or set for everyone in Admin).
+    /// A tiny buffer stalls every few seconds whenever the provider's stream arrives in bursts.
+    private let bufferSeconds: Double
 
     init(channels: [LiveChannel], index: Int, group: String, userAgent: String, report: String, onClose: @escaping (Int, [String: Any]) -> Void) {
         self.channels = channels
@@ -81,6 +84,13 @@ final class LivePlayerViewController: UIViewController, UITableViewDataSource, U
         self.groupName = group
         self.userAgent = userAgent
         self.reporter = LiveReporter(json: report)
+        var level = "medium"
+        if let data = report.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let b = obj["buffer"] as? String { level = b }
+        switch level {
+        case "small": self.bufferSeconds = 12
+        case "large": self.bufferSeconds = 45
+        default: self.bufferSeconds = 25
+        }
         self.onClose = onClose
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .fullScreen
@@ -271,7 +281,7 @@ final class LivePlayerViewController: UIViewController, UITableViewDataSource, U
         if !userAgent.isEmpty && onMain { options["AVURLAssetHTTPHeaderFieldsKey"] = ["User-Agent": userAgent] }
         let asset = AVURLAsset(url: url, options: options.isEmpty ? nil : options)
         let item = AVPlayerItem(asset: asset)
-        item.preferredForwardBufferDuration = 6
+        item.preferredForwardBufferDuration = bufferSeconds
         itemObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             DispatchQueue.main.async {
                 guard let self = self, item === self.player.currentItem else { return }
