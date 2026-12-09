@@ -13612,6 +13612,7 @@
       player.forceTranscode = forceTranscode;
       player.audioIndex = audioIndex ?? source.DefaultAudioStreamIndex ?? null;
       player.subtitleIndex = subtitleIndex ?? source.DefaultSubtitleStreamIndex ?? -1;
+      syncCc();
 
       let url, isHls = false;
       if (source.TranscodingUrl) {
@@ -14181,7 +14182,12 @@
     }, 4000);
   }
 
-  function openTracks() {
+  // The CC button: shows whether subtitles are on, and opens the playback settings at the Subtitles list.
+  function syncCc() {
+    const b = $('#osd-cc');
+    if (b) { const on = player.subtitleIndex != null && player.subtitleIndex >= 0; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+  }
+  function openTracks(focus) {
     const panel = $('#tracks-panel'), streams = player.source?.MediaStreams || [], video = $('#video');
     const audio = streams.filter((s) => s.Type === 'Audio');
     const subs = streams.filter((s) => s.Type === 'Subtitle');
@@ -14210,7 +14216,10 @@
     panel.classList.remove('hidden');
     $('#player').classList.remove('idle');
     clearTimeout(player.idleTimer);
-    focusEl($('.track-opt.selected', panel) || $('.track-opt', panel));
+    const want = focus === 'sub' ? $('[data-sub].selected', panel) : null;
+    focusEl(want || $('.track-opt.selected', panel) || $('.track-opt', panel));
+    if (want) { try { want.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch { /* old engine */ } }
+    syncCc();
   }
 
   // Speed resets when a new video loads, so it's put back every time.
@@ -14336,7 +14345,8 @@
     $$('#mv [data-mvlay]').forEach((b) => b.addEventListener('click', () => mvLayoutTo(+b.dataset.mvlay)));
     $('#mv-change').addEventListener('click', () => mvPick(true));
     $('#mv-close').addEventListener('click', () => closePlayer());
-    $('#osd-tracks').addEventListener('click', openTracks);
+    $('#osd-tracks').addEventListener('click', () => openTracks());
+    $('#osd-cc').addEventListener('click', () => openTracks('sub'));
     $('#skip-intro').addEventListener('click', () => {
       if (player.intro) seekTo(player.intro.end);
       else if (player.fallbackSkip) { player.fallbackDone = true; seekTo(Math.min($('#video').currentTime + FALLBACK_SKIP_S, ($('#video').duration || Infinity) - 5)); $('#skip-intro').classList.add('hidden'); }

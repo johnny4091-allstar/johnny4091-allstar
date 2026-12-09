@@ -2179,7 +2179,9 @@ html.tv .tm-preview { width: 320px; }
 .res-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .res-tabs::-webkit-scrollbar { display: none; } .res-tabs .chip { flex: 0 0 auto; }
 
 /* Provider Live TV in a web browser: no quality or track settings, the Guard picks the stream */
-.player.iptv-web #osd-tracks { display: none; }
+.player.iptv-web #osd-tracks, .player.iptv-web #osd-cc { display: none; }
+.osd-cc { display: inline-flex; align-items: center; gap: .35rem; }
+.osd-cc.on { color: #3da5ff; }
 
 /* Reseller panel: the sections in a menu, and the what's new pop-up */
 .res-menuwrap { position: sticky; top: .3rem; z-index: 6; margin: .2rem 0 1rem; }
