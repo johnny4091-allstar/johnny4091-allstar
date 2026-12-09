@@ -11692,8 +11692,10 @@
       let data;
       try { data = await guard('/packages'); } catch (e) { if (card.isConnected) card.innerHTML = `<p class="live-result bad">${e.status === 404 ? 'Update Aurora Guard to 1.41.0 or newer to use this.' : esc(e.message)}</p>`; return; }
       if (!card.isConnected) return;
-      if (!data.supported) { card.innerHTML = '<p class="muted">Your TV provider does not support choosing categories (it needs an Xtream provider).</p>'; return; }
+      if (data.error) { card.innerHTML = `<p class="live-result bad">Aurora Guard could not read your TV provider's categories: ${esc(data.error)}</p><p class="muted">Check that Live TV is set up and working in Admin → Live TV, then reopen this page.</p>`; return; }
+      if (!data.supported) { card.innerHTML = '<p class="muted">Your TV provider does not support choosing categories (it needs an Xtream provider). Aurora Guard sees this provider as a playlist (M3U), so there is nothing to choose here.</p>'; return; }
       const cats = data.categories || [], packs = data.packages || [];
+      if (!cats.length) { card.innerHTML = '<p class="live-result bad">Aurora Guard did not get any categories back from your TV provider, so there is nothing to choose yet.</p><p class="muted">Open Admin → Live TV and check that the provider works (Test), then reopen this page.</p>'; return; }
       let picking = false;
       const catsOf = () => (Array.isArray(lim?.categories) ? new Set(lim.categories.map(String)) : null);
       const say2 = (html, cls = '') => { const o = $('[data-ucats-result]', card); if (o) { o.className = 'live-result' + (cls ? ' ' + cls : ''); o.innerHTML = html; } };
