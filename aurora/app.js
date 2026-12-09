@@ -3133,7 +3133,7 @@
     await stopPlayback();
     const el = $('#player');
     el.classList.remove('hidden'); el.classList.add('live', 'multi');
-    player.isLive = true; player.item = null;
+    player.isLive = true; player.lastInput = Date.now(); player.item = null;
     Object.assign(mv, { on: true, list, layout: Math.min(2, mvMax()), focus: 0, picking: -1, catId: '', catName: '' });
     $('#mv-change').textContent = 'Change channel';
     mv.cells = [];
@@ -3253,7 +3253,7 @@
     if (stale()) return;
     const el = $('#player'), video = $('#video'), status = $('#player-status');
     el.classList.remove('hidden'); el.classList.add('live', 'iptv-web');
-    player.isLive = true; player.item = null; player.iptvWeb = { list, index };
+    player.isLive = true; player.lastInput = Date.now(); player.item = null; player.iptvWeb = { list, index };
     $('#player-title').innerHTML = `${esc(ch.num ? ch.num + ' · ' : '')}${esc(ch.name)}<span class="sub">Live</span>`;
     status.innerHTML = auroraLoaderHtml('Starting…'); status.classList.remove('hidden');
     if (!document.fullscreenElement) { try { await el.requestFullscreen?.(); } catch { /* not allowed, fine */ } }
@@ -13557,7 +13557,7 @@
         : await api(userPath(`/Items/${item.Id}`), { params: { Fields: ITEM_FIELDS + ',Chapters' } });
       if (stale()) return;
       player.item = full;
-      player.isLive = isLive;
+      player.isLive = isLive; if (isLive) player.lastInput = Date.now();
       el.classList.toggle('live', isLive);
       const start = isLive ? 0 : (startTicks ?? full.UserData?.PlaybackPositionTicks ?? 0);
       player.startSeconds = start / TICKS_PER_SECOND;
@@ -14409,6 +14409,7 @@
     // Live TV left on for 4 hours with no input: ask, and free the tuner meanwhile.
     setInterval(() => {
       if (!isPlayerOpen() || !player.isLive || stillWatchingVisible() || getPref('stillWatching') !== 'on') return;
+      if (!player.lastInput) player.lastInput = Date.now(); // never counted yet: start counting now, do not ask at once
       if (Date.now() - player.lastInput < 4 * 3600000) return;
       const channel = player.item;
       showStillWatching(() => playItem(channel));

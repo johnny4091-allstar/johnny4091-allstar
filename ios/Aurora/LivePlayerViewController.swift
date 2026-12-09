@@ -288,6 +288,10 @@ final class LivePlayerViewController: UIViewController, UITableViewDataSource, U
         let asset = AVURLAsset(url: url, options: options.isEmpty ? nil : options)
         let item = AVPlayerItem(asset: asset)
         item.preferredForwardBufferDuration = bufferSeconds
+        // A live HLS channel only has a few seconds of picture ahead of "now", so a bigger buffer alone cannot fill: the player has to
+        // sit further behind the live edge. Without this it plays right at the edge and stalls each time a piece arrives late.
+        item.automaticallyPreservesTimeOffsetFromLive = true
+        item.configuredTimeOffsetFromLive = CMTime(seconds: bufferSeconds, preferredTimescale: 1)
         itemObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             DispatchQueue.main.async {
                 guard let self = self, item === self.player.currentItem else { return }
