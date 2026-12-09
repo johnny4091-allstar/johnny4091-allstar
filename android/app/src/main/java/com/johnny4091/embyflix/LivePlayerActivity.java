@@ -230,6 +230,7 @@ public class LivePlayerActivity extends Activity {
         } catch (Exception ignored) {
             // Medium.
         }
+        try { captionsOn = getSharedPreferences("aurora", MODE_PRIVATE).getBoolean("liveCc", false); } catch (Exception ignored) { }
         buildViews();
         buildPlayer();
         tune(index);
@@ -432,6 +433,7 @@ public class LivePlayerActivity extends Activity {
                                 | DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)).setDrmSessionManagerProvider(LiveDrm.provider(http)))
                 .build();
         softwareVideoOff = softwareDecoders && Decoders.keepVideoOnHardware(player, videoSelector);
+        applyCaptions();
         player.addAnalyticsListener(new androidx.media3.exoplayer.analytics.AnalyticsListener() {
             @Override
             public void onBandwidthEstimate(androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime eventTime, int totalLoadTimeMs, long totalBytesLoaded, long bitrateEstimate) {
@@ -1101,6 +1103,8 @@ public class LivePlayerActivity extends Activity {
         if (lastButton != null) { lastButton.setVisibility(View.GONE); root.addView(lastButton); }
         screensButton = PlayerUi.pillButton(this, "\u25A6  Screens", 128, this::enterMulti);
         if (screensButton != null) { screensButton.setVisibility(View.GONE); root.addView(screensButton); }
+        ccButton = PlayerUi.pillButton(this, captionsOn ? "CC  On" : "CC  Off", 184, this::toggleCaptions);
+        if (ccButton != null) { ccButton.setVisibility(View.GONE); root.addView(ccButton); }
         // A TV: the channel list (Left, or the Menu key) starts with a button for it.
         TextView screensRow = text(15, Color.WHITE, true);
         screensRow.setText("\u25A6  Watch several channels at once");
@@ -1125,6 +1129,18 @@ public class LivePlayerActivity extends Activity {
         lastLp.setMargins(dp(10), 0, dp(10), dp(6));
         listPanel.addView(lastRow, 1, lastLp);
         listLastRow = lastRow;
+        // Closed captions: on or off (remembered), for channels that carry them.
+        TextView ccRow = text(15, Color.WHITE, true);
+        ccRow.setText(captionsOn ? "CC  Captions: On" : "CC  Captions: Off");
+        ccRow.setPadding(dp(18), dp(10), dp(18), dp(10));
+        ccRow.setFocusable(true);
+        ccRow.setClickable(true);
+        ccRow.setBackground(rowSelector());
+        ccRow.setOnClickListener(v -> toggleCaptions());
+        LinearLayout.LayoutParams ccLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ccLp.setMargins(dp(10), 0, dp(10), dp(8));
+        listPanel.addView(ccRow, listPanel.indexOfChild(screensRow) + 1, ccLp);
+        listCcRow = ccRow;
         // A hint under the title: where the two buttons are and how to reach them.
         if (PlayerUi.isTv(this)) {
             TextView tip = text(12, Color.parseColor("#9FB0D6"), false);
@@ -1151,6 +1167,7 @@ public class LivePlayerActivity extends Activity {
         if (favButton != null) favButton.setVisibility(View.GONE);
         if (lastButton != null) lastButton.setVisibility(View.GONE);
         if (screensButton != null) screensButton.setVisibility(View.GONE);
+        if (ccButton != null) ccButton.setVisibility(View.GONE);
         loader.hide();
         status.setVisibility(View.GONE);
         // The single picture lets go of its stream and decoder while the screens are up.
@@ -1197,7 +1214,9 @@ public class LivePlayerActivity extends Activity {
     /** Phones: "Last" and "Screens" buttons under the star (the remote has keys for them); null on a TV. */
     private TextView lastButton, screensButton;
     private FrameLayout rootFrame;
-    private TextView listScreensRow, listLastRow;
+    private TextView listScreensRow, listLastRow, listCcRow;
+    private TextView ccButton; // phones; null on a TV
+    private boolean captionsOn;
     /** Several channels at once; null while the single picture is showing. */
     private MultiScreen multi;
     private boolean multiCategoryChanged;
@@ -1213,7 +1232,7 @@ public class LivePlayerActivity extends Activity {
                 if (backButton.getAlpha() == 0f) backButton.setVisibility(View.GONE);
             }).start();
         }
-        for (final TextView b : new TextView[]{lastButton, screensButton}) {
+        for (final TextView b : new TextView[]{lastButton, screensButton, ccButton}) {
             if (b != null && !listOpen()) b.animate().alpha(0f).setDuration(300).withEndAction(() -> { if (b.getAlpha() == 0f) b.setVisibility(View.GONE); }).start();
         }
     };
@@ -1242,7 +1261,7 @@ public class LivePlayerActivity extends Activity {
             backButton.setAlpha(1f);
             backButton.setVisibility(View.VISIBLE);
         }
-        for (TextView b : new TextView[]{lastButton, screensButton}) {
+        for (TextView b : new TextView[]{lastButton, screensButton, ccButton}) {
             if (b == null) continue;
             b.animate().cancel();
             b.setAlpha(1f);
@@ -1252,6 +1271,25 @@ public class LivePlayerActivity extends Activity {
         handler.postDelayed(hideBanner, 4500);
     }
     private long rightArmedUntil;
+
+    /** Closed captions (CEA-608/708 carried in the channel's own picture data): on or off, remembered between visits. */
+    private void applyCaptions() {
+        if (videoSelector == null) return;
+        videoSelector.setParameters(videoSelector.buildUponParameters()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !captionsOn)
+                .setSelectUndeterminedTextLanguage(true));
+        if (playerView != null && playerView.getSubtitleView() != null) playerView.getSubtitleView().setVisibility(captionsOn ? View.VISIBLE : View.GONE);
+    }
+
+    private void toggleCaptions() {
+        captionsOn = !captionsOn;
+        try { getSharedPreferences("aurora", MODE_PRIVATE).edit().putBoolean("liveCc", captionsOn).apply(); } catch (Exception ignored) { }
+        applyCaptions();
+        String label = captionsOn ? "Captions: On" : "Captions: Off";
+        if (ccButton != null) ccButton.setText(captionsOn ? "CC  On" : "CC  Off");
+        if (listCcRow != null) listCcRow.setText("CC  " + label);
+        android.widget.Toast.makeText(this, captionsOn ? "Captions on (shows when the channel sends them)" : "Captions off", android.widget.Toast.LENGTH_SHORT).show();
+    }
 
     private boolean listOpen() { return listPanel.getVisibility() == View.VISIBLE; }
 
@@ -1515,7 +1553,7 @@ public class LivePlayerActivity extends Activity {
                 if (n > 1 && code == KeyEvent.KEYCODE_DPAD_UP && pos <= 0) { wrapList(n - 1, "Last channel in the list"); return true; }
             }
             // From the Several screens button, Down goes back to the list.
-            if (listScreensRow != null && code == KeyEvent.KEYCODE_DPAD_DOWN && listScreensRow.hasFocus()) { listView.requestFocus(); return true; }
+            if (listCcRow != null && code == KeyEvent.KEYCODE_DPAD_DOWN && listCcRow.hasFocus()) { listView.requestFocus(); return true; }
             return super.dispatchKeyEvent(event); // the list handles up/down/OK
         }
         if (code >= KeyEvent.KEYCODE_0 && code <= KeyEvent.KEYCODE_9) {
@@ -1573,6 +1611,9 @@ public class LivePlayerActivity extends Activity {
                 showBanner();
                 // Only a Right press that showed the banner arms the second press (not Up/Down, OK, or the banner on its own).
                 if (code == KeyEvent.KEYCODE_DPAD_RIGHT && PlayerUi.isTv(this)) rightArmedUntil = System.currentTimeMillis() + 4000;
+                return true;
+            case KeyEvent.KEYCODE_CAPTIONS:
+                toggleCaptions();
                 return true;
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
             case KeyEvent.KEYCODE_MEDIA_PAUSE:
