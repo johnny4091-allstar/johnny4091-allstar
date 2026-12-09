@@ -13346,6 +13346,10 @@
     const audio = c.audio.filter((a) => ['aac', 'mp3', 'ac3', 'eac3', 'opus', 'flac', 'vorbis', 'dts', 'truehd', 'mp2', 'pcm_s16le'].includes(a));
     if (!audio.includes('aac')) audio.unshift('aac');
     if (!audio.includes('mp3')) audio.push('mp3');
+    // The device's own decoders are only part of the story: the player also carries FFmpeg decoders (Settings -> Playback -> Software
+    // decoders) that play sound formats most devices have no decoder for, such as DTS and TrueHD. Say so, so Emby sends those files
+    // as they are instead of converting them. (Picture formats stay with the device: FFmpeg is far too slow for video on a TV stick.)
+    if (getPref('ffmpeg') !== 'off') for (const a of ['ac3', 'eac3', 'dts', 'truehd', 'flac', 'opus', 'vorbis', 'mp2']) if (!audio.includes(a)) audio.push(a);
     const surround = audio.includes('ac3');
     // When Emby has to convert, it copies the picture if the device takes it and only redoes what's needed.
     const hlsVideo = ['h264', ...(video.includes('hevc') ? ['hevc'] : [])].join(',');
