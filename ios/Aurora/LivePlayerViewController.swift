@@ -312,8 +312,10 @@ final class LivePlayerViewController: UIViewController, UITableViewDataSource, U
         }
     }
 
+    private var lastErrorWasNetwork = false
     private func itemFailed(_ channel: LiveChannel, _ error: Error?) {
         guard !closed, channels.indices.contains(index), currentURL == channel.url else { return }
+        if let e = error as NSError?, e.domain == NSURLErrorDomain || (e.userInfo[NSUnderlyingErrorKey] as? NSError)?.domain == NSURLErrorDomain { lastErrorWasNetwork = true }
         // The player reports one failure in two ways: only the first one counts.
         if retryPending { return }
         stableWork?.cancel()
@@ -344,7 +346,12 @@ final class LivePlayerViewController: UIViewController, UITableViewDataSource, U
             return
         }
         let isTS = channel.url.lowercased().contains(".ts") && LivePlayerViewController.playableURL(channel.url)?.absoluteString == channel.url
-        fail(channel, isTS
+        // The provider never answered this phone (a network that blocks it): say so, rather than blaming the stream's format.
+        let unreachable = [NSURLErrorTimedOut, NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost, NSURLErrorNetworkConnectionLost, NSURLErrorSecureConnectionFailed]
+            .contains((error as NSError?)?.code ?? 0) || lastErrorWasNetwork
+        fail(channel, unreachable
+            ? "This phone can't reach the TV provider on this network. In Settings, set Live TV connection to \"Through the Aurora server\"."
+            : isTS
             ? "This channel is sent in a format the iPhone can't play. Ask the person who runs your service to turn on the HLS (m3u8) format."
             : "This channel isn't working right now. It may be busy, or your account may be in use on another device.")
     }
