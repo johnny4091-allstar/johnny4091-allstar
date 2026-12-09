@@ -13,6 +13,11 @@ device ("Aurora" on "Apple TV"): device limits, plans and end dates apply.
 - Playback with Apple's player and the Siri Remote. A file Apple TV can play as it is (MP4 family, H.264 or HEVC) is played directly; anything
   else is sent by the server as HLS. The server is told where you are, so Continue Watching is right on every device.
 - Settings: who is signed in, the server, and Sign out.
+- **Play MKV and other formats directly (beta, Settings, off by default).** Apple's player can only open MP4-family files, so an MKV is normally
+  converted by the server into HLS. With this switched on, a file Apple's player can't open as it is is played by mpv (MPVKit, the LGPL build)
+  as it is, so the server converts nothing. If mpv can't start a file within 25 seconds (or reports an error), the converted stream is used
+  instead. Play/Pause, left (back 10 s) and right (forward 30 s) work; audio and subtitle track choices are not in yet (mpv picks English, or the
+  file's default). The library adds a lot to the app's size and was only compile-tested in CI.
 
 - Live TV: Up and Down change channel, Left goes back to the last channel (and forward again), Right shows 2 or 4 channels at once (focus a screen to give it the sound, click it for full screen).
 

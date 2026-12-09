@@ -84,6 +84,14 @@ jobs:
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" PRODUCT_BUNDLE_IDENTIFIER="$IOS_BUNDLE_ID" \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+          # The video player library (MPVKit) ships its frameworks with a vendor signature of their own. Export signs unsigned code with the
+          # distribution certificate but leaves that one alone, and Apple then refuses the upload ("not properly signed"). Strip it first.
+          APP="$RUNNER_TEMP/AuroraTV.xcarchive/Products/Applications/AuroraTV.app"
+          if [ -d "$APP/Frameworks" ]; then
+            for f in "$APP"/Frameworks/*.framework; do
+              [ -d "$f" ] && codesign --remove-signature "$f" 2>/dev/null || true
+            done
+          fi
           cat > "$RUNNER_TEMP/export.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

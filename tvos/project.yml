@@ -15,10 +15,17 @@ settings:
     PRODUCT_BUNDLE_IDENTIFIER: com.johnny4091.aurora   # the build workflow passes the real bundle ID (the same one the iPhone app uses)
     DEVELOPMENT_TEAM: ""
     ENABLE_USER_SCRIPT_SANDBOXING: NO
+packages:
+  MPVKit:
+    url: https://github.com/mpvkit/MPVKit.git
+    exactVersion: 1.0.0   # the LGPL build (product MPVKit); the GPL build would make the whole app GPL
 targets:
   AuroraTV:
     type: application
     platform: tvOS
+    dependencies:
+      - package: MPVKit
+        product: MPVKit
     sources:
       - path: AuroraTV
         excludes:
