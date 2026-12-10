@@ -10784,14 +10784,14 @@
           const body = { autoActivate: $('[data-ck-auto]', root).checked, manual: man,
             paypal: { on: $('[data-ck-pp-on]', root).checked, clientId: $('[data-ck-pp-id]', root).value.trim(), secret: $('[data-ck-pp-secret]', root).value, sandbox: $('[data-ck-pp-sandbox]', root).checked } };
           // "On" goes last: it needs a way to be paid to be on.
-          try { await gq('/reseller/checkout', { method: 'PUT', body }); ck = await gq('/reseller/checkout', { method: 'PUT', body: { on: $('[data-ck-on]', root).checked } }); }
+          try { await retry409(() => gq('/reseller/checkout', { method: 'PUT', body })); ck = await retry409(() => gq('/reseller/checkout', { method: 'PUT', body: { on: $('[data-ck-on]', root).checked } })); }
           catch (err) { await loadCheckout(); say2('[data-ck-msg]', esc(err.message), 'bad'); return; }
           paintCheckout(); say2('[data-ck-msg]', ck.on ? 'Saved. Customers can pay on their account page.' : 'Saved. Paying on the account page is off (turn it on and add a way to be paid).', 'good');
         } else if (b.matches('[data-ck-copy]')) copyText(ck.link);
         else if (b.matches('[data-ck-ok], [data-ck-no]')) {
           const id = b.closest('[data-ckid]').dataset.ckid, ok = b.matches('[data-ck-ok]');
           if (!ok && !(await confirmAction('You did not get this payment?', 'The customer is told it was not found and a new account that was waiting is removed.', 'Not received'))) return;
-          b.disabled = true; await gq(`/reseller/checkout/orders/${encodeURIComponent(id)}/${ok ? 'approve' : 'deny'}`, { method: 'POST', body: {} });
+          b.disabled = true; await retry409(() => gq(`/reseller/checkout/orders/${encodeURIComponent(id)}/${ok ? 'approve' : 'deny'}`, { method: 'POST', body: {} }));
           toast(ok ? 'Approved. The account is on.' : 'Turned down.', 3000); loadCheckout();
         }
       } catch (err) { b.disabled = false; const m = $('[data-ck-msg]', root); if (m) { m.className = 'live-result bad'; m.innerHTML = ckOld(err); } else toast(err.message, 4000); }
