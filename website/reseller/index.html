@@ -396,6 +396,8 @@ html[data-theme="day"] .lookbtn { background:#fff; color:#1a2750; border-color:#
   .btn[disabled], .toggle input:disabled + * { opacity:.5; cursor:not-allowed; }
   #tl-card .callout { margin-bottom:12px; }
   .reqtag { display:inline-block; font:700 .62rem 'Inter',sans-serif; letter-spacing:.07em; text-transform:uppercase; background:#ffe1e6; color:#b01f3b; border-radius:999px; padding:2px 8px; margin-left:4px; vertical-align:1px; }
+.ck-logo { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:6px 0; } .ck-mark { width:52px; height:52px; border-radius:12px; display:grid; place-items:center; color:#fff; font-weight:800; font-size:1.1rem; overflow:hidden; flex:none; } .ck-mark img { width:100%; height:100%; object-fit:cover; } .ck-file { cursor:pointer; }
+.ck-swatches { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:6px 0 12px; } .ck-sw { width:34px; height:34px; border-radius:50%; border:3px solid transparent; cursor:pointer; padding:0; } .ck-sw[aria-pressed="true"] { border-color:#fff; box-shadow:0 0 0 2px rgba(255,255,255,.5); }
 </style>
 </head>
 <body>
@@ -620,6 +622,7 @@ html[data-theme="day"] .lookbtn { background:#fff; color:#1a2750; border-color:#
     <div class="card" id="ot-card"></div>
     <div class="card" id="th-card" hidden></div>
     <div class="card" id="rm-card"></div>
+    <div class="card" id="ck-card"></div>
     <div class="card" id="pay-card"></div>
     <div class="tools"><h2>Notifications</h2></div>
     <div class="card" id="notifycard">
@@ -1638,7 +1641,7 @@ html[data-theme="day"] .lookbtn { background:#fff; color:#1a2750; border-color:#
   };
 
   // ===================== Reseller tools: support inbox, reports, sales tools, bulk renew =====================
-  function onPane(name) { if (name === 'support') loadSupport(); else if (name === 'reports') loadReports(); else if (name === 'sales') paintSales(); else if (name === 'money') loadMoney(); else if (name === 'messages') paintMessages(); else if (name === 'guides') paintGuides(); else if (name === 'add') paintImportPlans(); if (name === 'sales') { paintGrowthSales(); loadReferrals(); } if (name === 'settings') { paintGrowthSettings(); paintGrowthSettings2(); } if (name === 'messages') loadSchedule(); }
+  function onPane(name) { if (name === 'support') loadSupport(); else if (name === 'reports') loadReports(); else if (name === 'sales') paintSales(); else if (name === 'money') loadMoney(); else if (name === 'messages') paintMessages(); else if (name === 'guides') paintGuides(); else if (name === 'add') paintImportPlans(); if (name === 'sales') { paintGrowthSales(); loadReferrals(); } if (name === 'settings') { paintGrowthSettings(); paintGrowthSettings2(); loadCheckout(); } if (name === 'messages') loadSchedule(); }
   function money(n) { return '$' + Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 }); }
   function ago(t) { var m = Math.round((Date.now() - t) / 60000); return m < 2 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago'; }
 
@@ -2023,6 +2026,89 @@ html[data-theme="day"] .lookbtn { background:#fff; color:#1a2750; border-color:#
 
   // ===================== Reseller growth tools (guard 1.54.0): reminders, payment instructions, offers, referral rewards =====================
   function oldG(j) { return j.__status === 404 ? 'Update Aurora Guard to 1.54.0 to use this.' : (j.error || 'That did not work.'); }
+  // ----- Paying on the account page (guard 1.77.0): PayPal that switches accounts on by itself, and the manual ways to pay -----
+  var ck = null, ckOrders = [], brLogo = null, brColor = null;
+  // The guard answers one request at a time for each reseller: a busy answer (409) is asked again a moment later.
+  function apiK(method, path, body, tries) {
+    return api(method, path, body).then(function (j) {
+      if (j.__status === 409 && (tries || 0) < 6) return new Promise(function (r) { setTimeout(r, 600 + Math.random() * 500); }).then(function () { return apiK(method, path, body, (tries || 0) + 1); });
+      return j;
+    });
+  }
+  function oldK(j) { return j.__status === 404 ? 'Update Aurora Guard to 1.77.0 to use this.' : (j.error || 'That did not work.'); }
+  function loadCheckout() {
+    var box = $('ck-card'); if (!box || !me || me.staff) { if (box) box.hidden = true; return; }
+    apiK('GET', '/reseller/checkout').then(function (j) {
+      if (j.__status !== 200) { box.hidden = false; box.innerHTML = '<h2>Paying on the account page</h2><p class="sub">' + esc(oldK(j)) + '</p>'; return; }
+      ck = j; return apiK('GET', '/reseller/checkout/orders').then(function (o) { ckOrders = o.orders || []; paintCheckout(); });
+    }).catch(function () { box.hidden = false; box.innerHTML = '<h2>Paying on the account page</h2><p class="sub">Could not reach Aurora.</p>'; });
+  }
+  function paintCheckout() {
+    var box = $('ck-card'); if (!box || !ck) return; box.hidden = false;
+    if (!ck.allowed) { box.innerHTML = '<h2>Paying on the account page</h2><p class="sub">This is switched off for your account.</p>'; return; }
+    var pp = ck.paypal, waiting = ckOrders.filter(function (o) { return o.status === 'waiting' || o.status === 'paid'; }), recent = ckOrders.filter(function (o) { return o.status === 'done'; }).slice(0, 5);
+    function cash(n) { return '$' + Number(n).toFixed(2).replace(/\.00$/, ''); }
+    var h = '<h2>Paying on the account page</h2><p class="sub">New and returning customers pay on their account page and the money comes straight to you. Aurora never holds it. Each activation uses your credits the way it does now.</p>' +
+      '<label class="mrow" style="border:0;padding:6px 0"><input type="checkbox" id="ck-on"' + (ck.on ? ' checked' : '') + '><span>Let customers pay on their account page</span></label>' +
+      '<h3 style="margin:14px 0 4px;font-size:1rem">PayPal (switches accounts on by itself)</h3>' +
+      '<label class="mrow" style="border:0;padding:6px 0"><input type="checkbox" id="ck-pp-on"' + (pp.on ? ' checked' : '') + '><span>Take PayPal payments ' + (pp.connected ? '<b style="color:var(--green)">Connected</b>' : pp.on ? '<b style="color:var(--red)">Not connected</b>' : '') + '</span></label>' +
+      '<label for="ck-pp-id">PayPal client ID</label><input id="ck-pp-id" maxlength="120" autocomplete="off" value="' + esc(pp.clientId) + '">' +
+      '<label for="ck-pp-secret" style="margin-top:12px">PayPal secret</label><input id="ck-pp-secret" type="password" maxlength="200" autocomplete="off" placeholder="' + (pp.hasSecret ? '•••••••• (saved)' : '') + '">' +
+      '<label class="mrow" style="border:0;padding:10px 0 0"><input type="checkbox" id="ck-pp-sandbox"' + (pp.sandbox ? ' checked' : '') + '><span>Test mode (PayPal sandbox, no real money)</span></label>' +
+      (pp.error ? '<p class="msg err" style="display:block">' + esc(pp.error) + '</p>' : '') +
+      '<p class="meta">Get these from developer.paypal.com: Apps &amp; Credentials, Live (or Sandbox), Create App, then copy the Client ID and Secret. You need a PayPal Business account.</p>' +
+      '<label class="mrow" style="border:0;padding:6px 0"><input type="checkbox" id="ck-auto"' + (ck.autoActivate ? ' checked' : '') + '><span>Switch the account on as soon as PayPal confirms (off: you approve every payment)</span></label>' +
+      '<h3 style="margin:14px 0 4px;font-size:1rem">Other ways to pay (you approve each one)</h3><p class="meta">These cannot tell Aurora about a payment. The customer taps "I\'ve paid" and you check your app, then approve it below.</p>';
+    ck.manual.forEach(function (m) {
+      h += '<div class="row" style="align-items:center;gap:12px;flex-wrap:wrap;margin:6px 0"><label class="mrow" style="border:0;padding:6px 0;flex:0 0 150px"><input type="checkbox" data-ckman="' + esc(m.id) + '"' + (m.on ? ' checked' : '') + '><span>' + esc(m.name) + '</span></label><input data-ckhd="' + esc(m.id) + '" maxlength="80" style="flex:1;min-width:180px" placeholder="Your ' + esc(m.name) + '" aria-label="Your ' + esc(m.name) + '" value="' + esc(m.handle) + '"></div>';
+    });
+    h += '<p class="meta">' + (ck.plans.length ? 'Customers can buy: ' + ck.plans.map(function (x) { return esc(x.name) + ' (' + cash(x.price) + ')'; }).join(', ') + '.' : 'No plan has a price yet. Set your prices first (Sales tools), or customers will have nothing to buy.') + '</p>' +
+      '<div class="row" style="margin-top:12px;flex-wrap:wrap;gap:8px"><button class="btn red" id="ck-save" type="button">Save</button>' + (ck.link ? '<button class="btn gray" id="ck-copy" type="button">Copy my page link</button>' : '') + '</div>' +
+      (ck.link ? '<p class="meta">Your page: <strong>' + esc(ck.link) + '</strong></p>' : '') + '<p class="msg" id="ck-msg" role="status" hidden></p>' +
+      '<h3 style="margin:18px 0 4px;font-size:1rem">Payments waiting for you' + (waiting.length ? ' (' + waiting.length + ')' : '') + '</h3>';
+    h += waiting.length ? waiting.map(function (o) {
+      return '<div class="row" data-ckid="' + esc(o.id) + '" style="align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)"><div style="flex:1;min-width:180px"><strong>' + esc(o.username) + '</strong>' + (o.newAccount ? ' <span class="meta">New customer</span>' : '') + '<div class="meta">' + esc(o.planName) + ' · ' + cash(o.price) + ' · ' + esc(o.method === 'paypal' ? 'PayPal (paid)' : o.method) + (o.message ? ' · ' + esc(o.message) : '') + '</div></div><button class="btn red" data-ckok="1" type="button">Approve</button><button class="btn gray" data-ckno="1" type="button">Not received</button></div>';
+    }).join('') : '<p class="meta">Nothing is waiting.</p>';
+    if (recent.length) h += '<h3 style="margin:18px 0 4px;font-size:1rem">Recent</h3>' + recent.map(function (o) { return '<div class="meta" style="padding:6px 0;border-top:1px solid var(--line)"><strong style="color:#fff">' + esc(o.username) + '</strong> · ' + esc(o.planName) + ' · ' + cash(o.price) + ' · ' + esc(o.method) + ' · until ' + esc(o.expires || '') + '</div>'; }).join('');
+    box.innerHTML = h;
+  }
+  // A logo is shrunk to a small square picture in the browser before it is sent.
+  function shrinkLogo(file, done) {
+    var img = new Image(), url = URL.createObjectURL(file);
+    img.onload = function () {
+      var n = 160, c = document.createElement('canvas'); c.width = c.height = n; var x = c.getContext('2d'), m = Math.min(img.width, img.height);
+      x.drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, n, n); URL.revokeObjectURL(url);
+      var out = c.toDataURL('image/png'); if (out.length > 50000) out = c.toDataURL('image/jpeg', 0.85);
+      done(out.length > 50000 ? null : out, out.length > 50000 ? 'That picture is too detailed. Try a simpler one.' : '');
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); done(null, 'That file could not be read as a picture.'); };
+    img.src = url;
+  }
+  document.addEventListener('change', function (e) {
+    if (e.target.id !== 'br-logo' || !e.target.files[0]) return;
+    shrinkLogo(e.target.files[0], function (data, err) { if (err) return msg($('br-msg'), err, 'err'); brLogo = data; paintGrowthSettings2(); });
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    if (b.id === 'br-nologo') { brLogo = ''; paintGrowthSettings2(); }
+    else if (b.hasAttribute('data-color')) { brColor = b.getAttribute('data-color'); paintGrowthSettings2(); }
+    else if (b.id === 'ck-save') {
+      b.disabled = true;
+      var man = {}; [].forEach.call(document.querySelectorAll('[data-ckman]'), function (c) { var id = c.getAttribute('data-ckman'); man[id] = { on: c.checked, handle: document.querySelector('[data-ckhd="' + id + '"]').value.trim() }; });
+      var body = { autoActivate: $('ck-auto').checked, manual: man, paypal: { on: $('ck-pp-on').checked, clientId: $('ck-pp-id').value.trim(), secret: $('ck-pp-secret').value, sandbox: $('ck-pp-sandbox').checked } }, want = $('ck-on').checked;
+      apiK('PUT', '/reseller/checkout', body).then(function (j) {
+        if (j.__status !== 200) { loadCheckout(); setTimeout(function () { var m = $('ck-msg'); if (m) msg(m, oldK(j), 'err'); }, 600); return null; }
+        return apiK('PUT', '/reseller/checkout', { on: want }).then(function (k) { ck = k; paintCheckout(); msg($('ck-msg'), k.on ? 'Saved. Customers can pay on their account page.' : 'Saved. Paying on the account page is off (turn it on and add a way to be paid).', 'ok'); });
+      }).catch(function () { b.disabled = false; msg($('ck-msg'), 'Could not reach Aurora.', 'err'); });
+    }
+    else if (b.id === 'ck-copy') copyText(ck.link).then(function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy my page link'; }, 1200); });
+    else if (b.hasAttribute('data-ckok') || b.hasAttribute('data-ckno')) {
+      var id = b.closest('[data-ckid]').getAttribute('data-ckid'), ok = b.hasAttribute('data-ckok');
+      if (!ok && !confirm('You did not get this payment? The customer is told it was not found and a new account that was waiting is removed.')) return;
+      b.disabled = true;
+      apiK('POST', '/reseller/checkout/orders/' + encodeURIComponent(id) + '/' + (ok ? 'approve' : 'deny'), {}).then(function (j) { if (j.__status !== 200) { b.disabled = false; alert(oldK(j)); return; } loadCheckout(); });
+    }
+  });
   function paintGrowthSettings() {
     if (!me) return; var o = me.opts || {}, pay = me.pay || {};
     $('rm-card').innerHTML = '<h2>Renewal reminders</h2><p class="sub">Your customers get a reminder in their Aurora inbox and on their account page before their plan ends. Each reminder has a Renew button that sends you a request to approve.</p>' +
@@ -2185,7 +2271,11 @@ html[data-theme="day"] .lookbtn { background:#fff; color:#1a2750; border-color:#
     if (!me || me.staff) return;
     var o = me.opts || {}, br = me.brand || {};
     $('br-card').hidden = o.branding === false;
-    $('br-card').innerHTML = '<h2>Your name and welcome text</h2><p class="sub">Customers see your business name and this welcome text on your trial sign-up page and on their account page, instead of Aurora\'s.</p>' +
+    var brLogoNow = brLogo === null ? (br.logo || '') : brLogo, brColorNow = brColor === null ? (br.color || '') : brColor;
+    $('br-card').innerHTML = '<h2>Your name, logo and welcome text</h2><p class="sub">Customers see your brand on your trial sign-up page, when they sign in to their account, and when they pay, instead of Aurora\'s.</p>' +
+      '<label>Logo <span style="font-weight:400;color:var(--dim)">(optional)</span></label><div class="ck-logo"><span class="ck-mark" style="background:' + esc(brColorNow || '#2a5bd7') + '">' + (brLogoNow ? '<img alt="" src="' + esc(brLogoNow) + '">' : esc((br.name || '?').trim().split(/\s+/).map(function (w) { return w[0]; }).join('').slice(0, 2).toUpperCase())) + '</span>' +
+      '<label class="btn gray ck-file" style="margin:0">Choose a picture<input type="file" accept="image/png,image/jpeg,image/webp" id="br-logo" hidden></label>' + (brLogoNow ? '<button class="btn gray" id="br-nologo" type="button">Remove</button>' : '') + '</div><p class="meta">A square picture works best. It is shrunk for you.</p>' +
+      '<label>Colour</label><div class="ck-swatches">' + ['#19b394', '#2a7de1', '#e8663d', '#c2477a', '#8a5cf5', '#d9a21b'].map(function (c) { return '<button type="button" class="ck-sw" data-color="' + c + '" style="background:' + c + '" aria-label="Colour ' + c + '" aria-pressed="' + (c === brColorNow) + '"></button>'; }).join('') + '<button type="button" class="btn gray" data-color="">Default</button></div>' +
       '<label for="br-name">Business name</label><input id="br-name" maxlength="40" value="' + esc(br.name || '') + '" placeholder="Opsco TV"><label for="br-welcome" style="margin-top:12px">Welcome text <span style="font-weight:400;color:var(--dim)">(optional)</span></label><textarea id="br-welcome" rows="3" maxlength="300" placeholder="Welcome! Reply here if you need any help.">' + esc(br.welcome || '') + '</textarea>' +
       '<div class="row" style="margin-top:12px"><button class="btn red" id="br-save" type="button">Save</button></div><p class="msg" id="br-msg" role="status" hidden></p>';
     $('ot-card').innerHTML = '<h2>Optional tools</h2><p class="sub">Switch off the tools you do not want. Your provider sets what is on to start with.</p>' +
@@ -2226,7 +2316,7 @@ html[data-theme="day"] .lookbtn { background:#fff; color:#1a2750; border-color:#
   document.addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b) return;
     if (b.id === 'th-save') { var tm = $('th-msg'); b.disabled = true; api('PUT', '/reseller/trial-hide', { hide: [].map.call(document.querySelectorAll('.th:checked'), function (x) { return x.value; }) }).then(function (j) { b.disabled = false; if (j.__status !== 200) return msg(tm, oldH(j), 'err'); me.trialHide = j.trialHide; msg(tm, 'Saved. ' + j.updated + ' running trial' + (j.updated === 1 ? '' : 's') + ' updated.', 'ok'); }).catch(function () { b.disabled = false; msg(tm, 'Could not save. Try again.', 'err'); }); }
-    else if (b.id === 'br-save') { var m = $('br-msg'); b.disabled = true; api('PUT', '/reseller/brand', { name: $('br-name').value.trim(), welcome: $('br-welcome').value.trim() }).then(function (j) { b.disabled = false; if (j.__status !== 200) return msg(m, oldH(j), 'err'); me.brand = j.brand; msg(m, 'Saved.', 'ok'); }).catch(function () { b.disabled = false; msg(m, 'Could not reach Aurora.', 'err'); }); }
+    else if (b.id === 'br-save') { var m = $('br-msg'); b.disabled = true; api('PUT', '/reseller/brand', { name: $('br-name').value.trim(), welcome: $('br-welcome').value.trim(), color: brColor === null ? ((me.brand || {}).color || '') : brColor, logo: brLogo === null ? undefined : brLogo }).then(function (j) { b.disabled = false; if (j.__status !== 200) return msg(m, oldH(j), 'err'); me.brand = j.brand; brLogo = null; brColor = null; paintGrowthSettings2(); msg($('br-msg'), 'Saved.', 'ok'); }).catch(function () { b.disabled = false; msg(m, 'Could not reach Aurora.', 'err'); }); }
     else if (b.id === 'ot-save') {
       var om = $('ot-msg'), body = {}; [].forEach.call(document.querySelectorAll('.ot'), function (c) { body[c.getAttribute('data-k')] = c.checked; }); b.disabled = true;
       api('PUT', '/reseller/options', body).then(function (j) { b.disabled = false; if (j.__status !== 200) return msg(om, oldH(j), 'err'); me.opts = j; paintGrowthSettings2(); msg($('ot-msg'), 'Saved.', 'ok'); loadHealth(); }).catch(function () { b.disabled = false; msg(om, 'Could not reach Aurora.', 'err'); });
