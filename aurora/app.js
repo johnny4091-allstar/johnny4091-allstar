@@ -3259,8 +3259,7 @@
     if (!document.fullscreenElement) { try { await el.requestFullscreen?.(); } catch { /* not allowed, fine */ } }
     const ua = iptv.config?.userAgent || '';
     const tries = liveTries(ch);
-    // The iPhone app asks for the plain stream first (it is what providers do best), and HLS only if that fails.
-    if (window.AuroraIOS) tries.sort((a, b) => /\.ts(\?|$)/i.test(b) - /\.ts(\?|$)/i.test(a));
+    // The iPhone app tries the channels in the same order as Safari does on the website (HLS first, then the plain stream): that order is the one known to play.
     let lastErr = null;
     for (const target of tries) {
       if (stale()) return;
