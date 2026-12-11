@@ -1,4 +1,5 @@
 import UIKit
+import AVFoundation
 import WebKit
 
 /// One full-screen web view that shows the Aurora screens bundled in the app.
@@ -15,6 +16,10 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         super.viewDidLoad()
         view.backgroundColor = background
         handler.host = self
+
+        // Sound plays even when the ring/silent switch is on, as in a video app (the page's own player runs inside this web view).
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        try? AVAudioSession.sharedInstance().setActive(true)
 
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(AssetSchemeHandler(), forURLScheme: AssetSchemeHandler.scheme)
