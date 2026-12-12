@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.78.0';
+const VERSION = '1.79.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -4737,7 +4737,7 @@ async function handle(req, res) {
         copyAppDefaults(user.Id).catch(() => {});
         return send(res, 200, { ok: true, password, credits: r.credits });
       }
-      const sm = url.pathname.match(/^\/reseller\/subs\/([\w-]{1,32})\/(credits|password|status)$/);
+      const sm = url.pathname.match(/^\/reseller\/subs\/([\w-]{1,32})\/(credits|take|password|status)$/);
       if (sm && req.method === 'POST') {
         const sub = resellerList()[sm[1]];
         if (!sub || sub.parent !== r.id) return send(res, 404, { error: 'No such sub-reseller.' });
@@ -4754,6 +4754,18 @@ async function handle(req, res) {
             creditEntry(sub, amount, `From ${r.name}`, by, { from: r.id });
             saveStore();
             log('Credits', r.name, '->', sub.name, amount);
+            return send(res, 200, { ok: true, credits: r.credits, subCredits: sub.credits });
+          }
+          // Taking credits back from a sub-reseller (guard 1.79.0): they go back to the reseller who sent them, never below nothing.
+          if (sm[2] === 'take') {
+            const amount = Number(body.amount);
+            if (!Number.isInteger(amount) || amount < 1 || amount > 100000) return send(res, 400, { error: 'Take back a whole number of credits, 1 or more.' });
+            if (amount > sub.credits) return send(res, 402, { error: `${sub.name} has ${sub.credits} credits, so you can not take back ${amount}.` });
+            creditEntry(sub, -amount, `Taken back by ${r.name}`, by, { from: r.id });
+            creditEntry(r, amount, `Taken back from ${sub.name}`, by, { sub: sub.id });
+            recordAudit(by, `Took ${amount} credit${amount === 1 ? '' : 's'} back from the sub-reseller ${sub.name}`);
+            saveStore();
+            log('Credits', sub.name, '->', r.name, amount, '(taken back)');
             return send(res, 200, { ok: true, credits: r.credits, subCredits: sub.credits });
           }
           if (sm[2] === 'password') {
