@@ -402,6 +402,10 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.78.0
+
+**No Requests for a reseller's customers.** A customer who belongs to a reseller no longer has the movie and show Requests page: the app hides it (`/account` says `noRequests`), and the guard no longer imports them into Seerr. Admins' own customers are not affected. To give reseller customers Requests again, set `"requestsForResellerCustomers": true` in `config.json`. Customers who were already imported into Seerr stay there (their request history is kept); the app just no longer shows them the page. Remove them in Seerr itself if you want their access closed there too.
+
 ## 1.77.0
 
 **Paying on the account page.** New and returning customers can pay on `aurora-streaming.org/account` (a reseller's page link is `/account/?r=CODE`). No Stripe: each reseller turns on their own ways to be paid in the reseller panel (Settings → Paying on the account page), and the money goes straight to them. The guard never holds it and never sees a card number.

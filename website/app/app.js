@@ -1109,8 +1109,12 @@
       if (!known) await Promise.race([check, new Promise((r) => setTimeout(r, 2500))]);
     }
     state.isMod = !isAdmin() && store.get('ef.mod.' + user.Id) === '1';
+    state.noRequests = !isAdmin() && store.get('ef.noRequests.' + user.Id) === '1'; // a reseller's customer: no movie and show Requests (known from last time, then checked with the guard)
+    updateRequestsLink();
     if (guardEnabled && !isAdmin()) {
       guard('/account', { params: { userId: user.Id }, quick: true }).then((a) => {
+        store.set('ef.noRequests.' + user.Id, a.noRequests ? '1' : '0'); const hideReq = !!a.noRequests;
+        if (hideReq !== state.noRequests && state.userId === user.Id) { state.noRequests = hideReq; updateRequestsLink(); if (hideReq && /^#\/requests/.test(location.hash)) location.hash = '#/home'; }
         const is = !!a.mod;
         store.set('ef.mod.' + user.Id, is ? '1' : '0');
         if (is !== state.isMod && state.userId === user.Id) { state.isMod = is; applyKidsUi(); if (!is && /^#\/admin/.test(location.hash)) location.hash = '#/home'; }
@@ -1205,7 +1209,7 @@
       case 'help': return renderHelp(page, isCurrent);
       case 'refer': return renderRefer(page, isCurrent);
       case 'stats': return renderStats(page, isCurrent);
-      case 'requests': return renderRequests(page, isCurrent, params.get('tab') || 'discover');
+      case 'requests': if (state.noRequests) { location.hash = '#/home'; return; } return renderRequests(page, isCurrent, params.get('tab') || 'discover');
       case 'admin': return renderAdmin(page, params.get('tab') || 'overview', isCurrent);
       default: return renderHome(page, isCurrent);
     }
@@ -5497,7 +5501,7 @@
   // (EmbyFlixAndroid.httpRequest). Each person signs in to Jellyseerr with their Emby details, so requests
   // are made as them and Jellyseerr's own permissions and limits apply.
   const TMDB_IMG = 'https://image.tmdb.org/t/p/';
-  const hasRequests = () => state.requestsEnabled && !!state.requestsServer && !!nativeApp?.httpRequest;
+  const hasRequests = () => state.requestsEnabled && !!state.requestsServer && !!nativeApp?.httpRequest && !state.noRequests;
   const MEDIA_STATUS = { 2: 'Requested', 3: 'Requested', 4: 'Partly available', 5: 'Available' };
   const REQUEST_STATUS = { 1: 'Waiting for approval', 2: 'Approved', 3: 'Declined' };
 
@@ -6073,7 +6077,7 @@
   function updateRequestsLink() {
     // While Requests isn't switched on the tab still shows, with a "Coming soon" page.
     const comingSoon = !state.requestsEnabled || !state.requestsServer;
-    $$('[data-route="requests"]').forEach((a) => a.classList.toggle('hidden', !comingSoon && !hasRequests()));
+    $$('[data-route="requests"]').forEach((a) => a.classList.toggle('hidden', state.noRequests || (!comingSoon && !hasRequests())));
   }
 
   // The admin can set the Requests address in the app (Admin → Requests). It's kept on the Emby server for
