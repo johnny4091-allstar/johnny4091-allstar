@@ -402,6 +402,10 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.79.0
+
+**Add or take off a customer's time.** A reseller can add or remove days, weeks or months (up to 366 days, 52 weeks or 12 months at a time) on one of their customers, from the customer's card in the panel (`POST /reseller/customers/:id/adjust` with `{amount, unit}`; a negative amount takes time off). It does not use or give back the reseller's credits, so it is for gifts and for putting right a mistake. Every change is written to the audit log (Admin → Changes) with the old and new end date, and to the customer's timeline. Adding time to an account that has already ended counts from today. Taking off enough time ends the account straight away. An account with no end date has nothing to change. Helpers cannot use it. The administrator can switch it off for everyone with the `adjust` reseller option.
+
 ## 1.78.0
 
 **No Requests for a reseller's customers.** A customer who belongs to a reseller no longer has the movie and show Requests page: the app hides it (`/account` says `noRequests`), and the guard no longer imports them into Seerr. Admins' own customers are not affected. To give reseller customers Requests again, set `"requestsForResellerCustomers": true` in `config.json`. Customers who were already imported into Seerr stay there (their request history is kept); the app just no longer shows them the page. Remove them in Seerr itself if you want their access closed there too.

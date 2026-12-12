@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.78.0';
+const VERSION = '1.79.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -734,15 +734,15 @@ const trialsPaused = (r) => !!r && !(Number(r.credits) >= 1);
 const TRIALS_PAUSED_TEXT = 'Free trials are paused because you have no credits left. Add credits to start trials again.';
 function resDefaults() {
   const d = store.resellerDefaults || {};
-  return { subMinCredits: subMinCredits(), reminders: d.reminders !== false, pay: d.pay !== false, referrals: d.referrals !== false, bundles: d.bundles !== false, health: d.health !== false, staff: d.staff !== false, scheduling: d.scheduling !== false, branding: d.branding !== false, checkout: d.checkout !== false, remindDays: cleanDays(d.remindDays) || remindDefault(), reward: cleanReward(d.reward) };
+  return { subMinCredits: subMinCredits(), reminders: d.reminders !== false, pay: d.pay !== false, referrals: d.referrals !== false, bundles: d.bundles !== false, health: d.health !== false, staff: d.staff !== false, scheduling: d.scheduling !== false, branding: d.branding !== false, checkout: d.checkout !== false, adjust: d.adjust !== false, remindDays: cleanDays(d.remindDays) || remindDefault(), reward: cleanReward(d.reward) };
 }
 const optOf = (r, k) => { const o = (r && r.opts) || {}; return typeof o[k] === 'boolean' ? o[k] : resDefaults()[k]; };
 const rewardOf = (r) => cleanReward((r && r.opts && r.opts.reward) || resDefaults().reward);
 const remindDaysOfReseller = (r) => cleanDays(r && r.opts && r.opts.remindDays) || resDefaults().remindDays;
 const payOf = (r) => (r && optOf(r, 'pay') && r.pay && (r.pay.text || r.pay.url) ? { text: r.pay.text || '', url: r.pay.url || '' } : null);
-const FEATURE_KEYS = ['reminders', 'pay', 'referrals', 'bundles', 'health', 'staff', 'scheduling', 'branding', 'checkout'];
-const optsView = (r) => ({ reminders: optOf(r, 'reminders'), pay: optOf(r, 'pay'), referrals: optOf(r, 'referrals'), bundles: optOf(r, 'bundles'), health: optOf(r, 'health'), staff: optOf(r, 'staff'), scheduling: optOf(r, 'scheduling'), branding: optOf(r, 'branding'), checkout: optOf(r, 'checkout'), remindDays: remindDaysOfReseller(r), reward: rewardOf(r),
-  own: { reminders: typeof (r.opts || {}).reminders === 'boolean', pay: typeof (r.opts || {}).pay === 'boolean', referrals: typeof (r.opts || {}).referrals === 'boolean', bundles: typeof (r.opts || {}).bundles === 'boolean', health: typeof (r.opts || {}).health === 'boolean', staff: typeof (r.opts || {}).staff === 'boolean', scheduling: typeof (r.opts || {}).scheduling === 'boolean', checkout: typeof (r.opts || {}).checkout === 'boolean', branding: typeof (r.opts || {}).branding === 'boolean', remindDays: !!cleanDays((r.opts || {}).remindDays), reward: !!(r.opts || {}).reward }, defaults: resDefaults() });
+const FEATURE_KEYS = ['reminders', 'pay', 'referrals', 'bundles', 'health', 'staff', 'scheduling', 'branding', 'checkout', 'adjust'];
+const optsView = (r) => ({ reminders: optOf(r, 'reminders'), pay: optOf(r, 'pay'), referrals: optOf(r, 'referrals'), bundles: optOf(r, 'bundles'), health: optOf(r, 'health'), staff: optOf(r, 'staff'), scheduling: optOf(r, 'scheduling'), branding: optOf(r, 'branding'), checkout: optOf(r, 'checkout'), adjust: optOf(r, 'adjust'), remindDays: remindDaysOfReseller(r), reward: rewardOf(r),
+  own: { reminders: typeof (r.opts || {}).reminders === 'boolean', pay: typeof (r.opts || {}).pay === 'boolean', referrals: typeof (r.opts || {}).referrals === 'boolean', bundles: typeof (r.opts || {}).bundles === 'boolean', health: typeof (r.opts || {}).health === 'boolean', staff: typeof (r.opts || {}).staff === 'boolean', scheduling: typeof (r.opts || {}).scheduling === 'boolean', checkout: typeof (r.opts || {}).checkout === 'boolean', adjust: typeof (r.opts || {}).adjust === 'boolean', branding: typeof (r.opts || {}).branding === 'boolean', remindDays: !!cleanDays((r.opts || {}).remindDays), reward: !!(r.opts || {}).reward }, defaults: resDefaults() });
 const bundleCreditsOf = (b, plan) => (Number.isInteger(b.credits) && b.credits >= 0 ? b.credits : planCredits(plan) * b.times);
 const bundleView = (r, b) => { const plan = (store.plans || []).find((p) => p.id === b.planId && p.active !== false && resellerPlanIds(r).includes(p.id)); return { id: b.id, name: b.name, planId: b.planId, planName: plan ? plan.name : '', times: b.times, price: b.price, credits: plan ? bundleCreditsOf(b, plan) : null, ok: !!plan }; };
 // What a customer may pick: only bundles whose plan the reseller can still sell, and only while the reseller offers them.
@@ -1689,6 +1689,15 @@ const maintenancePublic = () => {
 // the admin approves or denies it in Admin -> Users. Approving moves the expiration date on (from today, or from the
 // current date if that is later) and switches the account back on if the guard had switched it off.
 const localDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+// A date moved by whole days, weeks or months (a month that is too short for the day ends on its last day).
+function shiftDay(day, n, unit) {
+  if (unit === 'day') return addDays(day, n);
+  if (unit === 'week') return addDays(day, n * 7);
+  const d = new Date(day + 'T12:00:00'), dom = d.getDate();
+  d.setDate(1); d.setMonth(d.getMonth() + n);
+  d.setDate(Math.min(dom, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+  return localDay(d);
+}
 function addDays(day, n) { const d = new Date(day + 'T12:00:00'); d.setDate(d.getDate() + n); return localDay(d); }
 const daysUntil = (day) => Math.ceil((new Date(day + 'T23:59:59').getTime() - Date.now()) / 86400000);
 const MAX_REQUESTS_PER_MONTH = 4;
@@ -5088,7 +5097,7 @@ async function handle(req, res) {
         recordAudit(by, `${t.on ? 'Switched on' : 'Switched off'} their free-trial link${body.regenerate === true ? ' (new code)' : ''}`); saveStore();
         return send(res, 200, { ok: true, trialLink: trialLinkState(r) });
       }
-      const cm = url.pathname.match(/^\/reseller\/customers\/([\w-]{1,64})(?:\/(renew|password|signout|hold|vod|live|radio|adult|remind|quality|devices|device-remove|details))?$/);
+      const cm = url.pathname.match(/^\/reseller\/customers\/([\w-]{1,64})(?:\/(renew|password|signout|hold|vod|live|radio|adult|remind|quality|devices|device-remove|details|adjust))?$/);
       if (cm) {
         const id = cm[1], act = cm[2];
         if (!owns(id)) return send(res, 404, { error: 'No such customer.' });
@@ -5103,6 +5112,20 @@ async function handle(req, res) {
           rec.contact = c; rec.updated = Date.now();
           recordAudit(by, `Changed the details of ${rec.name}`); saveStore();
           return send(res, 200, { ok: true, customer: publicCustomer(id, rec) });
+        }
+        // Add or take off time without touching the reseller's credits (guard 1.79.0): for a gift, or to put right a mistake. Always in the change log.
+        if (act === 'adjust' && req.method === 'POST') {
+          if (!optOf(r, 'adjust')) return featureOff(res, "Changing a customer's time");
+          if (!rec.expires) return send(res, 400, { error: 'This account has no end date, so there is no time to change.' });
+          const unit = ['day', 'week', 'month'].includes(body.unit) ? body.unit : 'day', n = Math.round(Number(body.amount)), max = unit === 'day' ? 366 : unit === 'week' ? 52 : 12;
+          if (!Number.isInteger(n) || n === 0 || Math.abs(n) > max) return send(res, 400, { error: `Choose 1 to ${max} ${unit}s to add or take off.` });
+          const today = localDay(new Date()), from = n > 0 && rec.expires < today ? today : rec.expires, before = rec.expires;
+          rec.expires = shiftDay(from, n, unit); rec.updated = Date.now();
+          const word = `${Math.abs(n)} ${unit}${Math.abs(n) === 1 ? '' : 's'}`;
+          recordAction({ type: 'extended', userId: id, name: rec.name, why: `${n > 0 ? 'added' : 'took off'} ${word} by ${r.name}, now ends ${rec.expires} (credits unchanged)` });
+          recordAudit(by, `${n > 0 ? 'Added' : 'Took off'} ${word} ${n > 0 ? 'to' : 'from'} ${rec.name}: ${before} became ${rec.expires}, credits unchanged`); saveStore();
+          try { await enforce(id); } catch (e) { log('Applying', rec.name, 'failed:', e.message); }
+          return send(res, 200, { ok: true, expires: rec.expires, customer: publicCustomer(id, rec) });
         }
         // How this customer's viewing has been going (guard 1.33.0): the same report an administrator sees.
         if (act === 'quality' && req.method === 'GET') return send(res, 200, await qualityReport(id));

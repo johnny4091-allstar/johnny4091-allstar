@@ -9997,6 +9997,7 @@
       form.innerHTML = `<h3 class="admin-sub">${esc(c.full || c.name)} <span class="pill ${st.cls}">${esc(st.label)}</span></h3>
         <p class="muted">${esc(c.name)} · ${esc(c.planName || 'No plan')} · ${esc(leftText(c))}${c.expires ? ' (' + esc(fmtDay(c.expires)) + ')' : ''} · ${c.devices} ${c.devices === 1 ? 'device' : 'devices'} in use${c.created ? ' · added ' + esc(fmtDay(new Date(c.created).toISOString().slice(0, 10))) : ''}</p>
         ${d.plans.length ? `<div class="res-renew"><label class="admin-field"><span>Renew with</span><select data-f="rplan">${planOpts(c.planId)}</select></label><button class="btn btn-white" data-dren>Renew</button></div>${c.hold ? '<p class="muted">This customer is on hold: renewing adds time but they stay on hold until you release them.</p>' : ''}` : ''}
+        ${c.expires && (d.opts || {}).adjust !== false ? `<div class="res-renew"><label class="admin-field"><span>Change their time</span><div class="plan-grid"><input type="number" class="st-note-input" data-adj-n min="1" max="366" inputmode="numeric" value="1" aria-label="How many"><select data-adj-u aria-label="Unit"><option value="day">days</option><option value="week">weeks</option><option value="month" selected>months</option></select></div></label><button class="btn btn-white" data-adj-add>Add time</button><button class="btn btn-gray" data-adj-sub>Take time off</button></div><p class="muted">This does not use or give back any of your credits. Every change is kept in the change log.</p>` : ''}
         <div class="plan-grid">
           <label class="admin-field"><span>Full name</span><input type="text" data-f="full" maxlength="60" value="${esc(c.full)}"></label>
           <label class="admin-field"><span>Email</span><input type="text" data-f="email" maxlength="80" value="${esc(c.email)}"></label>
@@ -10014,6 +10015,14 @@
         if (!(await confirmAction(`Renew ${c.full || c.name}?`, `${plan.name} for ${creditsWord(plan.credits)}. You have ${d.credits}.`, 'Renew'))) return;
         try { const r = await guard(path('/renew'), { method: 'POST', params: { userId: state.userId }, body: { planId: plan.id } }); toast(`Renewed until ${fmtDay(r.expires)}`, 3000); reload(); } catch (e) { say(esc(e.message), 'bad'); }
       });
+      const adjust = async (sign) => {
+        const n = Math.round(Number($('[data-adj-n]', form).value)), unit = $('[data-adj-u]', form).value, word = `${n} ${unit}${n === 1 ? '' : 's'}`;
+        if (!(n >= 1)) return say('Type how many.', 'bad');
+        if (!(await confirmAction(`${sign > 0 ? 'Add' : 'Take off'} ${word} ${sign > 0 ? 'to' : 'from'} ${c.full || c.name}?`, 'Your credits stay as they are.', sign > 0 ? 'Add time' : 'Take time off'))) return;
+        try { const r = await guard(path('/adjust'), { method: 'POST', params: { userId: state.userId }, body: { amount: sign * n, unit } }); toast(`Now ends ${fmtDay(r.expires)}`, 3000); reload(); } catch (e) { say(esc(e.message), 'bad'); }
+      };
+      $('[data-adj-add]', form)?.addEventListener('click', () => adjust(1));
+      $('[data-adj-sub]', form)?.addEventListener('click', () => adjust(-1));
       $('[data-save]', form).addEventListener('click', async () => {
         try { await guard(path(), { method: 'PUT', params: { userId: state.userId }, body: { fullName: q('full').value, email: q('email').value, phone: q('phone').value, note: q('note').value } }); toast('Saved', 2000); reload(); }
         catch (e) { say(esc(e.message), 'bad'); }
