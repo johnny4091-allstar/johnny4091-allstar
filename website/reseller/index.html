@@ -1220,7 +1220,7 @@ html[data-theme="day"] .lookbtn { background:#fff; color:#1a2750; border-color:#
         (off ? '<span class="tag hold">Suspended</span>' : '<span class="tag on">Active</span>') + (!off && s.low ? '<span class="tag soon">Low credits</span>' : '') +
         '<div class="meta">' + esc(s.userName) + (s.contact ? ' · ' + esc(s.contact) : '') + (s.created ? ' · added ' + new Date(s.created).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '') + '</div></div>' +
         '<div class="nums"><div><b>' + s.credits + '</b>credits</div><div><b>' + s.customers + '</b>customers</div></div></div>' +
-        '<div class="act"><div class="row"><input class="amt" type="number" min="1" inputmode="numeric" placeholder="5" aria-label="Credits to send"><button class="btn red sm send" type="button">Send credits</button></div>' +
+        '<div class="act"><div class="row"><input class="amt" type="number" min="1" inputmode="numeric" placeholder="5" aria-label="Credits to send or take back"><button class="btn red sm send" type="button">Send credits</button><button class="btn line sm take" type="button">Take back credits</button></div>' +
         '<button class="btn gray sm pw" type="button">Reset password</button><button class="btn line sm st' + (off ? '' : ' danger') + '" type="button">' + (off ? 'Restore' : 'Suspend') + '</button><div class="note say" aria-live="polite"></div></div>';
       var say = function (t, bad) { var n = el.querySelector('.say'); n.textContent = t; n.style.color = bad ? '#ff8d9b' : 'var(--green)'; };
       var top = el.querySelector('.top'), toggle = function () { subOpen = subOpen === s.id ? null : s.id; renderSubs(); };
@@ -1238,6 +1238,13 @@ html[data-theme="day"] .lookbtn { background:#fff; color:#1a2750; border-color:#
         var n = Number(el.querySelector('.amt').value);
         if (!Number.isInteger(n) || n < 1) return say('Type a whole number of credits to send.', true);
         act(this, '/credits', { amount: n }, function () { reload(); });
+      };
+      el.querySelector('.take').onclick = function () {
+        var n = Number(el.querySelector('.amt').value);
+        if (!Number.isInteger(n) || n < 1) return say('Type a whole number of credits to take back.', true);
+        if (n > s.credits) return say(s.name + ' has ' + s.credits + ' credits, so you can not take back ' + n + '.', true);
+        if (!confirm('Take ' + n + ' credit' + (n === 1 ? '' : 's') + ' back from ' + s.name + '? They go back to your balance.')) return;
+        act(this, '/take', { amount: n }, function () { reload(); });
       };
       el.querySelector('.pw').onclick = function () { act(this, '/password', {}, function (j) { say('New password for ' + s.userName + ': ' + j.password); }); };
       el.querySelector('.st').onclick = function () { act(this, '/status', { status: off ? 'active' : 'suspended' }, function () { reload(); }); };

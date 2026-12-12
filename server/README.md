@@ -402,6 +402,10 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.79.0
+
+**Taking credits back from a sub-reseller.** A reseller could already send credits to a sub-reseller; now they can also take some back (`POST /reseller/subs/:id/take` with `{amount}`). The credits move from the sub-reseller back to the reseller who is taking them, never more than the sub-reseller has. It is written to both credit histories and to the audit log. In the reseller website panel, Sub-resellers → open one → type a number → Send credits or Take back credits. Only the reseller above a sub-reseller can do it; resellers cannot change credits on customers.
+
 ## 1.78.0
 
 **No Requests for a reseller's customers.** A customer who belongs to a reseller no longer has the movie and show Requests page: the app hides it (`/account` says `noRequests`), and the guard no longer imports them into Seerr. Admins' own customers are not affected. To give reseller customers Requests again, set `"requestsForResellerCustomers": true` in `config.json`. Customers who were already imported into Seerr stay there (their request history is kept); the app just no longer shows them the page. Remove them in Seerr itself if you want their access closed there too.
