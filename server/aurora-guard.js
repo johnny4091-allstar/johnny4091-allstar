@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.77.0';
+const VERSION = '1.78.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -96,6 +96,7 @@ function loadConfig() {
     resellerWarningsMax: 3, resellerWarningDays: 90, // warnings that may be active at once, and how long one counts; one more suspends the reseller
     resellerTrialLinkPerIpPerDay: 3, // reseller trial links (guard 1.50.0): most trials from one internet address in a day
     liveRelay: true, liveRelayPerUser: 3, liveRelayMax: 60, // Live TV in a web browser or the Windows app (guard 1.52.0): on or off, streams per person, streams in all
+    requestsForResellerCustomers: false, // movie and show Requests (Seerr) for customers who belong to a reseller (guard 1.78.0): off unless this is true
     siteUrl: 'https://aurora-streaming.org', checkoutCurrency: 'USD', // paying on the account page (guard 1.77.0): where PayPal sends the customer back to, and the currency charged
     resellerRulesRequired: true, // a reseller must agree to the rules and regulations before changing anything
     // Set to true (and restart the guard) to remove a forgotten Reseller PIN. Then set it back to false.
@@ -1314,6 +1315,8 @@ async function requestsBaseUrl() {
   return requestsRemote.url;
 }
 const seerrCall = (base, method, apiPath, body) => plainRequest(base + '/api/v1' + apiPath, { method, headers: { 'X-Api-Key': cfg.requestsApiKey }, body });
+// A reseller's customers have no Requests unless the guard is told otherwise: they are not imported into Seerr and the app hides the page.
+const requestsBlocked = (userId) => cfg.requestsForResellerCustomers !== true && !!(store.users[userId] && store.users[userId].reseller);
 const requestsState = () => store.requestsSync || (store.requestsSync = { done: {}, failed: {}, last: null });
 let requestsRunning = false, requestsKickTimer = null;
 function kickRequestsSync() {
@@ -1333,7 +1336,7 @@ async function syncRequestsUsers(opts = {}) {
     const base = await requestsBaseUrl();
     if (!base) return finish({ ok: false, error: 'The guard does not know where Seerr is. Set "requestsUrl" in config.json, or the address in Admin -> Requests.', imported: 0, already: 0, failed: 0, pending: 0 });
     const users = (await emby('GET', '/Users')) || [];
-    const wanted = users.filter((u) => !(u.Policy && u.Policy.IsDisabled) && !resellerOfUser(u.Id));
+    const wanted = users.filter((u) => !(u.Policy && u.Policy.IsDisabled) && !resellerOfUser(u.Id) && !requestsBlocked(u.Id));
     const retryAfter = opts.force ? 0 : 3600000;
     const todo = wanted.filter((u) => !st.done[u.Id] && !(st.failed[u.Id] && Date.now() - st.failed[u.Id].at < retryAfter));
     if (!todo.length) return finish({ ok: true, error: '', imported: 0, already: 0, failed: Object.keys(st.failed).filter((id) => wanted.some((u) => u.Id === id)).length, pending: 0 });
@@ -3705,6 +3708,7 @@ async function handle(req, res) {
       expires, expired: isExpired(rec), daysLeft: expires ? daysUntil(expires) : null, disabled: !!me.Policy?.IsDisabled,
       plan: rec?.plan ? { name: rec.plan.name, connections: rec.plan.connections, length: rec.plan.length, unit: rec.plan.unit } : null,
       categories: rec?.categories || null, // the Live TV categories this account may see (null: all of them)
+      noRequests: requestsBlocked(me.Id), // a reseller's customer has no movie and show Requests page (guard 1.78.0)
       vod: !!rec?.vod || !!resellerOfUser(me.Id), // the provider's movies and TV shows (resellers always have it)
       live: !(rec?.noLive || rec?.noLiveRes), // Live TV is on unless the administrator, or the customer's reseller, switched it off (guard 1.61.0, 1.62.0)
       radio: radioCfg().enabled && !(rec?.noRadio || rec?.noRadioRes), // Radio likewise (guard 1.63.0)
