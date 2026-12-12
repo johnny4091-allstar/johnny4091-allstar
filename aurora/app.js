@@ -1195,7 +1195,7 @@
       case 'search': return renderSearch(page, params.get('q') || '', isCurrent, params.get('person') || '', params.get('name') || '');
       case 'livetv':
         if (radioOn() && !iptvOn() && !hasLiveTv()) return renderRadioOnly(page, isCurrent); // Radio is all this account has
-        return iptvOn() ? renderIptvLive(page, params.get('tab') || 'channels', isCurrent) : renderLiveTv(page, params.get('tab') || 'guide', isCurrent);
+        return iptvOn() ? renderIptvLive(page, params.get('tab') || liveStartTab(), isCurrent) : renderLiveTv(page, params.get('tab') || 'guide', isCurrent);
       case 'settings': return renderSettings(page, isCurrent);
       case 'status': return renderStatus(page, isCurrent);
       case 'reseller': return renderReseller(page, isCurrent);
@@ -3734,7 +3734,7 @@
     body.innerHTML = `
       <div class="tm-guide${previewOn ? ' has-preview' : ''}" style="--tm-ch:${CH_W}px">
         <section class="tm-info">
-          ${previewOn ? '<div class="tm-preview" aria-label="Live preview"><span class="tm-pv-hint">Press OK on a channel to watch it here</span><span class="tm-pv-name"></span></div>' : ''}
+          ${previewOn ? '<div class="tm-preview" aria-label="Live preview"><span class="tm-pv-hint">Press OK on a channel to watch it here. Press Play/Pause for full screen.</span><span class="tm-pv-name"></span></div>' : ''}
           <div class="tm-info-logo"></div>
           <div class="tm-info-text">
             <div class="tm-info-ch"></div>
@@ -3804,9 +3804,16 @@
       if (r[2] < 20) return;
       previewCh = ch;
       pvBox.classList.add('on'); pvBox.classList.remove('failed');
-      $('.tm-pv-name', pvBox).textContent = ch.name;
+      $('.tm-pv-name', pvBox).textContent = ch.name + '  ·  Play/Pause for full screen';
       markPreviewing();
       nativeApp.previewStart(ch.url, iptv.config?.userAgent || '', r[0], r[1], r[2], r[3], r[4], getPref('ffmpeg') !== 'off');
+    };
+    // Play/Pause (or Back held, on remotes that send it) opens the channel in the small picture full screen, wherever you have scrolled to.
+    root.__openPreview = () => {
+      const ch = previewCh; if (!ch) return false;
+      const at = list.findIndex((c) => c.id === ch.id), use = at >= 0 ? list : [ch];
+      resumeCh = null; store.set(GUIDE_LAST, JSON.stringify({ group: current, id: ch.id, name: ch.name, t: Date.now(), pending: true }));
+      playIptv(use, at >= 0 ? at : 0, groupName); return true;
     };
     const stopPreview = () => { clearTimeout(pvWatchedTimer); previewCh = null; resumeCh = null; if (pvBox) pvBox.classList.remove('on', 'failed'); nativeApp?.previewStop?.(); markPreviewing(); };
     let pvFrame = 0, pvShown = true;
@@ -4189,8 +4196,17 @@
     autoFocus($('[data-act="watch"]', content));
   }
 
+  // Where Live TV opens: the tab you used last (the default), or always the Guide, or always the Channels.
+  const LIVE_TAB = 'ef.live.tab';
+  function liveStartTab() {
+    const pref = getPref('liveStart');
+    if (pref === 'guide' || pref === 'channels') return pref;
+    const last = store.get(LIVE_TAB);
+    return last === 'guide' || last === 'channels' || last === 'sports' ? last : 'channels';
+  }
   function renderIptvLive(page, tab, isCurrent) {
     store.set('ef.iptv.used', String(Date.now()));
+    if (['guide', 'channels', 'sports'].includes(tab)) store.set(LIVE_TAB, tab);
     const tabs = [['channels', 'Channels'], ['guide', 'Guide'], ['sports', 'Sports']];
     if (radioOn()) tabs.push(['radio', 'Radio']);
     if (!tabs.some(([id]) => id === tab)) tab = 'channels';
@@ -6484,7 +6500,7 @@
 
   // ---------- Settings ----------
   // Device settings live in this browser/app; language and subtitle choices are saved to the Emby account.
-  const PREF_DEFAULTS = { guidePreview: 'on', splashSound: 'on', liveVia: window.AuroraIOS ? 'server' : 'direct', seasonalLogo: 'auto', autoplay: 'on', stillWatching: 'on', subSize: 'm', subBg: 'semi', subColor: 'white', subEdge: 'shadow', allowShots: 'off', player: 'aurora', liveBuffer: 'medium', appLock: 'off', showsAsIs: 'on', ffmpeg: 'on', skipGuess: 'on', theme: 'aurora', menuSide: 'off', streamInfo: 'off', preferEnglish: 'on' };
+  const PREF_DEFAULTS = { guidePreview: 'on', splashSound: 'on', liveStart: 'last', liveVia: window.AuroraIOS ? 'server' : 'direct', seasonalLogo: 'auto', autoplay: 'on', stillWatching: 'on', subSize: 'm', subBg: 'semi', subColor: 'white', subEdge: 'shadow', allowShots: 'off', player: 'aurora', liveBuffer: 'medium', appLock: 'off', showsAsIs: 'on', ffmpeg: 'on', skipGuess: 'on', theme: 'aurora', menuSide: 'off', streamInfo: 'off', preferEnglish: 'on' };
   // Playback settings the admin set for everyone (Admin → Playback). A value set there wins over the viewer's own.
   const PLAYBACK_PREFS = 'aurora-playback';
   let playbackCfg = (() => { try { return JSON.parse(store.get('ef.playbackCfg') || '{}') || {}; } catch { return {}; } })();
@@ -6906,6 +6922,7 @@
         ${settingRow('Auto-play next episode', 'Count down and start the next episode when the credits roll.', selectHtml('autoplay', [['on', 'On'], ['off', 'Off']], getPref('autoplay')))}
         ${settingRow('"Are you still watching?"', 'Pause after 3 episodes, or 4 hours of Live TV, with no button pressed.', selectHtml('stillWatching', [['on', 'On'], ['off', 'Off']], getPref('stillWatching')))}
         ${nativeApp?.playVod ? settingRow('Video player', lockedPref('player') ? 'Set by Aurora for everyone.' : 'Aurora player plays most files as they are, with no converting. Switch to Basic only if a video won\'t play.', selectHtml('player', [['aurora', 'Aurora player (smoothest)'], ['web', 'Basic']], getPref('player'), !!lockedPref('player'))) : ''}
+        ${iptvOn() ? settingRow('Live TV opens on', 'Where Live TV starts: the Guide, the Channels, or the one you used last.', selectHtml('liveStart', [['last', 'The one I used last'], ['guide', 'Guide'], ['channels', 'Channels']], getPref('liveStart'))) : ''}
         ${nativeApp?.previewStart ? settingRow('Live picture in the guide', 'Keeps a small live picture of your channel at the top of the Live TV guide while you browse. It uses one connection from the TV provider. Turn it off if you only have one.', selectHtml('guidePreview', [['on', 'On'], ['off', 'Off']], getPref('guidePreview'))) : ''}
         ${nativeApp?.playLive ? settingRow('Stream information', 'Shows what the player is receiving while you watch Live TV: video and sound format, the decoder, how fast the stream arrives, buffer and dropped frames. You can also hold OK on the remote to show or hide it.', selectHtml('streamInfo', [['off', 'Off'], ['on', 'On']], getPref('streamInfo'))) : ''}
         ${nativeApp?.playLive && guardEnabled ? settingRow('Live TV connection', lockedPref('liveVia') ? 'Set by Aurora for everyone.' : 'Direct is how Live TV normally plays. If Live TV does not work on this Wi-Fi but works on mobile data or a VPN, the network is blocking the TV provider: choose Through the Aurora server.', selectHtml('liveVia', [['direct', 'Direct'], ['server', 'Through the Aurora server']], getPref('liveVia'), !!lockedPref('liveVia'))) : ''}
@@ -14586,7 +14603,13 @@
     window.addEventListener('scroll', () => $('#nav').classList.toggle('solid', window.scrollY > 40), { passive: true });
     // A page change closes a details pop-up, but not the update prompt (the first screen loading right after
     // sign-in would otherwise close it as soon as it appeared).
-    window.addEventListener('hashchange', () => { if (!$('#modal-content .update-body')) closeModal(); route(); });
+    navLast = location.hash;
+    window.addEventListener('hashchange', () => {
+      // The screens you have been through, for Back (going back itself does not add to them).
+      if (navLast && navLast !== location.hash && !navBack) { navTrail.push(navLast); if (navTrail.length > 30) navTrail.shift(); }
+      navBack = false; navLast = location.hash;
+      if (!$('#modal-content .update-body')) closeModal(); route();
+    });
 
     setupPlayer();
     setupKeys();
@@ -14945,6 +14968,7 @@
       if (h && !h.held) return handleKey('select', true);
       return true;
     }
+    if ((action === 'play' || action === 'playpause') && !isPlayerOpen() && $('#page .tm-guide')?.__openPreview?.()) return true;
     if (action === 'guide' && isPlayerOpen()) closePlayer();
     else if (isPlayerOpen() && handlePlayerKey(action)) return true;
     if (['up', 'down', 'left', 'right'].includes(action)) {
@@ -15008,6 +15032,7 @@
 
   // ---------- Android app bridge ----------
   // Called by the Android back button. Returns true when the app handled it.
+  const navTrail = []; let navLast = '', navBack = false;
   window.embyflixBack = () => {
     if (ownKbOpen()) { closeOwnKb(true); return true; }
     if (tour) { tourEnd('skip'); return true; }
@@ -15033,7 +15058,11 @@
     if (!$('#modal').classList.contains('hidden')) { closeModal(); return true; }
     if (!$('#profile-dropdown').classList.contains('hidden')) { $('#profile-dropdown').classList.add('hidden'); return true; }
     if (!$('#main').classList.contains('hidden') && location.hash && !/^#\/?(home)?$/.test(location.hash)) {
-      location.hash = '#/home';
+      // Back goes to the screen you came from (the guide, a list, a search); Home only when there is nothing before it.
+      let prev = navTrail.pop();
+      while (prev && (prev === location.hash || /^#\/?(login|setup)/.test(prev))) prev = navTrail.pop();
+      navBack = true;
+      location.hash = prev || '#/home';
       return true;
     }
     return false;
