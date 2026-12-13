@@ -12045,12 +12045,16 @@
   }
 
   // ----- Admin → Updates → Update control: you choose when a new build reaches customers (guard 1.83.0) -----
+  let releasesWhy = '';
   async function allReleases() {
-    try { const r = await guard('/release/builds'); if (Array.isArray(r.releases)) return r.releases; } catch { /* an older guard: ask GitHub */ }
+    const why = [];
+    try { const r = await guard('/release/builds'); if (Array.isArray(r.releases)) return r.releases; why.push('Guard: no list'); } catch (e) { why.push('Guard: ' + (e.status === 404 ? 'needs updating to 1.84.1' : e.message || 'no answer')); }
     try {
       const res = await fetch(RELEASES_URL, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store', signal: timeoutSignal(8000) });
       if (res.ok) return (await res.json()).filter((r) => !r.draft && !r.prerelease);
-    } catch { /* offline */ }
+      why.push('GitHub: ' + res.status);
+    } catch (e) { why.push('GitHub: ' + (e.message || 'no answer')); }
+    releasesWhy = why.join('; ');
     return null;
   }
   const buildsOf = (all, re) => all && all.filter((r) => re.test(r.tag_name || '') && (r.assets || []).some((a) => /\.apk$/i.test(a.name)))
@@ -12069,7 +12073,7 @@
     const when = (t) => t ? new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
     const group = (app, title, builds) => {
       const rec = st[app] || {};
-      if (!builds || !builds.length) return app === 'full' ? `<p class="muted">${builds ? 'No builds found.' : "Couldn't reach GitHub to list the builds."}</p>` : '';
+      if (!builds || !builds.length) return app === 'full' ? `<p class="muted">${builds ? 'No builds found.' : `Couldn't list the builds (${esc(releasesWhy || 'no answer')}). Update the Guard to 1.84.1, then press Refresh.`}</p>` : '';
       const newest = builds[0].code, offered = rec.on ? rec.code : newest;
       const waiting = rec.on ? builds.filter((b) => b.code > rec.code).length : 0;
       const curName = (builds.find((b) => b.code === offered) || {}).name || '';
@@ -12096,6 +12100,7 @@
       <h2>Update control</h2>
       <p class="muted">New builds are made as you keep working. With control on, customers on Android, Fire TV and Android TV only get a prompt when you press Send. iPhone and Apple TV update through TestFlight, so this can't hold them back.</p>
       <label class="uc-pause"><input type="checkbox" data-uc-pause${st.paused ? ' checked' : ''}> <span><strong>Pause all update prompts</strong><br><span class="muted">Nobody is asked to update while this is on.</span></span></label>
+      ${st.paused ? '<p class="live-result bad">Update prompts are paused right now, so nobody sees an update. Untick the box above to turn them back on.</p>' : ''}
       ${group('full', 'Aurora', full)}${group('lite', 'Aurora Lite', lite)}
       <div class="live-result" data-uc-result></div></section>`;
     const out = $('[data-uc-result]', host);
