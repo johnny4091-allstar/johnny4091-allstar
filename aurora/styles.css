@@ -2733,3 +2733,38 @@ html.nl .guide-corner, html.nl .guide-head { z-index: 4; }
 html.nl .cat-pick-wrap { border-radius: 20px; background: rgba(255, 255, 255, .05); border: 1px solid var(--nl-edge); }
 html.nl .cat-row { border-radius: 12px; }
 html.nl .cat-pick-tools input { border-radius: 999px; }
+
+/* ---- New look: Live TV tab and Guide, built from the design preview ---- */
+.iptv-live, .tm-watch, .tm-now-btn { display: none; }
+html.nl .iptv-live { display: block; position: absolute; top: 10px; left: 10px; z-index: 2; background: #ff4d6a; color: #fff; font-size: .62rem; font-weight: 800; letter-spacing: .08em; padding: .15rem .45rem; border-radius: 6px; box-shadow: 0 0 14px rgba(255, 77, 106, .5); }
+html.nl .iptv-tile:not([data-end]) .iptv-live { display: none; }
+/* Categories on the left: pills with a count, the current one lit */
+html.nl .iptv-cats { gap: 4px; }
+html.nl .iptv-cat { border-radius: 999px; padding: .6rem 1rem; color: #c9d2f5; font-weight: 600; }
+html.nl .iptv-cat small { color: #8fa0d8; font-weight: 600; font-size: .78rem; }
+html.nl .iptv-cat:hover { background: rgba(255, 255, 255, .08); }
+html.nl .iptv-cat.active { background: var(--accent-grad); color: #04101f; font-weight: 800; box-shadow: 0 6px 18px rgba(79, 123, 255, .35); }
+html.nl .iptv-cat.active small { color: #04101f; }
+html.nl .iptv-title { font-family: var(--font-h); font-weight: 800; font-size: 1.3rem; letter-spacing: -.01em; }
+/* Channel cards: logo on top, then the channel and what is on, with the bar for how far through it is */
+html.nl .iptv-tile { border-radius: 20px; background: rgba(255, 255, 255, .06); border: 1px solid var(--nl-edge); box-shadow: 0 10px 26px rgba(0, 0, 0, .35); }
+html.nl .iptv-tile:hover { box-shadow: 0 14px 38px rgba(0, 0, 0, .55), var(--nl-glow); }
+html.nl .iptv-tile .iptv-logo { background: radial-gradient(circle at 50% 35%, #2a3a7a, var(--bg-2) 85%); }
+html.nl .iptv-tile .card-info { padding-top: .5rem; }
+html.nl .iptv-tile .card-info > div:first-child { font-weight: 700; }
+html.nl .iptv-tile .card-info .sub { color: #a9b6e8; }
+html.nl .iptv-prog { height: 4px; border-radius: 4px; background: rgba(255, 255, 255, .16); overflow: hidden; }
+html.nl .iptv-prog span { background: linear-gradient(90deg, #2ad4d0, #7a5cff); }
+/* Guide: Watch button in the details strip, Jump to now beside the categories */
+html.nl .tm-watch { display: inline-flex; flex: none; align-self: center; padding: .8rem 1.8rem; font-family: var(--font-h); font-weight: 800; }
+html.nl .tm-now-btn { display: inline-flex; flex: none; align-items: center; height: 36px; padding: 0 1rem; border-radius: 999px; border: 1px solid var(--nl-edge); background: rgba(255, 255, 255, .08); color: #fff; font: 700 .85rem var(--font-h); }
+html.nl .tm-now-btn:hover { background: rgba(255, 255, 255, .16); }
+html.nl .tm-info { background: linear-gradient(110deg, rgba(79, 123, 255, .26), rgba(122, 92, 255, .18)); border: 1px solid var(--nl-edge); border-radius: 22px; }
+html.nl .tm-info-title { font-family: var(--font-h); font-weight: 800; letter-spacing: -.01em; }
+html.nl .tm-info-ch { color: #6ff0c4; font-weight: 700; }
+html.nl .tm-clock strong { font-family: var(--font-h); }
+html.nl .tm-cat { border-radius: 999px; background: rgba(255, 255, 255, .07); border: 1px solid var(--nl-edge); color: #c9d2f5; font-weight: 600; }
+html.nl .tm-cat.active { background: var(--accent-grad); color: #04101f; border-color: transparent; font-weight: 800; }
+html.nl .tm-search input { border-radius: 999px; background: rgba(255, 255, 255, .07); border: 1px solid var(--nl-edge); }
+html.nl .guide-prog.now.selected, html.nl .guide-prog:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
+@media (max-width: 800px) { html.nl .tm-watch { display: none; } }
