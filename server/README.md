@@ -402,6 +402,10 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.81.1
+
+**Rotten Tomatoes status.** Admin → Library now ends with a "Rotten Tomatoes scores" card that says whether the key is set, whether OMDb is answering, how many of today's lookups are used, and, when something is wrong, why in plain words (key not valid or not activated, today's lookups used up, OMDb not reachable). `GET /ratings/status` (administrators only) feeds it.
+
 ## 1.81.0
 
 **Library fixer.** Once a night, at the hour chosen in Admin → Library (2 to 5 am), the guard looks through the movies and shows in Emby and fixes what it can with Emby's own tools: it asks Emby to fetch missing posters, backdrops, descriptions and years again, and it gives titles that look like file names (`The.Long.Harbor.2024.1080p.BluRay-GRP`) their real name, year and picture by searching Emby's metadata sources and applying the best match. It is off until the administrator switches it on.

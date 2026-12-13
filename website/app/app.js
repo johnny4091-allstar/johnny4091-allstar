@@ -13202,9 +13202,22 @@
         <div class="tab-bar" data-lf-tabs>${[['all', 'Everything'], ['fixed', 'Fixed'], ['left', 'Left alone'], ['failed', 'Could not']].map(([v, t]) => `<button type="button" class="tab${tab === v ? ' active' : ''}" data-lf-tab="${v}">${t}</button>`).join('')}</div>
         <div class="admin-list">${rows.length ? rows.map((e) => `<div class="admin-row" data-lfid="${esc(e.id)}"><div class="admin-row-main"><strong>${esc(e.kind === 'left' ? e.was : (e.undone ? e.was : e.now || e.was))}</strong>${e.kind === 'fixed' && e.now && e.now !== e.was && !e.undone ? `<div class="muted">was ${esc(e.was)}</div>` : ''}<div class="muted">${esc(e.did)} · ${esc(when(e.at))}</div></div>
           <div class="plan-actions">${e.kind === 'left' ? '<span class="pill warn">Left alone</span>' : e.kind === 'failed' ? '<span class="pill bad">Could not</span>' : e.undone ? '<span class="muted">Put back</span>' : e.undo ? '<button class="btn btn-gray" data-lf-undo>Undo</button>' : '<span class="pill good">Fixed</span>'}</div></div>`).join('') : '<p class="muted">Nothing yet.</p>'}</div></section>`;
+      paintRt();
       clearTimeout(timer);
       if (d.running) timer = setTimeout(() => { if (isCurrent()) load().catch(() => {}); }, 4000);
     };
+    let rt = null;
+    const paintRt = () => {
+      let box = $('[data-rt-card]', body);
+      if (!box) { box = document.createElement('section'); box.className = 'admin-card'; box.dataset.rtCard = ''; body.appendChild(box); }
+      if (!rt) { box.innerHTML = '<h2>Rotten Tomatoes scores</h2><div class="spinner"></div>'; return; }
+      const line = !rt.hasKey ? '<span class="pill bad">No key</span> Add "omdbApiKey" to the Guard\'s config.json (a free key from omdbapi.com), then restart the Guard.'
+        : rt.lastError ? `<span class="pill bad">Problem</span> ${esc(rt.lastError)}`
+        : rt.lastOkAt ? '<span class="pill good">Working</span> OMDb is answering.' : '<span class="pill warn">Waiting</span> The key is set. Open Movies in the app: the first lookups happen when posters appear.';
+      box.innerHTML = `<h2>Rotten Tomatoes scores <small>Posters and movie pages</small></h2><p>${line}</p>
+        <p class="muted">${rt.hasKey ? `Key ending ${esc(rt.keyEnd)} · ` : ''}${rt.usedToday} of ${rt.limit} lookups used today · ${rt.withScore} titles with a score, ${rt.cached - rt.withScore} with none${rt.stoppedToday ? ' · stopped for today' : ''}${rt.lastOkAt ? ` · last answer ${esc(timeAgo(rt.lastOkAt))}` : ''}</p>`;
+    };
+    guard('/ratings/status').then((r) => { rt = r; paintRt(); }).catch(() => { rt = { hasKey: false, lastError: 'Update Aurora Guard to 1.81.1 to see this.', usedToday: 0, limit: 0, withScore: 0, cached: 0 }; paintRt(); });
     const say = (html, cls = '') => { const o = $('[data-lf-msg]', body); if (o) { o.className = 'live-result' + (cls ? ' ' + cls : ''); o.innerHTML = html; } };
     body.innerHTML = '<div class="spinner"></div>';
     try { await load(); } catch (e) { body.innerHTML = `<section class="admin-card"><h2>Library fixer</h2><p class="muted">${e.status === 404 ? 'Update Aurora Guard to 1.81.0 to use this.' : esc(e.message)}</p></section>`; return; }

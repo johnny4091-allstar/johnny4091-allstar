@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.81.0';
+const VERSION = '1.81.1';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -1353,11 +1353,14 @@ async function rtLookup(imdb) {
   const base = process.env.AURORA_TEST_OMDB || 'https://www.omdbapi.com/';
   const r = await plainRequest(`${base}?i=${encodeURIComponent(imdb)}&apikey=${encodeURIComponent(cfg.omdbApiKey)}`, { timeoutMs: 8000 });
   let j = null; try { j = JSON.parse(r.text); } catch { /* not JSON */ }
-  if (r.status === 401 || (j && /invalid api key/i.test(j.Error || ''))) { st.stopped = today; log('Rotten Tomatoes: OMDb refused the API key. Check "omdbApiKey" in config.json.'); return undefined; }
-  if (j && /limit/i.test(j.Error || '')) { st.stopped = today; return undefined; }
-  if (!r.status || r.status >= 500) return undefined; // not now: ask again later
+  st.lastAt = Date.now();
+  if (r.status === 401 || (j && /invalid api key/i.test(j.Error || ''))) { st.stopped = today; st.lastError = 'OMDb says the API key is not valid. A free key has to be activated first: click the link in the activation email from OMDb, then restart the guard.'; log('Rotten Tomatoes: OMDb refused the API key. Check "omdbApiKey" in config.json.'); return undefined; }
+  if (j && /limit/i.test(j.Error || '')) { st.stopped = today; st.lastError = "OMDb says today's lookups are used up. It tries again tomorrow."; return undefined; }
+  if (!r.status || r.status >= 500) { st.lastError = `The guard could not reach OMDb (${r.error || 'it answered ' + r.status}). Check this PC's internet.`; return undefined; } // not now: ask again later
+  st.lastError = ''; st.lastOkAt = Date.now();
   return rtFromOmdb(j);
 }
+const rtStatus = () => { const st = rtStore(); return { hasKey: !!cfg.omdbApiKey, keyEnd: cfg.omdbApiKey ? String(cfg.omdbApiKey).slice(-2) : '', usedToday: st.day === localDay(new Date()) ? st.used : 0, limit: Number(cfg.omdbDailyLimit) || 900, stoppedToday: st.stopped === localDay(new Date()), cached: Object.keys(st.cache).length, withScore: Object.values(st.cache).filter((c) => c.rt != null).length, lastAt: st.lastAt || 0, lastOkAt: st.lastOkAt || 0, lastError: st.lastError || '' }; };
 // {imdb: score|null} for the ids asked about (undefined = not known yet).
 async function rtScores(ids) {
   const st = rtStore(), now = Date.now(), out = {}, need = [];
@@ -6040,6 +6043,7 @@ async function handle(req, res) {
     return send(res, 200, usageReport(days));
   }
   // Why movies and shows get converted (guard 1.76.0): minutes by reason, device and format. Admins only.
+  if (url.pathname === '/ratings/status' && req.method === 'GET') return send(res, 200, rtStatus());
   // The library fixer (guard 1.81.0): status, settings, run now, undo.
   if (url.pathname === '/libfix' && req.method === 'GET') return send(res, 200, libFixView());
   if (url.pathname === '/libfix' && req.method === 'PUT') {
