@@ -2840,3 +2840,12 @@ html.nl .sp2-rail { border-radius: 24px; background: var(--nl-glass); border: 1p
 .sp3-grid .sp3-live.sp2-fx { padding: 1.1rem 1.3rem 1.2rem; }
 .sp3-grid .sp2-fx.sel { border: 1px solid rgba(255, 255, 255, .5); box-shadow: 0 14px 38px rgba(0, 0, 0, .5), 0 0 30px rgba(79, 123, 255, .4); }
 .sp3-rows .sp2-fx.sel { border: 1px solid rgba(122, 152, 255, .6); box-shadow: none; }
+/* Sports, laid out like the design: one row of chips, then Live now cards and Later today rows */
+.sp4-chips { display: flex; flex-wrap: wrap; gap: .5rem; margin: .2rem 0 .4rem; }
+.sp4-c { border: 1px solid var(--nl-edge, rgba(255,255,255,.14)); background: rgba(255, 255, 255, .07); color: #c9d2f5; border-radius: 999px; padding: .5rem 1.05rem; font: 600 .88rem var(--font); cursor: pointer; white-space: nowrap; }
+.sp4-c:hover { background: rgba(255, 255, 255, .14); }
+.sp4-c.on { background: var(--accent-grad); color: #04101f; border-color: transparent; font-weight: 800; }
+.kbd-nav .sp4-c:focus { outline: 3px solid #fff; outline-offset: 2px; }
+.sp4-sub { margin-top: .2rem; opacity: .9; }
+.sp4-sub .sp2-lg, .sp4-sub .sp2-day { padding-top: .3rem; padding-bottom: .3rem; font-size: .8rem; }
+.sp4-c { text-transform: lowercase; } .sp4-c::first-letter { text-transform: uppercase; }
