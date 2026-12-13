@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.80.0';
+const VERSION = '1.80.1';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -1220,6 +1220,22 @@ function relayRewrite(text, base, userId) {
     return one(line.trim());
   }).join('\n');
 }
+// Channel lists and guide answers are kept for 90 seconds and given to whoever asks next (guard 1.80.1): everyone uses the same provider,
+// so one answer serves all. It also stops a screen that asks for the guide channel by channel from using up the provider's connections.
+const relayListCache = new Map();
+const relayCacheGet = (target) => { const e = relayListCache.get(target); if (!e) return null; if (Date.now() - e.at > 90000) { relayListCache.delete(target); return null; } return e; };
+function relayCachePut(target, body, ctype) {
+  if (body.length > 12 * 1024 * 1024) return;
+  relayListCache.delete(target); relayListCache.set(target, { at: Date.now(), body, ctype });
+  let total = 0; for (const e of relayListCache.values()) total += e.body.length;
+  while ((total > 96 * 1024 * 1024 || relayListCache.size > 80) && relayListCache.size) { const k = relayListCache.keys().next().value; total -= relayListCache.get(k).body.length; relayListCache.delete(k); }
+}
+function relaySendList(req, res, cors, body, ctype) {
+  const gz = /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
+  const out = gz ? zlib.gzipSync(body) : body;
+  res.writeHead(200, { ...cors, 'Content-Type': ctype || 'text/plain; charset=utf-8', 'Content-Length': out.length, ...(gz ? { 'Content-Encoding': 'gzip' } : {}) });
+  return res.end(out);
+}
 async function relayRoute(req, res, url, token) {
   const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'X-Emby-Token, X-Aurora-User, Content-Type, Range', 'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Content-Type', 'Cache-Control': 'no-store' };
   if (url.pathname === '/relay/info') return send(res, 200, { enabled: cfg.liveRelay !== false, version: VERSION });
@@ -1239,7 +1255,8 @@ async function relayRoute(req, res, url, token) {
   const listed = shared || key === await relayUserHost(me, tok);
   if (!signed) {
     if (!listed && !(relay.learned.get(key) > Date.now())) return send(res, 403, { error: 'That address does not belong to one of your TV providers.' });
-    if (kind === 'list' && overLimit('relay-list', me.Id, 40, 3600000)) return send(res, 429, { error: 'Too many channel list requests. Please wait a while.' });
+    if (kind === 'list') { const hit = relayCacheGet(target); if (hit) return relaySendList(req, res, cors, hit.body, hit.ctype); } // an answer from the last 90 seconds costs nothing
+    if (kind === 'list' && overLimit('relay-list', me.Id, 1200, 3600000)) return send(res, 429, { error: 'Too many channel list requests. Please wait a while.' });
     if (kind === 'stream' && overLimit('relay-start', me.Id, 400, 3600000)) return send(res, 429, { error: 'Too many channel changes. Please wait a moment.' });
   }
   const ua = String(url.searchParams.get('ua') || '').replace(/[^\x20-\x7E]/g, '').slice(0, 120) || 'VLC/3.0.20 LibVLC/3.0.20';
@@ -1275,10 +1292,8 @@ async function relayRoute(req, res, url, token) {
       if (kind === 'list') {
         const text = body.toString('utf8');
         relayLearn(text);
-        const gz = /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
-        const out = gz ? zlib.gzipSync(body) : body;
-        res.writeHead(200, { ...cors, 'Content-Type': ctype || 'text/plain; charset=utf-8', 'Content-Length': out.length, ...(gz ? { 'Content-Encoding': 'gzip' } : {}) });
-        return res.end(out);
+        if (!signed) relayCachePut(target, body, ctype);
+        return relaySendList(req, res, cors, body, ctype);
       }
       const text = relayRewrite(body.toString('utf8'), opened.url, me.Id);
       res.writeHead(200, { ...cors, 'Content-Type': 'application/vnd.apple.mpegurl' });
