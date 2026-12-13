@@ -402,7 +402,7 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
-## 1.82.0
+## 1.84.0 (activity and health; made as 1.82.0)
 
 **Guard activity and health.** Admin → Guard activity shows whether the guard is well, what it is doing, and what went wrong, in plain words.
 
@@ -416,6 +416,12 @@ The admin chooses which customers can browse and play the TV provider's movies a
 ## 1.81.1
 
 **Rotten Tomatoes status.** Admin → Library now ends with a "Rotten Tomatoes scores" card that says whether the key is set, whether OMDb is answering, how many of today's lookups are used, and, when something is wrong, why in plain words (key not valid or not activated, today's lookups used up, OMDb not reachable). `GET /ratings/status` (administrators only) feeds it.
+
+## 1.83.0
+
+Update control. `GET /release?app=full|lite` (public) says which app build customers may be offered: `{on, code, required, paused}`. While `on`, the apps only offer
+builds up to `code`; `required` makes that build a must-install. `paused` hides every update prompt. Admin: `GET /release/admin` and `PUT /release`
+(`{app, on, code, name, required, paused}`). Off by default, so nothing changes until the admin turns it on in Admin → Updates.
 
 ## 1.81.0
 

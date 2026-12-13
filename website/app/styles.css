@@ -2575,3 +2575,13 @@ html.adminshell #page { padding: 0 !important; }
 .gh-err { border-top: 1px solid rgba(255,255,255,.08); padding: 10px 0; } .gh-err:first-of-type { border-top: 0; } .gh-err summary { cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; list-style: none; } .gh-err summary::-webkit-details-marker { display: none; }
 .gh-count { font-size: 1.2rem; font-weight: 700; text-align: right; } .gh-count small { display: block; font-size: .7rem; font-weight: 400; color: var(--muted); }
 .gh-body { margin-top: 10px; padding: 12px 14px; background: rgba(255,255,255,.05); border-radius: 10px; } .gh-body h3 { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 10px 0 2px; } .gh-body h3:first-child { margin-top: 0; }
+
+/* Update control (Admin → Updates) */
+.uc .uc-h { margin: 18px 0 4px; font-size: 16px; }
+.uc-rel { padding: 12px 0; border-top: 1px solid var(--line, rgba(255,255,255,.12)); }
+.uc-top { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.uc-notes { margin: 6px 0 0 18px; padding: 0; font-size: 14px; opacity: .8; }
+.uc-confirm { margin-top: 10px; padding: 12px 14px; border-radius: 10px; background: rgba(255,255,255,.06); }
+.uc-confirm.hidden { display: none; }
+.uc-req, .uc-pause { display: flex; gap: 8px; align-items: center; cursor: pointer; margin: 8px 0; }
+.uc-pause { margin: 12px 0 4px; }

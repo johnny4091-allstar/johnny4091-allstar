@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.82.0';
+const VERSION = '1.84.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -1387,6 +1387,9 @@ async function rtScores(ids) {
 // messy file-style names, and fixes what it can with Emby's own refresh and "identify" tools: nothing is renamed unless the match is sure
 // enough, and a title that two matches fit equally is left alone. Every change is logged with the old name, and a rename can be undone.
 const LF_HOURS = [2, 3, 4, 5], LF_SURE = ['very', 'sure', 'fairly'];
+// Update control (guard 1.83.0). While a flavour is "on", the apps only offer builds up to its `code`. Off = every new build is offered, as before.
+const releaseState = () => { const r = store.release || (store.release = {}); for (const k of ['full', 'lite']) if (!r[k]) r[k] = { on: false, code: 0, required: false, at: 0, by: '', log: [] }; if (typeof r.paused !== 'boolean') r.paused = false; return r; };
+const releasePublic = (app) => { const st = releaseState(), r = st[app === 'lite' ? 'lite' : 'full']; return { on: !!r.on, code: r.on ? r.code : 0, required: !!(r.on && r.required), paused: !!st.paused }; };
 const lfState = () => store.libFix || (store.libFix = { on: false, hour: 3, sure: 'sure', tell: true, last: null, day: '', log: [], tried: {} });
 const LF_QUALITY = /\b(480|576|720|1080|2160|4320)p\b|\b(blu-?ray|bdrip|brrip|web-?dl|web-?rip|dvdrip|dvdscr|hdtv|hdrip|remux|x26[45]|h\.?26[45]|hevc|xvid|divx|dts|ac3|aac|10bit|proper|repack|unrated|imax|extended)\b|\bS\d{1,2}(E\d{1,3})?\b/i;
 const lfMessy = (name) => { const n = String(name || ''); return LF_QUALITY.test(n) || /[._]{2,}/.test(n) || /^[^ ]+(\.[^ .]+){3,}$/.test(n) || /^[^ ]+(_[^ _]+){2,}$/.test(n); };
@@ -4278,6 +4281,11 @@ async function handle(req, res) {
       return send(res, 200, { ok: true, username, days: days + gave, expires: rec.expires, connections: conns, discount: dc ? discountLabel(dc) : '' });
     });
   }
+  // Update control (guard 1.83.0): which app build customers are offered. Public, so the apps can ask before they check GitHub.
+  if (url.pathname === '/release' && req.method === 'GET') {
+    if (overLimit('release-info', ip, 900, 3600000)) return send(res, 429, { error: 'Too many tries.' });
+    return send(res, 200, releasePublic(url.searchParams.get('app')));
+  }
   // A reseller's free-trial link (guard 1.50.0). Public, so it is limited: the reseller's own daily trials, a few per internet address, one per email.
   if (url.pathname === '/brand/info' && req.method === 'GET') {
     if (overLimit('brand-info', ip, 120, 3600000)) return send(res, 429, { error: 'Too many tries. Please wait a while and try again.' });
@@ -6145,6 +6153,29 @@ async function handle(req, res) {
   const hh = url.pathname.match(/^\/guard-health\/errors\/([\w-]{1,40})\/hide$/);
   if (hh && req.method === 'POST') { const e = hlState().errors[hh[1]]; if (!e) return send(res, 404, { error: 'No such problem.' }); e.hidden = true; saveStore(); return send(res, 200, { ok: true }); }
   // The library fixer (guard 1.81.0): status, settings, run now, undo.
+  // Update control (guard 1.83.0): the admin picks the build customers are offered.
+  if (url.pathname === '/release/admin' && req.method === 'GET') return send(res, 200, releaseState());
+  if (url.pathname === '/release' && req.method === 'PUT') {
+    let b;
+    try { b = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    const st = releaseState(), app = b.app === 'lite' ? 'lite' : 'full', rec = st[app];
+    if (typeof b.paused === 'boolean') { st.paused = b.paused; recordAudit(auditBy, st.paused ? 'Paused all app update prompts' : 'Turned app update prompts back on'); }
+    if (typeof b.on === 'boolean') {
+      rec.on = b.on;
+      if (b.on && !rec.code) { const c = Math.floor(Number(b.code)); if (c > 0) rec.code = c; }
+      rec.at = Date.now(); rec.by = auditBy;
+      recordAudit(auditBy, b.on ? `Update control on for the ${app === 'lite' ? 'Lite ' : ''}app: customers are offered build ${rec.code || 'none yet'} until you send another` : `Update control off for the ${app === 'lite' ? 'Lite ' : ''}app: every new build goes straight to customers`);
+    }
+    if (b.code !== undefined) {
+      const c = Math.floor(Number(b.code));
+      if (!(c > 0 && c < 100000000)) return send(res, 400, { error: 'Pick a build.' });
+      rec.code = c; rec.on = true; if (typeof b.required === 'boolean') rec.required = b.required; rec.at = Date.now(); rec.by = auditBy;
+      rec.log = [{ code: c, name: String(b.name || '').slice(0, 40), required: !!rec.required, at: rec.at, by: auditBy }].concat(rec.log || []).slice(0, 20);
+      recordAudit(auditBy, `Sent the ${app === 'lite' ? 'Lite ' : ''}app update ${String(b.name || c).slice(0, 40)} to customers${rec.required ? ' (required)' : ''}`);
+    } else if (typeof b.required === 'boolean') rec.required = b.required;
+    saveStore();
+    return send(res, 200, releaseState());
+  }
   if (url.pathname === '/libfix' && req.method === 'GET') return send(res, 200, libFixView());
   if (url.pathname === '/libfix' && req.method === 'PUT') {
     let b;
