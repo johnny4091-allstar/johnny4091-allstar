@@ -3655,6 +3655,7 @@
     tile.__ch = ch;
     tile.innerHTML = `
       <div class="iptv-logo"><span class="iptv-fallback">${esc(ch.name)}</span></div>
+      <span class="live-tag iptv-live" aria-hidden="true">LIVE</span>
       <button class="fav-btn" tabindex="-1" aria-label="Favorite"></button>
       <div class="card-info"><div>${esc(ch.name)}</div><div class="sub" data-now></div><div class="iptv-prog" data-prog hidden><span></span></div><div class="sub iptv-next" data-next hidden></div></div>`;
     paintTile(tile);
@@ -3782,11 +3783,13 @@
             <p class="tm-info-desc"></p>
           </div>
           <div class="tm-clock"><strong></strong><span></span></div>
+          <button type="button" class="btn btn-red tm-watch">Watch</button>
         </section>
         <p class="guide-status hidden"></p>
         <div class="tm-bar">
           <label class="tm-search"><input type="search" placeholder="Search channels and shows" autocomplete="off" aria-label="Search channels and shows"></label>
           <div class="tm-cats" role="group" aria-label="Category">${cats.filter((c) => c.id !== '__adult').map((c) => `<button class="tm-cat${c.id === current ? ' active' : ''}" data-cat="${esc(c.id)}" aria-pressed="${c.id === current}">${esc(c.name)}</button>`).join('')}</div>
+          <button type="button" class="tm-now-btn">Jump to now</button>
         </div>
         <div class="tm-results hidden" aria-live="polite"></div>
         <div class="guide tm-grid" tabindex="-1">
@@ -3923,6 +3926,12 @@
       }
       info.desc.textContent = p?.desc || '';
     };
+    $('.tm-watch', root).addEventListener('click', () => {
+      if (!shownInfo) return;
+      const at = list.findIndex((c) => c.id === shownInfo.ch.id);
+      playIptv(at >= 0 ? list : [shownInfo.ch], at >= 0 ? at : 0, groupName);
+    });
+    $('.tm-now-btn', root).addEventListener('click', () => { guideEl.scrollTo({ left: 0, behavior: 'smooth' }); });
     const progsOf = (el) => el.__guide.progs || [];
     const nowOf = (el) => progsOf(el).find((p) => p.start <= Date.now() && p.end > Date.now()) || null;
     root.addEventListener('focusin', (e) => {
@@ -4246,7 +4255,7 @@
   function renderIptvLive(page, tab, isCurrent) {
     store.set('ef.iptv.used', String(Date.now()));
     if (['guide', 'channels', 'sports'].includes(tab)) store.set(LIVE_TAB, tab);
-    const tabs = [['channels', 'Channels'], ['guide', 'Guide'], ['sports', 'Sports']];
+    const tabs = [['channels', 'Live TV'], ['guide', 'Guide'], ['sports', 'Sports']];
     if (radioOn()) tabs.push(['radio', 'Radio']);
     if (!tabs.some(([id]) => id === tab)) tab = 'channels';
     page.innerHTML = `
