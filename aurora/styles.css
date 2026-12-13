@@ -1,4 +1,5 @@
 @font-face { font-family: 'Inter'; src: url('fonts/inter-variable.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: 'Sora'; src: url('fonts/sora-latin.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: 'Bebas Neue'; src: url('fonts/bebas-neue.woff2') format('woff2'); font-weight: 400; font-display: swap; }
 
 :root {
@@ -2649,3 +2650,35 @@ html.nl .ep, html.nl .stat-tile, html.nl .admin-card, html.nl .setting-row { bor
 html.nl .stat-tile, html.nl .admin-card { background: var(--bg-2); border: 1px solid var(--nl-edge); }
 html.nl input[type="text"], html.nl input[type="search"], html.nl input[type="password"], html.nl input[type="email"], html.nl select, html.nl textarea { border-radius: 12px; }
 html.nl .spinner { border-top-color: var(--accent); box-shadow: 0 0 24px rgba(42, 212, 208, .25); }
+
+/* ---- New look, step 2: closer to the design preview ---- */
+html.nl { --font-h: 'Sora', 'Inter', 'Helvetica Neue', Arial, sans-serif; }
+.hero-circle .hl, .nav-date, .nav-gear { display: none; }
+html.nl .row-title, html.nl .page-head h1, html.nl .modal-box:not(.upd-box) h2 { font-family: var(--font-h); }
+html.nl .hero-title { font-family: var(--font-h); text-transform: uppercase; font-size: clamp(2.2rem, 5vw, 4.6rem); line-height: .98; letter-spacing: -.01em; }
+html.nl .hero-kicker { font-size: .8rem; letter-spacing: .06em; }
+html.nl .hero-meta { font-weight: 600; }
+/* Big hero buttons with words: Play, More info, My list */
+html.nl .hero-actions .hero-play { padding: .8rem 2.2rem; font-family: var(--font-h); font-weight: 800; box-shadow: 0 10px 28px rgba(79, 123, 255, .5); color: #04101f; text-shadow: none; }
+html.nl .hero-circle { width: auto; height: auto; border-radius: 999px; padding: .8rem 1.4rem; gap: .45rem; display: inline-flex; align-items: center; font-family: var(--font-h); font-weight: 700; font-size: clamp(.9rem, 1.1vw, 1.1rem); border-color: var(--nl-edge); background: rgba(255, 255, 255, .12); }
+html.nl .hero-circle .hl { display: inline; }
+html.nl .hero-circle svg { width: 18px; height: 18px; }
+html.nl .hero-dot { height: 8px; }
+html.nl .hero-dot.on { width: 26px; border-radius: 4px; background: #fff; }
+/* A glow behind the rows, and Continue Watching a little bigger */
+html.nl .rows::before { content: ''; position: absolute; z-index: -1; left: 0; right: 0; top: 0; bottom: 0; background: linear-gradient(180deg, transparent, rgba(90, 42, 158, .22) 60%, rgba(42, 212, 208, .06)); pointer-events: none; }
+html.nl .row-title { font-size: clamp(1.1rem, 1.6vw, 1.6rem); }
+/* Top bar: date and settings button on wide screens, Live TV right after Home */
+@media (min-width: 1100px) {
+  html.nl .nav-date { display: block; font-size: .85rem; color: #d3dbff; margin-right: .2rem; white-space: nowrap; }
+  html.nl .nav-gear { display: inline-flex; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--nl-edge); background: rgba(8, 14, 34, .55); }
+  html.nl .nav-links a[data-route="home"] { order: -2; }
+  html.nl .nav-links a[data-route="livetv"] { order: -1; }
+}
+html.nl .nav-pill .logo-svg { height: 24px; }
+html.nl .hero-circle { white-space: nowrap; }
+@media (max-width: 560px) {
+  html.nl .hero-actions { gap: .5rem; }
+  html.nl .hero-actions .hero-play { flex: 0 0 auto; padding: .7rem 1.4rem; }
+  html.nl .hero-circle { flex: 0 1 auto; padding: .7rem .9rem; font-size: .85rem; }
+}

@@ -1157,7 +1157,8 @@
 
   let lastRouteAt = Date.now();
   function route() {
-    applyTheme(); // the look can depend on who is signed in (admins see the new look first)
+    applyTheme();
+    try { const d = document.getElementById('nav-date'); if (d) d.textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }); } catch { /* no date */ }
     if (!state.userId) return;
     nativeApp?.previewStop?.(); // the Live TV guide's small picture (and its provider connection) never outlives its page
     lastRouteAt = Date.now();
@@ -1232,7 +1233,7 @@
         const btn = $('[data-act="fav"]', hero);
         if (!btn) return;
         const on = !!item.UserData?.IsFavorite;
-        btn.innerHTML = on ? '&#10003;' : '+';
+        btn.innerHTML = on ? '&#10003;<span class="hl"> In my list</span>' : '+<span class="hl"> My list</span>';
         btn.title = on ? 'Remove from Favorites' : 'Add to Favorites';
         btn.setAttribute('aria-label', btn.title);
         btn.classList.toggle('active', on);
@@ -1253,7 +1254,7 @@
             <div class="hero-actions">
               <button class="btn hero-play" data-act="play" data-autofocus>${ICONS.play} Play</button>
               <button class="hero-circle" data-act="fav" aria-label="Add to Favorites"></button>
-              <button class="hero-circle" data-act="info" aria-label="More info" title="More info">${ICONS.info}</button>
+              <button class="hero-circle" data-act="info" aria-label="More info" title="More info">${ICONS.info}<span class="hl">More info</span></button>
             </div>
             ${items.length > 1 ? `<div class="hero-dots">${items.map((_, k) => `<button class="hero-dot${k === at ? ' on' : ''}" data-dot="${k}" tabindex="-1" aria-label="Show title ${k + 1}"></button>`).join('')}</div>` : ''}
           </div>`;
