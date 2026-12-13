@@ -402,6 +402,21 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.84.0 (activity and health; made as 1.82.0)
+
+**Guard activity and health.** Admin → Guard activity shows whether the guard is well, what it is doing, and what went wrong, in plain words.
+
+- **Health strip:** one light (all good, working with things to look at, needs you), the version, how long it has been running, how many people are watching, how many Live TV streams are going through the server, how many problems need you, and how many things the guard fixed by itself this week.
+- **Checks:** Emby (and how fast it answers), the TV provider (from the last 10 minutes of Live TV through the server), Live TV through the server (open streams against the limit), Rotten Tomatoes (OMDb), the library fixer, whether a guard update is waiting, disk space and the saved data file.
+- **What it is doing:** a feed of events: payments, sign-ins that were blocked, Live TV streams closed for a person with too many open, stuck playing sessions it ended, library fixer runs.
+- **Error center:** problems from the last 7 days grouped by kind (Emby not answering or slow, the TV provider refusing or running out of connections, Live TV through the server refusing viewers or a viewer over the channel-list limit, OMDb problems, PayPal not starting, library fixer failures), each with how many times, when, what happened and what to do. A problem that an earlier guard version had and this one fixes is marked Fixed. "Copy report for support" and "Hide this one" are on each. Problems survive a restart.
+- **Alerts:** when a problem that needs you appears, the guard sends one alert (the one already set up for the admin), and no more than one every 6 hours for the same problem.
+- Routes (administrators only): `GET /guard-health`, `POST /guard-health/errors/:code/hide`. (`/health` stays the plain "is it alive" answer.)
+
+## 1.81.1
+
+**Rotten Tomatoes status.** Admin → Library now ends with a "Rotten Tomatoes scores" card that says whether the key is set, whether OMDb is answering, how many of today's lookups are used, and, when something is wrong, why in plain words (key not valid or not activated, today's lookups used up, OMDb not reachable). `GET /ratings/status` (administrators only) feeds it.
+
 ## 1.83.0
 
 Update control. `GET /release?app=full|lite` (public) says which app build customers may be offered: `{on, code, required, paused}`. While `on`, the apps only offer
