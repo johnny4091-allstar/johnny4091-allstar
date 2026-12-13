@@ -402,6 +402,10 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.80.1
+
+**"Too many channel list requests" fixed.** A browser (and the iPhone app) gets its channel list and guide through the guide, and each person was allowed 40 of those an hour. Opening Live TV, pressing Try again, or scrolling the guide (which asks for what's on channel by channel) used them up, and then that person saw "We couldn't load the channels. Too many channel list requests" for the rest of the hour. Two changes: channel lists and guide answers are now kept for 90 seconds and shared between everyone, so the provider is asked once instead of once per person and per screen, and the limit is 1,200 an hour per person (a safety net against a stuck page, not something a normal viewer reaches). Restarting the guard also clears anyone who is blocked now.
+
 ## 1.80.0
 
 **Rotten Tomatoes critics scores.** Posters and the movie or show page can show a critics score with a fresh tomato (60% or more) or a splat. The app uses the critics rating Emby already has; for the rest it asks the guard (`GET /ratings?imdb=tt1,tt2`, up to 40 ids, signed-in customers). The guard asks OMDb once per title and keeps the answer: a score for 30 days, "no score" for 3 days. Put a free key from omdbapi.com in `config.json` as `"omdbApiKey"`; without it nothing is shown. `"omdbDailyLimit"` (default 900) stops lookups for the day before the free key's 1,000 is used; an OMDb "limit reached" or "invalid key" answer also stops them for the day. Admin → Playback has a "Rotten Tomatoes scores" switch (On by default) to turn them off for everyone. A title with no score shows only the star rating.
