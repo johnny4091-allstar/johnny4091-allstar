@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.79.0';
+const VERSION = '1.79.1';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -95,7 +95,7 @@ function loadConfig() {
     idleDeviceDays: 30, // a customer's device not used for this many days is signed out (0 = off)
     resellerWarningsMax: 3, resellerWarningDays: 90, // warnings that may be active at once, and how long one counts; one more suspends the reseller
     resellerTrialLinkPerIpPerDay: 3, // reseller trial links (guard 1.50.0): most trials from one internet address in a day
-    liveRelay: true, liveRelayPerUser: 3, liveRelayMax: 60, // Live TV in a web browser or the Windows app (guard 1.52.0): on or off, streams per person, streams in all
+    liveRelay: true, liveRelayPerUser: 4, liveRelayMax: 120, // Live TV in a web browser or the Windows app (guard 1.52.0): on or off, streams per person, streams in all
     requestsForResellerCustomers: false, // movie and show Requests (Seerr) for customers who belong to a reseller (guard 1.78.0): off unless this is true
     siteUrl: 'https://aurora-streaming.org', checkoutCurrency: 'USD', // paying on the account page (guard 1.77.0): where PayPal sends the customer back to, and the currency charged
     resellerRulesRequired: true, // a reseller must agree to the rules and regulations before changing anything
@@ -1247,9 +1247,12 @@ async function relayRoute(req, res, url, token) {
   // One person only holds a few streams at once; changing channel quickly closes the oldest instead of failing.
   let mine = null;
   if (kind === 'stream' && !signed) {
-    if (relay.total >= (Number(cfg.liveRelayMax) || 60)) return send(res, 503, { error: 'The server is busy with other viewers. Try again in a moment.' });
+    // Count the streams that are really open now (a running total can drift and then refuse everyone: guard 1.79.1).
+    let openNow = 0; for (const [uid, set] of relay.perUser) { if (!set.size) relay.perUser.delete(uid); else openNow += set.size; }
+    relay.total = openNow;
+    if (openNow >= (Number(cfg.liveRelayMax) || 120)) return send(res, 503, { error: 'The server is busy with other viewers. Try again in a moment.' });
     mine = relay.perUser.get(me.Id) || new Set(); relay.perUser.set(me.Id, mine);
-    while (mine.size >= (Number(cfg.liveRelayPerUser) || 3)) { const old = mine.values().next().value; mine.delete(old); try { old.destroy(); } catch { /* gone */ } }
+    while (mine.size >= (Number(cfg.liveRelayPerUser) || 4)) { const old = mine.values().next().value; mine.delete(old); try { old.destroy(); } catch { /* gone */ } }
   }
   let opened;
   try { opened = await relayOpen(target, headers, shared); }
@@ -1284,7 +1287,7 @@ async function relayRoute(req, res, url, token) {
     const head = { ...cors, 'Content-Type': ctype || 'video/mp2t' };
     for (const h of ['content-length', 'content-range', 'accept-ranges']) if (up.headers[h]) head[h.replace(/(^|-)(\w)/g, (m, a, b) => a + b.toUpperCase())] = up.headers[h];
     res.writeHead(status, head);
-    if (mine) { mine.add(res); relay.total++; res.on('close', () => { if (mine.delete(res)) relay.total = Math.max(0, relay.total - 1); }); }
+    if (mine) { mine.add(res); res.on('close', () => { mine.delete(res); }); }
     let idle = setTimeout(closeAll, 45000);
     up.on('data', () => { clearTimeout(idle); idle = setTimeout(closeAll, 45000); });
     const stop = () => clearTimeout(idle);
