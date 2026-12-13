@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.84.1';
+const VERSION = '1.84.2';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -2121,7 +2121,13 @@ function embyRequest(method, apiPath, opts) {
   const t0 = Date.now();
   return embyRequestRaw(method, apiPath, opts).then((r) => { const ms = Date.now() - t0; hlStat.embyOk = Date.now(); hlStat.embyMs = ms; if (ms > 5000) hlError('emby-slow', `${Math.round(ms / 1000)} seconds`); return r; }, (e) => {
     // A refused token (401, 403) or a missing item (404) is an ordinary answer, not a fault of Emby's.
-    if (!e.status) hlError('emby-down', String(e.message || e).slice(0, 80)); else if (e.status >= 500) hlError('emby-error', `answered ${e.status}`);
+    if (!e.status) hlError('emby-down', String(e.message || e).slice(0, 80)); else if (e.status >= 500) {
+      // Say which call Emby fails on (without ids or the query), most often first, so a repeating fault can be found.
+      const key = `${String(method).toUpperCase()} ${String(apiPath).split('?')[0].replace(/[0-9a-f]{32}/gi, '…').replace(/\/\d+(?=\/|$)/g, '/…')}`.slice(0, 80);
+      const m = hlStat.embyPaths || (hlStat.embyPaths = {}); m[key] = (m[key] || 0) + 1;
+      const top = Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${k} (${n})`).join(', ');
+      hlError('emby-error', `answered ${e.status}. Most often: ${top}`);
+    }
     throw e;
   });
 }
