@@ -402,6 +402,10 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.79.1
+
+**Live TV through the server no longer fills up and refuses everyone.** The guard counted the plain Live TV streams it passes on with a running total. When one person had more streams open than allowed (flipping through channels fast, or split screen), the oldest was closed but never taken off the total, so the total crept up until it reached the limit and the guard then answered "The server is busy with other viewers" to every viewer using Live TV through the server, until the guard was restarted. It now counts the streams that are really open each time, so the number cannot drift. The limits are also a little higher by default: 4 streams per person (was 3, so split screen with four channels no longer closes one) and 120 in all (was 60). If you set `liveRelayPerUser` or `liveRelayMax` in `config.json`, yours are kept.
+
 ## 1.79.0
 
 **Taking credits back from a sub-reseller.** A reseller could already send credits to a sub-reseller; now they can also take some back (`POST /reseller/subs/:id/take` with `{amount}`). The credits move from the sub-reseller back to the reseller who is taking them, never more than the sub-reseller has. It is written to both credit histories and to the audit log. In the reseller website panel, Sub-resellers → open one → type a number → Send credits or Take back credits. Only the reseller above a sub-reseller can do it; resellers cannot change credits on customers.
