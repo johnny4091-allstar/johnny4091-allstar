@@ -7258,7 +7258,7 @@
     });
   }
 
-  const ADMIN_TABS = [['overview', 'Overview'], ['channels', 'Channels'], ['problems', 'Playback problems'], ['feedback', 'Feedback'], ['livetv', 'Live TV'], ['requests', 'Requests'], ['users', 'Users'], ['plans', 'Plans'], ['reports', 'Channel reports'], ['playback', 'Playback'], ['updates', 'Updates'], ['library', 'Library'], ['activity', 'Activity'], ['devices', 'Devices & users'], ['logs', 'Server logs'], ['applog', 'App log'], ['usage', 'Usage'], ['sharing', 'Sharing'], ['server', 'Server health'], ['audit', 'Audit log'], ['sports', 'Sports'], ['radioov', 'Radio overview'], ['radio', 'Radio setup'], ['danger', 'Dangerous'], ['resellers', 'Resellers'], ['inbox', 'Inbox'], ['announce', 'Announcements'], ['support', 'Support'], ['maintenance', 'Maintenance mode']];
+  const ADMIN_TABS = [['overview', 'Overview'], ['channels', 'Channels'], ['problems', 'Playback problems'], ['feedback', 'Feedback'], ['livetv', 'Live TV'], ['requests', 'Requests'], ['users', 'Users'], ['plans', 'Plans'], ['reports', 'Channel reports'], ['playback', 'Playback'], ['updates', 'Updates'], ['library', 'Library'], ['activity', 'Activity'], ['devices', 'Devices & users'], ['logs', 'Server logs'], ['applog', 'App log'], ['usage', 'Usage'], ['sharing', 'Sharing'], ['guardhealth', 'Guard activity'], ['server', 'Server health'], ['audit', 'Audit log'], ['sports', 'Sports'], ['radioov', 'Radio overview'], ['radio', 'Radio setup'], ['danger', 'Dangerous'], ['resellers', 'Resellers'], ['inbox', 'Inbox'], ['announce', 'Announcements'], ['support', 'Support'], ['maintenance', 'Maintenance mode']];
   const DAY = 86400000;
 
   function timeAgo(date) {
@@ -7300,7 +7300,7 @@
       </div>`;
     const body = $('[data-admin-body]', page);
     $('[data-admin-refresh]', page).addEventListener('click', () => route());
-    ({ overview: adminOverview, channels: adminChannels, livetv: adminLiveTv, requests: adminRequests, activity: adminActivity, devices: adminDevices, logs: adminLogs, applog: adminAppLog, feedback: adminFeedback, updates: adminUpdates, library: adminLibrary, users: adminUsers, plans: adminPlans, playback: adminPlayback, reports: adminReports, problems: adminProblems, usage: adminUsage, sharing: adminSharing, server: adminServer, audit: adminAudit, sports: adminSports, radioov: adminRadioOverview, radio: adminRadio, danger: adminDanger, resellers: adminResellers, inbox: adminInbox, announce: adminAnnounce, support: adminSupport, maintenance: adminMaintenance })[tab](body, isCurrent);
+    ({ overview: adminOverview, channels: adminChannels, livetv: adminLiveTv, requests: adminRequests, activity: adminActivity, devices: adminDevices, logs: adminLogs, applog: adminAppLog, feedback: adminFeedback, updates: adminUpdates, library: adminLibrary, guardhealth: adminGuardHealth, users: adminUsers, plans: adminPlans, playback: adminPlayback, reports: adminReports, problems: adminProblems, usage: adminUsage, sharing: adminSharing, server: adminServer, audit: adminAudit, sports: adminSports, radioov: adminRadioOverview, radio: adminRadio, danger: adminDanger, resellers: adminResellers, inbox: adminInbox, announce: adminAnnounce, support: adminSupport, maintenance: adminMaintenance })[tab](body, isCurrent);
     if (ADMIN_SHELL) { bindAdminShell(page); return; }
     bindAdminMenu(page);
     autoFocus($('[data-admin-menu]', page));
@@ -13177,6 +13177,42 @@
     draw();
   }
 
+  // ----- Guard activity and health (guard 1.82.0): is the guard well, what is it doing, what went wrong -----
+  async function adminGuardHealth(body, isCurrent = () => true) {
+    let d, filter = 'all', timer = 0, opened = new Set();
+    const hm = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const day = (t) => { const x = new Date(t), n = new Date(); return x.toDateString() === n.toDateString() ? 'Today ' + hm(t) : x.toLocaleDateString([], { weekday: 'short' }) + ' ' + hm(t); };
+    const up = (s) => { const dd = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return dd ? `${dd} day${dd === 1 ? '' : 's'} ${h} hr` : h ? `${h} hr ${m} min` : `${m} min`; };
+    const cls = (l) => (l === 'ok' ? '' : l);
+    const paint = () => {
+      const errs = d.errors.filter((e) => filter === 'all' || (filter === 'fixed' ? e.fixed : filter === e.level && !e.fixed));
+      const headline = d.level === 'ok' ? 'All good' : d.level === 'warn' ? `Working, with ${d.warnings || 'a few'} thing${d.warnings === 1 ? '' : 's'} to look at` : 'Needs you';
+      body.innerHTML = `<section class="admin-card gh-hero"><div class="gh-big"><span class="gh-dot ${cls(d.level)}" aria-hidden="true"></span><div><strong>${esc(headline)}</strong><div class="muted">Guard ${esc(d.version)} · running ${esc(up(d.uptime))}</div></div></div>
+        <div class="gh-stat"><b>${d.watching}</b><span>watching now</span></div><div class="gh-stat"><b>${d.relayOpen}</b><span>Live TV streams through the server</span></div><div class="gh-stat"><b>${d.needsYou}</b><span>problems need you</span></div><div class="gh-stat"><b>${d.fixedWeek}</b><span>fixed by itself this week</span></div></section>
+        <div class="gh-cols"><section class="admin-card"><h2>Checks <small>Run each time this opens</small></h2>${d.checks.map((c) => `<div class="gh-check"><span class="gh-dot sm ${cls(c.level)}"></span><div><b>${esc(c.name)}</b><div class="muted">${esc(c.detail)}</div></div><span class="muted">${esc(c.value)}</span></div>`).join('')}</section>
+        <section class="admin-card"><h2>What it is doing <small>Newest first</small></h2><div class="gh-feed">${d.events.length ? d.events.map((e) => `<div class="gh-ev"><time>${esc(hm(e.at))}</time><div><span class="pill ${e.level === 'bad' ? 'bad' : e.level === 'warn' ? 'warn' : 'good'}">${e.level === 'bad' ? 'Blocked' : e.level === 'warn' ? 'Note' : e.level === 'fix' ? 'Fixed' : 'OK'}</span> <b>${esc(e.title)}</b><div class="muted">${esc(e.text)}</div></div></div>`).join('') : '<p class="muted">Nothing has happened since the Guard started.</p>'}</div></section></div>
+        <section class="admin-card"><h2>Error center <small>Problems from the last 7 days, one line for each kind</small></h2>
+          <div class="tab-bar" data-gh-tabs>${[['all', 'All'], ['bad', 'Needs you'], ['warn', 'Worth a look'], ['fixed', 'Fixed']].map(([v, t]) => `<button type="button" class="tab${filter === v ? ' active' : ''}" data-gh-tab="${v}">${t}</button>`).join('')}</div>
+          ${errs.length ? errs.map((e) => `<details class="gh-err" data-code="${esc(e.code)}"${opened.has(e.code) ? ' open' : ''}><summary><div><span class="pill ${e.fixed ? 'good' : e.level === 'bad' ? 'bad' : 'warn'}">${e.fixed ? 'Fixed' : e.level === 'bad' ? 'Needs you' : 'Worth a look'}</span> <b>${esc(e.what)}</b><div class="muted">First ${esc(day(e.first))} · last ${esc(day(e.last))}</div></div><div class="gh-count">${e.n}<small>times</small></div></summary>
+            <div class="gh-body"><h3>What happened</h3><p>${esc(e.cause)}</p><h3>What to do</h3><p>${esc(e.fix)}</p><div class="m-actions"><button class="btn btn-gray" data-gh-copy>Copy report for support</button><button class="btn btn-gray" data-gh-hide>Hide this one</button><span class="muted" data-gh-said></span></div></div></details>`).join('') : '<p class="muted" style="padding:12px 0">Nothing here. All clear.</p>'}</section>`;
+    };
+    const load = async () => { d = await guard('/guard-health'); if (isCurrent()) { paint(); clearTimeout(timer); timer = setTimeout(() => { if (isCurrent() && !body.querySelector('details[open]')) load().catch(() => {}); else if (isCurrent()) timer = setTimeout(() => load().catch(() => {}), 15000); }, 15000); } };
+    body.innerHTML = '<div class="spinner"></div>';
+    try { await load(); } catch (e) { body.innerHTML = `<section class="admin-card"><h2>Guard activity</h2><p class="muted">${e.status === 404 ? 'Update Aurora Guard to 1.82.0 to use this.' : esc(e.message)}</p></section>`; return; }
+    body.addEventListener('toggle', (e) => { const dt = e.target.closest?.('details[data-code]'); if (dt) { if (dt.open) opened.add(dt.dataset.code); else opened.delete(dt.dataset.code); } }, true);
+    body.addEventListener('click', async (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      try {
+        if (b.matches('[data-gh-tab]')) { filter = b.dataset.ghTab; paint(); }
+        else if (b.matches('[data-gh-copy]')) {
+          const row = b.closest('[data-code]'), er = d.errors.find((x) => x.code === row.dataset.code);
+          const text = `Aurora Guard ${d.version}\n${er.what}\nSeen ${er.n} times, ${day(er.first)} to ${day(er.last)}\n${er.cause}`;
+          const said = $('[data-gh-said]', row);
+          try { await navigator.clipboard.writeText(text); said.textContent = 'Copied'; } catch { said.textContent = 'Select the text to copy it'; }
+        } else if (b.matches('[data-gh-hide]')) { const row = b.closest('[data-code]'); await guard(`/guard-health/errors/${encodeURIComponent(row.dataset.code)}/hide`, { method: 'POST', body: {} }); await load(); }
+      } catch (err) { toast(err.message, 3000); }
+    });
+  }
   // ----- Library fixer (guard 1.81.0): fixes missing pictures and messy titles by itself, every night -----
   async function adminLibrary(body, isCurrent = () => true) {
     let d, tab = 'all', timer = 0;

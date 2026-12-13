@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.81.1';
+const VERSION = '1.82.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -1023,6 +1023,7 @@ async function fulfilOrder(o, r, by) {
   creditEntry(r, -cost, (o.newAccount ? 'New customer: ' : 'Renewed ') + plan.name, by, { customer: rec.name, plan: plan.id });
   store.payments = [{ id: crypto.randomBytes(5).toString('hex'), reseller: r.id, userId: o.userId, name: rec.name, at: Date.now(), amount: o.price, paid: true, method: o.method === 'paypal' ? 'PayPal' : (CHECKOUT_MANUAL.find((m) => m.id === o.method) || {}).name || o.method, note: o.captureId ? `PayPal ${o.captureId}` : 'Paid on the account page', plan: plan.name }, ...(store.payments || [])].slice(0, 5000);
   o.status = 'done'; o.doneAt = Date.now(); o.expires = rec.expires; o.message = '';
+  hlNote('ok', 'Payment', `${rec.name} paid $${o.price} (${o.method === 'paypal' ? 'PayPal' : o.method}) for ${plan.name}. Account on until ${rec.expires}`);
   recordAction({ type: o.newAccount ? 'plan' : 'extended', userId: o.userId, name: rec.name, why: `paid on the account page (${o.method}): ${plan.name}, now ends ${rec.expires}` });
   recordAudit(by, `${o.newAccount ? 'Started' : 'Renewed'} ${rec.name} on ${plan.name} from an account page payment (${cost} credits)`);
   saveStore();
@@ -1257,7 +1258,7 @@ async function relayRoute(req, res, url, token) {
   if (!signed) {
     if (!listed && !(relay.learned.get(key) > Date.now())) return send(res, 403, { error: 'That address does not belong to one of your TV providers.' });
     if (kind === 'list') { const hit = relayCacheGet(target); if (hit) return relaySendList(req, res, cors, hit.body, hit.ctype); } // an answer from the last 90 seconds costs nothing
-    if (kind === 'list' && overLimit('relay-list', me.Id, 1200, 3600000)) return send(res, 429, { error: 'Too many channel list requests. Please wait a while.' });
+    if (kind === 'list' && overLimit('relay-list', me.Id, 1200, 3600000)) { hlError('relay-list-limit'); return send(res, 429, { error: 'Too many channel list requests. Please wait a while.' }); }
     if (kind === 'stream' && overLimit('relay-start', me.Id, 400, 3600000)) return send(res, 429, { error: 'Too many channel changes. Please wait a moment.' });
   }
   const ua = String(url.searchParams.get('ua') || '').replace(/[^\x20-\x7E]/g, '').slice(0, 120) || 'VLC/3.0.20 LibVLC/3.0.20';
@@ -1269,18 +1270,19 @@ async function relayRoute(req, res, url, token) {
     // Count the streams that are really open now (a running total can drift and then refuse everyone: guard 1.79.1).
     let openNow = 0; for (const [uid, set] of relay.perUser) { if (!set.size) relay.perUser.delete(uid); else openNow += set.size; }
     relay.total = openNow;
-    if (openNow >= (Number(cfg.liveRelayMax) || 120)) return send(res, 503, { error: 'The server is busy with other viewers. Try again in a moment.' });
+    if (openNow >= (Number(cfg.liveRelayMax) || 120)) { hlError('relay-busy', `${openNow} streams open`); return send(res, 503, { error: 'The server is busy with other viewers. Try again in a moment.' }); }
     mine = relay.perUser.get(me.Id) || new Set(); relay.perUser.set(me.Id, mine);
-    while (mine.size >= (Number(cfg.liveRelayPerUser) || 4)) { const old = mine.values().next().value; mine.delete(old); try { old.destroy(); } catch { /* gone */ } }
+    while (mine.size >= (Number(cfg.liveRelayPerUser) || 4)) { const old = mine.values().next().value; mine.delete(old); try { old.destroy(); } catch { /* gone */ } hlNote('warn', 'Live TV stream closed', `${me.Name} had more than ${Number(cfg.liveRelayPerUser) || 4} channels open (split screen or quick flipping); the oldest was closed`); }
   }
   let opened;
   try { opened = await relayOpen(target, headers, shared); }
-  catch (e) { return send(res, e.relayStatus || 502, { error: e.relayStatus ? e.message : `Could not reach the TV provider (${e.message || 'no answer'}).` }); }
+  catch (e) { if (!e.relayStatus) { hlProvider(false); hlError('provider-down', String(e.message || '').slice(0, 80)); } return send(res, e.relayStatus || 502, { error: e.relayStatus ? e.message : `Could not reach the TV provider (${e.message || 'no answer'}).` }); }
   const { up, rq } = opened, status = up.statusCode || 502, ctype = String(up.headers['content-type'] || '');
   const closeAll = () => { try { up.destroy(); } catch { /* gone */ } try { rq.destroy(); } catch { /* gone */ } };
   res.on('close', closeAll);
   try {
-    if (status >= 400) { up.resume(); return send(res, status === 404 ? 404 : 502, { error: `The TV provider answered ${status}.` }); }
+    if (status >= 400) { hlProviderStatus(status); up.resume(); return send(res, status === 404 ? 404 : 502, { error: `The TV provider answered ${status}.` }); }
+    hlProvider(true);
     const isHls = /mpegurl/i.test(ctype) || /\.m3u8$/i.test(new URL(opened.url).pathname);
     if (kind === 'list' || kind === 'img' || (kind === 'stream' && isHls)) {
       const max = kind === 'list' ? 80 * 1024 * 1024 : kind === 'img' ? 3 * 1024 * 1024 : 4 * 1024 * 1024;
@@ -1354,9 +1356,9 @@ async function rtLookup(imdb) {
   const r = await plainRequest(`${base}?i=${encodeURIComponent(imdb)}&apikey=${encodeURIComponent(cfg.omdbApiKey)}`, { timeoutMs: 8000 });
   let j = null; try { j = JSON.parse(r.text); } catch { /* not JSON */ }
   st.lastAt = Date.now();
-  if (r.status === 401 || (j && /invalid api key/i.test(j.Error || ''))) { st.stopped = today; st.lastError = 'OMDb says the API key is not valid. A free key has to be activated first: click the link in the activation email from OMDb, then restart the guard.'; log('Rotten Tomatoes: OMDb refused the API key. Check "omdbApiKey" in config.json.'); return undefined; }
-  if (j && /limit/i.test(j.Error || '')) { st.stopped = today; st.lastError = "OMDb says today's lookups are used up. It tries again tomorrow."; return undefined; }
-  if (!r.status || r.status >= 500) { st.lastError = `The guard could not reach OMDb (${r.error || 'it answered ' + r.status}). Check this PC's internet.`; return undefined; } // not now: ask again later
+  if (r.status === 401 || (j && /invalid api key/i.test(j.Error || ''))) { st.stopped = today; hlError('omdb-key'); st.lastError = 'OMDb says the API key is not valid. A free key has to be activated first: click the link in the activation email from OMDb, then restart the guard.'; log('Rotten Tomatoes: OMDb refused the API key. Check "omdbApiKey" in config.json.'); return undefined; }
+  if (j && /limit/i.test(j.Error || '')) { st.stopped = today; hlError('omdb-limit'); st.lastError = "OMDb says today's lookups are used up. It tries again tomorrow."; return undefined; }
+  if (!r.status || r.status >= 500) { hlError('omdb-down'); st.lastError = `The guard could not reach OMDb (${r.error || 'it answered ' + r.status}). Check this PC's internet.`; return undefined; } // not now: ask again later
   st.lastError = ''; st.lastOkAt = Date.now();
   return rtFromOmdb(j);
 }
@@ -1482,6 +1484,8 @@ async function libFixRun(manual) {
     const keys = Object.keys(st.tried); if (keys.length > 5000) for (const k of keys.sort((a, b) => st.tried[a].at - st.tried[b].at).slice(0, keys.length - 4000)) delete st.tried[k];
     saveStore();
     log('Library fixer:', items.length, 'checked,', fixed, 'fixed,', left, 'left alone,', failed, 'failed');
+    hlNote(failed ? 'warn' : 'ok', 'Library fixer', `Checked ${items.length} titles, fixed ${fixed}, left ${left} alone${failed ? `, Emby would not do ${failed}` : ''}`);
+    if (failed) hlError('libfix-failed', `${failed} titles`);
     if (st.tell && (left || failed)) sendAlert('Aurora: library fixer', `${fixed} fixed, ${left} left alone${failed ? `, ${failed} Emby would not do` : ''}. See Admin, Library.`, false);
     return { ok: true, ...st.last };
   } catch (e) {
@@ -1754,6 +1758,7 @@ function acctFail(name) {
   if (f.n >= Math.max(2, Number(cfg.loginLockTries) || 5)) {
     f.n = 0; f.until = Date.now() + Math.max(1, Number(cfg.loginLockMinutes) || 15) * 60000;
     recordAudit('Guard', `Locked the website sign-in for ${String(name).slice(0, 40)} for ${cfg.loginLockMinutes} minutes after ${cfg.loginLockTries} wrong passwords`);
+    hlNote('bad', 'Sign-in blocked', `Too many wrong passwords for "${String(name).slice(0, 40)}". Locked for ${cfg.loginLockMinutes} minutes`);
   }
   acctFails.set(k, f);
   if (acctFails.size > 5000) for (const [key, v] of acctFails) if (v.until < Date.now() && Date.now() - v.at > 3600000) acctFails.delete(key);
@@ -1984,7 +1989,89 @@ const isExpired = (rec) => !!rec?.expires && Date.now() > new Date(rec.expires +
 const limitOf = (userId) => Math.max(1, Number(store.users[userId]?.limit) || cfg.defaultLimit);
 
 // ---------- Emby ----------
-function embyRequest(method, apiPath, { token = cfg.apiKey, body, query } = {}) {
+// ---------- Guard activity and health (guard 1.82.0) ----------
+// What the guard is doing and what has gone wrong, in plain words: a short list of events, problems grouped by kind (one fault is one line,
+// with how often it happened and what to do), and checks worked out on demand. Problems are kept for 7 days; they survive a restart.
+const HL_START = Date.now();
+const HL_CATALOG = {
+  'emby-down': { level: 'bad', what: 'The Guard could not reach Emby', cause: 'Emby did not answer: it may be stopped or restarting, or the address in config.json is wrong.', fix: 'Check Emby is running on the server. If it moved, update "embyUrl" in config.json.' },
+  'emby-error': { level: 'warn', what: 'Emby answered with an error', cause: 'Emby had a problem of its own while answering the Guard.', fix: 'It usually clears itself. If it keeps coming back, restart Emby.' },
+  'emby-slow': { level: 'warn', what: 'Emby was slow to answer', cause: 'Emby took more than 5 seconds to answer. That is common while it scans the library or converts video.', fix: 'Nothing needed. If it happens in the evening, move library scans to the night.' },
+  'relay-busy': { level: 'bad', what: 'Live TV through the server refused viewers', cause: 'More streams were open than the limit allows (liveRelayMax), so new viewers were told the server was busy.', fix: 'Raise "liveRelayMax" in config.json if your internet can carry more. Before Guard 1.79.1 the count could also drift up by mistake.', fixedIn: '1.79.1' },
+  'relay-list-limit': { level: 'warn', what: 'A viewer asked for too many channel lists', cause: 'One person sent more channel-list requests in an hour than the limit allows, so Live TV stopped loading for them.', fix: 'Before Guard 1.80.1 the limit was 40 an hour and normal use could reach it. Update the Guard.', fixedIn: '1.80.1' },
+  'provider-limit': { level: 'bad', what: 'The TV provider says too many connections', cause: 'The provider answered 458 or 429: your plan with them allows fewer connections than were in use.', fix: 'Check how many connections your provider plan allows. Shared channel lists (Guard 1.80.1) use fewer.' },
+  'provider-refused': { level: 'bad', what: 'The TV provider refused the Guard', cause: 'The provider answered 401 or 403: the login may have expired, been changed, or the Guard\'s address is blocked.', fix: 'Check the provider login in Admin → Live TV, and that your subscription is current.' },
+  'provider-error': { level: 'warn', what: 'The TV provider had a problem', cause: 'The provider answered with an error (404 or a server error), so a channel or list did not load.', fix: 'Usually the provider\'s side and short. If it lasts, tell the provider.' },
+  'provider-down': { level: 'bad', what: 'The Guard could not reach the TV provider', cause: 'The provider did not answer from this PC: it may be down, or this PC\'s internet may be.', fix: 'Open the provider\'s address from this PC to see. If only this PC cannot reach it, check the router and internet.' },
+  'omdb-key': { level: 'warn', what: 'Rotten Tomatoes: the OMDb key is not valid', cause: 'OMDb says the key is not valid yet. A free key must be activated from the link in OMDb\'s email.', fix: 'Click the activation link, then restart the Guard.' },
+  'omdb-limit': { level: 'warn', what: 'Rotten Tomatoes: lookups used up for today', cause: 'OMDb\'s free key allows 1,000 a day and they are used.', fix: 'Nothing needed. It carries on tomorrow.' },
+  'omdb-down': { level: 'warn', what: 'The Guard could not reach OMDb', cause: 'Rotten Tomatoes scores could not be looked up from this PC.', fix: 'Check this PC\'s internet. Scores come back by themselves.' },
+  'libfix-failed': { level: 'warn', what: 'The library fixer could not do some titles', cause: 'Emby refused or failed while the fixer worked on some titles.', fix: 'Look in Admin → Library for which. Nothing was changed on those.' },
+  'paypal-failed': { level: 'warn', what: 'PayPal could not be started for a customer', cause: 'PayPal did not accept the request: the reseller\'s keys may be wrong or PayPal was busy.', fix: 'Ask the reseller to check their PayPal keys in their panel (Settings).' },
+};
+const hlState = () => store.health || (store.health = { errors: {}, events: [], fixedByDay: {} });
+const hlVersionGE = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) > (y[i] || 0)) return true; if ((x[i] || 0) < (y[i] || 0)) return false; } return true; };
+let hlDirty = false;
+function hlSave() { if (hlDirty) return; hlDirty = true; setTimeout(() => { hlDirty = false; try { saveStore(); } catch { /* next time */ } }, 30000).unref(); }
+// level: ok | warn | bad | fix (something the guard put right by itself)
+function hlNote(level, title, text) {
+  const h = hlState(); h.events.unshift({ at: Date.now(), level, title: String(title).slice(0, 80), text: String(text || '').slice(0, 220) }); if (h.events.length > 150) h.events.length = 150;
+  if (level === 'fix') { const d = localDay(new Date()); h.fixedByDay[d] = (h.fixedByDay[d] || 0) + 1; for (const k of Object.keys(h.fixedByDay)) if (k < localDay(new Date(Date.now() - 8 * 86400000))) delete h.fixedByDay[k]; }
+  hlSave();
+}
+function hlError(code, detail) {
+  const h = hlState(), now = Date.now(), c = HL_CATALOG[code]; if (!c) return;
+  const e = h.errors[code] || (h.errors[code] = { n: 0, first: now, hidden: false });
+  e.n++; e.last = now; if (detail) e.detail = String(detail).slice(0, 200);
+  hlSave();
+  if (c.level === 'bad' && now - (e.alertedAt || 0) > 6 * 3600000) { e.alertedAt = now; try { sendAlert(`Aurora: ${c.what}`, `${c.cause}\n${c.fix}`, true); } catch { /* alerts are best effort */ } }
+}
+const hlStat = { providerOk: 0, providerFail: 0, providerAt: 0, embyOk: 0, embyMs: 0, embyFailAt: 0 };
+function hlProvider(ok) { const now = Date.now(); if (now - hlStat.providerAt > 600000) { hlStat.providerOk = 0; hlStat.providerFail = 0; } hlStat.providerAt = now; if (ok) hlStat.providerOk++; else hlStat.providerFail++; }
+function hlProviderStatus(status) { hlProvider(false); hlError(status === 458 || status === 429 ? 'provider-limit' : status === 401 || status === 403 ? 'provider-refused' : 'provider-error', `answered ${status}`); }
+const hlWord = (n) => `${n} time${n === 1 ? '' : 's'}`;
+function hlErrorList() {
+  const h = hlState(), cut = Date.now() - 7 * 86400000, out = [];
+  for (const [code, e] of Object.entries(h.errors)) {
+    if (e.last < cut) { delete h.errors[code]; continue; }
+    const c = HL_CATALOG[code]; if (!c || e.hidden) continue;
+    const fixed = !!(c.fixedIn && hlVersionGE(VERSION, c.fixedIn) && e.last < HL_START);
+    out.push({ code, level: c.level, what: c.what, cause: c.cause + (e.detail ? ` (${e.detail})` : ''), fix: c.fix, n: e.n, first: e.first, last: e.last, fixed });
+  }
+  return out.sort((a, b) => (a.fixed - b.fixed) || (a.level === b.level ? b.last - a.last : a.level === 'bad' ? -1 : 1));
+}
+async function hlChecks() {
+  const checks = [], add = (level, name, detail, value) => checks.push({ level, name, detail, value });
+  let t0 = Date.now();
+  try { await embyRequestRaw('GET', '/System/Info/Public'); const ms = Date.now() - t0; add(ms > 5000 ? 'warn' : 'ok', 'Emby', `Answering in ${ms} ms`, ms > 5000 ? 'Slow' : 'Online'); }
+  catch (e) { add('bad', 'Emby', `Not answering (${String(e.message || e).slice(0, 60)})`, 'Offline'); }
+  const pt = hlStat.providerOk + hlStat.providerFail;
+  if (!pt || Date.now() - hlStat.providerAt > 600000) add('ok', 'TV provider', 'No Live TV through the server in the last 10 minutes', 'Idle');
+  else add(hlStat.providerFail > hlStat.providerOk ? 'bad' : hlStat.providerFail ? 'warn' : 'ok', 'TV provider', `${hlStat.providerOk} of ${pt} requests answered in the last 10 minutes`, hlStat.providerFail > hlStat.providerOk ? 'Trouble' : hlStat.providerFail ? 'Some failed' : 'Online');
+  let open = 0; for (const set of relay.perUser.values()) open += set.size;
+  const max = Number(cfg.liveRelayMax) || 120;
+  add(open >= max ? 'bad' : open >= max * 0.7 ? 'warn' : 'ok', 'Live TV through the server', `${open} streams open of ${max} allowed`, Math.round(100 * open / max) + '%');
+  const rt = rtStatus();
+  add(!rt.hasKey ? 'warn' : rt.lastError ? 'warn' : 'ok', 'Rotten Tomatoes (OMDb)', !rt.hasKey ? 'No "omdbApiKey" in config.json yet' : rt.lastError ? rt.lastError : `${rt.usedToday} of ${rt.limit} lookups used today`, !rt.hasKey ? 'No key' : rt.lastError ? 'Problem' : rt.lastOkAt ? 'Working' : 'Waiting');
+  const lf = lfState();
+  add('ok', 'Library fixer', lf.on ? (lf.last ? `Last check: ${lf.last.fixed} fixed, ${lf.last.left} left alone` : 'On, has not run yet') : 'Switched off', lf.on ? 'On' : 'Off');
+  if (updateInfo && updateInfo.latest && !hlVersionGE(VERSION, updateInfo.latest)) add('warn', 'Guard update', `${updateInfo.latest} is out. You are on ${VERSION}`, 'Update');
+  else add('ok', 'Guard update', `You are on the newest version (${VERSION})`, 'Current');
+  try { const sf = fs.statfsSync(cfg.dataDir), free = Number(sf.bavail) * Number(sf.bsize), gb = free / 1073741824; add(gb < 1 ? 'bad' : gb < 5 ? 'warn' : 'ok', 'Disk space', `${gb.toFixed(0)} GB free where the Guard keeps its data`, gb < 5 ? 'Low' : 'Plenty'); } catch { /* old Node: no check */ }
+  try { const st = fs.statSync(STORE_FILE); add('ok', 'Saved data', `Saved ${Math.max(0, Math.round((Date.now() - st.mtimeMs) / 1000))} seconds ago, ${(st.size / 1048576).toFixed(1)} MB`, 'Safe'); } catch { add('warn', 'Saved data', 'The data file could not be read', 'Check'); }
+  return checks;
+}
+async function healthView() {
+  const checks = await hlChecks(), errors = hlErrorList(), h = hlState();
+  let watching = 0; try { watching = activeByUser(await sessionsShared()).size; } catch { /* Emby busy */ }
+  let open = 0; for (const set of relay.perUser.values()) open += set.size;
+  const needs = errors.filter((e) => e.level === 'bad' && !e.fixed && Date.now() - e.last < 3600000).length;
+  const level = checks.some((c) => c.level === 'bad') || needs ? 'bad' : checks.some((c) => c.level === 'warn') ? 'warn' : 'ok';
+  const week = Object.values(h.fixedByDay).reduce((n, v) => n + v, 0);
+  return { version: VERSION, uptime: Math.round(process.uptime()), level, watching, relayOpen: open, needsYou: needs, fixedWeek: week, warnings: checks.filter((c) => c.level === 'warn').length,
+    checks, errors, events: h.events.slice(0, 60) };
+}
+function embyRequestRaw(method, apiPath, { token = cfg.apiKey, body, query } = {}) {
   const url = new URL(cfg.embyUrl + apiPath);
   for (const [k, v] of Object.entries(query || {})) if (v !== undefined && v !== null) url.searchParams.set(k, v);
   const lib = url.protocol === 'https:' ? https : http;
@@ -2014,6 +2101,14 @@ function embyRequest(method, apiPath, { token = cfg.apiKey, body, query } = {}) 
     req.on('error', reject);
     if (data) req.write(data);
     req.end();
+  });
+}
+function embyRequest(method, apiPath, opts) {
+  const t0 = Date.now();
+  return embyRequestRaw(method, apiPath, opts).then((r) => { const ms = Date.now() - t0; hlStat.embyOk = Date.now(); hlStat.embyMs = ms; if (ms > 5000) hlError('emby-slow', `${Math.round(ms / 1000)} seconds`); return r; }, (e) => {
+    // A refused token (401, 403) or a missing item (404) is an ordinary answer, not a fault of Emby's.
+    if (!e.status) hlError('emby-down', String(e.message || e).slice(0, 80)); else if (e.status >= 500) hlError('emby-error', `answered ${e.status}`);
+    throw e;
   });
 }
 const emby = (method, apiPath, opts) => embyRequest(method, apiPath, opts);
@@ -2819,6 +2914,7 @@ async function enforce(onlyUserId) {
           await emby('DELETE', `/Videos/ActiveEncodings?DeviceId=${encodeURIComponent(sess.DeviceId)}&PlaySessionId=${encodeURIComponent(playSession)}`).catch(() => {});
         }
         staleCleared.add(key);
+        hlNote('fix', 'Ended a stuck playing session', `${item.Name || 'A title'} for ${user.Name}: no sign of life for ${Math.round(quiet / 60000)} minutes`);
         log('Cleared a playback that went quiet:', item.Name || 'a title', 'for', user.Name, 'on', sess.DeviceName || 'a device', `(${Math.round(quiet / 60000)} minutes without a sign of life)`);
         actions++;
       }
@@ -4275,7 +4371,7 @@ async function handle(req, res) {
     const finish = async (o) => {
       if (method.id === 'paypal') {
         const pp = await paypalCreate(r, o, full, code);
-        if (pp.error) { o.status = 'failed'; o.message = pp.error; await dropUnpaidAccount(o); saveStore(); log('PayPal order for', r.name, 'failed:', pp.error); return send(res, 502, { error: 'PayPal could not be started right now. Please try again, or pick another way to pay.' }); }
+        if (pp.error) { hlError('paypal-failed', String(pp.error).slice(0, 100)); o.status = 'failed'; o.message = pp.error; await dropUnpaidAccount(o); saveStore(); log('PayPal order for', r.name, 'failed:', pp.error); return send(res, 502, { error: 'PayPal could not be started right now. Please try again, or pick another way to pay.' }); }
         o.ppOrderId = pp.id; saveStore();
         return send(res, 200, { ok: true, orderId: o.id, approveUrl: pp.url });
       }
@@ -6044,6 +6140,10 @@ async function handle(req, res) {
   }
   // Why movies and shows get converted (guard 1.76.0): minutes by reason, device and format. Admins only.
   if (url.pathname === '/ratings/status' && req.method === 'GET') return send(res, 200, rtStatus());
+  // Guard activity and health (guard 1.82.0): administrators only.
+  if (url.pathname === '/guard-health' && req.method === 'GET') return send(res, 200, await healthView());
+  const hh = url.pathname.match(/^\/guard-health\/errors\/([\w-]{1,40})\/hide$/);
+  if (hh && req.method === 'POST') { const e = hlState().errors[hh[1]]; if (!e) return send(res, 404, { error: 'No such problem.' }); e.hidden = true; saveStore(); return send(res, 200, { ok: true }); }
   // The library fixer (guard 1.81.0): status, settings, run now, undo.
   if (url.pathname === '/libfix' && req.method === 'GET') return send(res, 200, libFixView());
   if (url.pathname === '/libfix' && req.method === 'PUT') {
