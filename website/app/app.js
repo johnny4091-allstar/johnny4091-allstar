@@ -1545,7 +1545,7 @@
     const ids = [...rtQueue].slice(0, 40); rtQueue = new Set([...rtQueue].slice(40));
     if (!ids.length) return;
     try {
-      const r = await guard('/ratings', { params: { imdb: ids.join(',') }, quick: true });
+      const r = await guard('/ratings', { params: { userId: state.userId, imdb: ids.join(',') }, quick: true });
       if (r.enabled === false) { rtOff = true; return; }
       for (const id of ids) { if (id in (r.ratings || {})) { rtCache.set(id, r.ratings[id]); rtPaint(id); } }
     } catch { /* the scores simply do not show */ }
