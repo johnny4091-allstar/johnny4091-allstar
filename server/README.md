@@ -402,6 +402,10 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.84.2
+
+The "Emby answered with an error" entry in Guard activity now names the calls Emby fails on (most often first, without ids), so a repeating fault can be traced.
+
 ## 1.84.1
 
 `GET /release/builds` (admin) gives the app builds from GitHub, cached for 5 minutes. Admin → Updates uses it, so the list no longer fails when GitHub's allowance for a phone's internet address runs out.
