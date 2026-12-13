@@ -2547,3 +2547,11 @@ html.adminshell #page { padding: 0 !important; }
 .ck-swatches { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .ck-sw { width: 34px; height: 34px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; padding: 0; }
 .ck-sw[aria-pressed="true"] { border-color: #fff; box-shadow: 0 0 0 2px rgba(255, 255, 255, .5); }
+
+/* Rotten Tomatoes critics scores on posters and on the movie or show page */
+.pr-rt { display: inline-flex; align-items: center; gap: .2rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--fg, #fff); }
+.pr-rt[hidden] { display: none; }
+.pr-rt svg { width: .95rem; height: .95rem; flex: none; } .pr-rt b { font-weight: 700; }
+.tv .pr-rt svg { width: 1.1rem; height: 1.1rem; }
+.rt-meta { display: inline-flex; align-items: center; gap: .35rem; font-weight: 700; } .rt-meta[hidden] { display: none; }
+.rt-meta svg { width: 1.3rem; height: 1.3rem; flex: none; } .rt-meta small { font-weight: 500; opacity: .75; }

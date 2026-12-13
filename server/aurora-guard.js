@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.79.1';
+const VERSION = '1.80.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -96,6 +96,7 @@ function loadConfig() {
     resellerWarningsMax: 3, resellerWarningDays: 90, // warnings that may be active at once, and how long one counts; one more suspends the reseller
     resellerTrialLinkPerIpPerDay: 3, // reseller trial links (guard 1.50.0): most trials from one internet address in a day
     liveRelay: true, liveRelayPerUser: 4, liveRelayMax: 120, // Live TV in a web browser or the Windows app (guard 1.52.0): on or off, streams per person, streams in all
+    omdbApiKey: '', omdbDailyLimit: 900, // Rotten Tomatoes critics scores (guard 1.80.0): a free key from omdbapi.com, and the most lookups a day (the free key allows 1000)
     requestsForResellerCustomers: false, // movie and show Requests (Seerr) for customers who belong to a reseller (guard 1.78.0): off unless this is true
     siteUrl: 'https://aurora-streaming.org', checkoutCurrency: 'USD', // paying on the account page (guard 1.77.0): where PayPal sends the customer back to, and the currency charged
     resellerRulesRequired: true, // a reseller must agree to the rules and regulations before changing anything
@@ -1318,6 +1319,48 @@ async function requestsBaseUrl() {
   return requestsRemote.url;
 }
 const seerrCall = (base, method, apiPath, body) => plainRequest(base + '/api/v1' + apiPath, { method, headers: { 'X-Api-Key': cfg.requestsApiKey }, body });
+// ---------- Rotten Tomatoes critics scores (guard 1.80.0) ----------
+// The app asks for the scores of the titles on screen by IMDb id. The guard asks OMDb (free key) once per title and remembers the answer:
+// a score for 30 days, "no score" for 3 days. A day's lookups are capped so a free key is never used up.
+const RT_HIT_MS = 30 * 86400000, RT_MISS_MS = 3 * 86400000;
+const rtStore = () => store.ratings || (store.ratings = { cache: {}, day: '', used: 0, stopped: '' });
+function rtFromOmdb(j) {
+  const r = ((j && j.Ratings) || []).find((x) => x && x.Source === 'Rotten Tomatoes');
+  const n = r ? parseInt(String(r.Value), 10) : NaN;
+  return Number.isFinite(n) && n >= 0 && n <= 100 ? n : null;
+}
+async function rtLookup(imdb) {
+  const st = rtStore(), today = localDay(new Date());
+  if (st.day !== today) { st.day = today; st.used = 0; st.stopped = ''; }
+  if (st.stopped === today || st.used >= (Number(cfg.omdbDailyLimit) || 900)) return undefined;
+  st.used++;
+  const base = process.env.AURORA_TEST_OMDB || 'https://www.omdbapi.com/';
+  const r = await plainRequest(`${base}?i=${encodeURIComponent(imdb)}&apikey=${encodeURIComponent(cfg.omdbApiKey)}`, { timeoutMs: 8000 });
+  let j = null; try { j = JSON.parse(r.text); } catch { /* not JSON */ }
+  if (r.status === 401 || (j && /invalid api key/i.test(j.Error || ''))) { st.stopped = today; log('Rotten Tomatoes: OMDb refused the API key. Check "omdbApiKey" in config.json.'); return undefined; }
+  if (j && /limit/i.test(j.Error || '')) { st.stopped = today; return undefined; }
+  if (!r.status || r.status >= 500) return undefined; // not now: ask again later
+  return rtFromOmdb(j);
+}
+// {imdb: score|null} for the ids asked about (undefined = not known yet).
+async function rtScores(ids) {
+  const st = rtStore(), now = Date.now(), out = {}, need = [];
+  for (const id of ids) {
+    const c = st.cache[id];
+    if (c && now - c.at < (c.rt == null ? RT_MISS_MS : RT_HIT_MS)) out[id] = c.rt; else need.push(id);
+  }
+  for (let i = 0; i < need.length; i += 4) {
+    await Promise.all(need.slice(i, i + 4).map(async (id) => {
+      const v = await rtLookup(id);
+      if (v === undefined) return;
+      st.cache[id] = { rt: v, at: Date.now() }; out[id] = v;
+    }));
+  }
+  const keys = Object.keys(st.cache);
+  if (keys.length > 20000) for (const k of keys.sort((a, b) => st.cache[a].at - st.cache[b].at).slice(0, keys.length - 18000)) delete st.cache[k];
+  if (need.length) { try { saveStore(); } catch { /* next time */ } }
+  return out;
+}
 // A reseller's customers have no Requests unless the guard is told otherwise: they are not imported into Seerr and the app hides the page.
 const requestsBlocked = (userId) => cfg.requestsForResellerCustomers !== true && !!(store.users[userId] && store.users[userId].reseller);
 const requestsState = () => store.requestsSync || (store.requestsSync = { done: {}, failed: {}, last: null });
@@ -4146,6 +4189,15 @@ async function handle(req, res) {
     if (!o || o.status !== 'created') return send(res, 200, { ok: true });
     o.status = 'cancelled'; await dropUnpaidAccount(o); saveStore();
     return send(res, 200, { ok: true });
+  }
+  // Rotten Tomatoes critics scores for the titles on screen (guard 1.80.0): ?imdb=tt1,tt2 (up to 40).
+  if (url.pathname === '/ratings' && req.method === 'GET') {
+    const me = await userOfToken(token, url.searchParams.get('userId'));
+    if (!me) return send(res, 401, { error: 'Not signed in' });
+    if (!cfg.omdbApiKey) return send(res, 200, { enabled: false, ratings: {} });
+    if (overLimit('ratings', me.Id, 120, 3600000)) return send(res, 429, { error: 'Too many tries. Please wait a while and try again.' });
+    const ids = [...new Set(String(url.searchParams.get('imdb') || '').split(',').map((x) => x.trim()).filter((x) => /^tt\d{6,10}$/.test(x)))].slice(0, 40);
+    return send(res, 200, { enabled: true, ratings: ids.length ? await rtScores(ids) : {} });
   }
   // A customer checks a coupon from their reseller before asking for a renewal (guard 1.51.0).
   if (url.pathname === '/coupon/check' && req.method === 'GET') {

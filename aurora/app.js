@@ -16,7 +16,7 @@
   // Letters and numbers for type-to-search. Older engines (Android 7 WebView) can't read \p{L} in a regex literal, so it is built here.
   const KEY_TEXT_RE = (() => { try { return new RegExp("[\\p{L}\\p{N} '&:.-]", 'u'); } catch { return /[A-Za-z0-9 '&:.-]/; } })();
   const TICKS_PER_SECOND = 10000000;
-  const ITEM_FIELDS = 'Overview,Genres,ProductionYear,OfficialRating,CommunityRating,RunTimeTicks,PrimaryImageAspectRatio,DateCreated';
+  const ITEM_FIELDS = 'Overview,Genres,ProductionYear,OfficialRating,CommunityRating,CriticRating,ProviderIds,RunTimeTicks,PrimaryImageAspectRatio,DateCreated';
   const IMAGE_PARAMS = { EnableImageTypes: 'Primary,Backdrop,Thumb,Logo', ImageTypeLimit: 1 };
 
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -1521,12 +1521,44 @@
     return card;
   }
 
+  // ----- Rotten Tomatoes critics scores (guard 1.80.0) -----
+  // The critics score Emby already has is used first; the rest are asked of the guard (by IMDb id, in small batches) and filled in as they arrive.
+  const rtCache = new Map(); // IMDb id -> score, or null when the title has none
+  let rtQueue = new Set(), rtTimer = 0, rtOff = false;
+  const rtEnabled = () => !rtOff && guardEnabled && !!state.userId && playbackCfg.rtScores !== 'off';
+  const RT_FRESH = '<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="18" r="11" fill="#ff5a3c"/><path d="M16 8c-1-3-4-4-6-3 2 0 3 1 3 3-3-1-5 0-6 2 3-1 5 0 6 1 1-1 2-2 3-3z" fill="#7fd06a"/></svg>';
+  const RT_ROTTEN = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 5l3 5 6-2-2 6 6 2-5 4 3 6-6-2-3 5-3-5-6 2 3-6-5-4 6-2-2-6 6 2z" fill="#7fd06a"/></svg>';
+  const rtImdb = (item) => (item && item.ProviderIds && (item.ProviderIds.Imdb || item.ProviderIds.imdb)) || '';
+  const rtScoreOf = (item) => { const v = Number(item && item.CriticRating); if (v > 0) return Math.round(v); const id = rtImdb(item); return id && rtCache.has(id) ? rtCache.get(id) : undefined; };
+  const rtBadge = (score, big) => (score == null ? '' : `${score >= 60 ? RT_FRESH : RT_ROTTEN}<b>${score}%</b>${big ? `<small>${score >= 60 ? 'Fresh' : 'Rotten'} · critics</small>` : ''}`);
+  function rtPaint(id) {
+    const score = rtCache.get(id);
+    $$(`[data-rt="${id}"]`).forEach((el) => { el.innerHTML = rtBadge(score, el.hasAttribute('data-rt-big')); el.hidden = score == null; if (score != null) el.title = 'Rotten Tomatoes critics score'; });
+  }
+  function rtWant(item) {
+    const id = rtImdb(item);
+    if (!id || !/^tt\d+$/.test(id) || !rtEnabled() || rtCache.has(id) || Number(item.CriticRating) > 0 || (item.Type !== 'Movie' && item.Type !== 'Series')) return;
+    rtQueue.add(id);
+    clearTimeout(rtTimer); rtTimer = setTimeout(rtFlush, 400);
+  }
+  async function rtFlush() {
+    const ids = [...rtQueue].slice(0, 40); rtQueue = new Set([...rtQueue].slice(40));
+    if (!ids.length) return;
+    try {
+      const r = await guard('/ratings', { params: { imdb: ids.join(',') }, quick: true });
+      if (r.enabled === false) { rtOff = true; return; }
+      for (const id of ids) { if (id in (r.ratings || {})) { rtCache.set(id, r.ratings[id]); rtPaint(id); } }
+    } catch { /* the scores simply do not show */ }
+    if (rtQueue.size) rtTimer = setTimeout(rtFlush, 400);
+  }
   // Under the year on the Movies and TV Shows grids: the star score (like 7.4) and the age rating (PG-13, TV-MA ...), when the title has them.
   function posterRating(item) {
     if (!item || item.Type === 'Episode') return '';
     const score = Number(item.CommunityRating) > 0 ? Number(item.CommunityRating).toFixed(1) : '';
-    if (!score && !item.OfficialRating) return '<div class="poster-rate" aria-hidden="true"></div>';
-    return `<div class="poster-rate">${score ? `<span class="pr-star" title="Rating ${score} out of 10">\u2605 ${score}</span>` : ''}${item.OfficialRating ? `<span class="pr-tag" title="Age rating">${esc(item.OfficialRating)}</span>` : ''}</div>`;
+    const rtId = rtImdb(item) || (Number(item.CriticRating) > 0 ? '~' + item.Id : ''), rt = rtScoreOf(item);
+    if (rtId && rt === undefined) rtWant(item);
+    if (!score && !item.OfficialRating && !rtId) return '<div class="poster-rate" aria-hidden="true"></div>';
+    return `<div class="poster-rate">${score ? `<span class="pr-star" title="Rating ${score} out of 10">\u2605 ${score}</span>` : ''}${rtId && rtEnabled() ? `<span class="pr-rt" data-rt="${esc(rtId)}"${rt == null ? ' hidden' : ' title="Rotten Tomatoes critics score"'}>${rtBadge(rt, false)}</span>` : ''}${item.OfficialRating ? `<span class="pr-tag" title="Age rating">${esc(item.OfficialRating)}</span>` : ''}</div>`;
   }
 
   function createPoster(item) {
@@ -2105,6 +2137,7 @@
           <div>
             <div class="meta">
               ${match ? `<span class="match">${match}% Rating</span>` : ''}
+              ${rtWant(item) || ''}${(rtImdb(item) || Number(item.CriticRating) > 0) && rtEnabled() ? `<span class="rt-meta" data-rt-big data-rt="${esc(rtImdb(item) || '~' + item.Id)}"${rtScoreOf(item) == null ? ' hidden' : ''}>${rtBadge(rtScoreOf(item), true)}</span>` : ''}
               ${item.ProductionYear ? `<span>${item.ProductionYear}</span>` : ''}
               ${item.OfficialRating ? `<span class="rating">${esc(item.OfficialRating)}</span>` : ''}
               ${isSeries ? (item.ChildCount ? `<span>${item.ChildCount} Season${item.ChildCount > 1 ? 's' : ''}</span>` : '') : `<span>${formatRuntime(item.RunTimeTicks)}</span>`}
@@ -12460,6 +12493,7 @@
           [['', "Customer's choice"], ['on', 'Required']], cfg.appLock)}
         ${sel('asIs', 'Play as they are', "Converting needs your server's ffmpeg to start in time; when it can't, a video never starts. 'Shows and movies' sends every file untouched (no converting, no limit; a customer on a slow line may buffer). 'Each device decides' plays shows as they are, and any device whose conversions fail twice stops asking for them for 6 hours. 'Let Aurora convert' is the old behaviour. Applies to the Android apps and the iPhone app.",
           [['', 'Each device decides (shows as they are)'], ['all', 'Shows and movies as they are'], ['off', 'Let Aurora convert when it helps']], cfg.asIs || '')}
+        ${sel('rtScores', 'Rotten Tomatoes scores', 'Shows the critics score (a fresh tomato or a splat) on posters and on a movie or show page. The scores come from OMDb, so Aurora Guard needs an "omdbApiKey" in config.json (free at omdbapi.com).', [['', 'On'], ['off', 'Off']], cfg.rtScores || '')}
         ${sel('downloads', 'Offline downloads (Android app)', 'Lets customers save movies and shows on their phone to watch without internet. Downloads use your server\'s upload bandwidth once per title. Off removes the Download button and deletes saved downloads the next time Aurora opens.',
           [['', 'On'], ['off', 'Off']], cfg.downloads || '')}
         ${sel('seasonal', 'Seasonal logo', "Holiday decorations on the Aurora logo (top bar, sign-in and the opening screen). 'Customer's choice' follows the calendar and lets each customer turn it off in Settings. Pick a holiday to show that look to everyone now, or Off to switch it off for all customers.",
@@ -12523,7 +12557,7 @@
     };
     const pick = (id) => $(`[data-pb="${id}"]`, body).value;
     $('[data-save]', body).addEventListener('click', () => {
-      const value = { liveBuffer: pick('liveBuffer'), maxQuality: Number(pick('maxQuality')) || 0, stallSeconds: Number(pick('stallSeconds')) || 0, appLock: pick('appLock'), player: pick('player'), asIs: pick('asIs'), downloads: pick('downloads'), seasonal: pick('seasonal'), liveVia: pick('liveVia'), t: Date.now() };
+      const value = { liveBuffer: pick('liveBuffer'), maxQuality: Number(pick('maxQuality')) || 0, stallSeconds: Number(pick('stallSeconds')) || 0, appLock: pick('appLock'), player: pick('player'), asIs: pick('asIs'), rtScores: pick('rtScores'), downloads: pick('downloads'), seasonal: pick('seasonal'), liveVia: pick('liveVia'), t: Date.now() };
       save(value, 'Playback settings saved.');
     });
     $('[data-reset]', body).addEventListener('click', () => save(null, 'Customers choose again.'));
