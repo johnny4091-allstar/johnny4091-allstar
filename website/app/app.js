@@ -13360,7 +13360,9 @@
       });
       if (!res.ok) throw new Error(res.status);
       const installed = nativeApp.getVersionCode();
-      const ctl = await releaseControl();
+      // Admins always see the newest build, so they can try it before pressing Send. (Remembered, because the check can run before the account has loaded.)
+      if (state.user) store.set('ef.updAdmin', state.user.Policy?.IsAdministrator === true || isAdmin() ? '1' : '0');
+      const ctl = store.get('ef.updAdmin') === '1' ? {} : await releaseControl();
       if (ctl.paused) return { status: 'current' };
       const newer = (await res.json())
         .filter((rel) => !rel.draft && !rel.prerelease && UPDATE_TAG_RE.test(rel.tag_name || ''))
