@@ -14518,7 +14518,7 @@
     if (player.isLive) {
       const prog = player.item?.CurrentProgram;
       $('#osd-time').textContent = prog ? `${prog.Name} · ${timeRange(prog)}` : '';
-    } else if (!player.dragging) $('#osd-seek').value = dur ? Math.round((cur / dur) * 1000) : 0;
+    } else if (!player.dragging) { const sk = $('#osd-seek'); sk.value = dur ? Math.round((cur / dur) * 1000) : 0; sk.style.setProperty('--p', (sk.value / 10) + '%'); }
     if (!player.isLive) {
       $('#osd-time').textContent = `${formatClock(cur)} / ${formatClock(dur)}`;
       $('#osd-remaining').textContent = '-' + formatClock(dur - cur);
@@ -14551,39 +14551,54 @@
   // The CC button: shows whether subtitles are on, and opens the playback settings at the Subtitles list.
   function syncCc() {
     const b = $('#osd-cc');
-    if (b) { const on = player.subtitleIndex != null && player.subtitleIndex >= 0; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+    const streams = player.source?.MediaStreams || [];
+    const on = player.subtitleIndex != null && player.subtitleIndex >= 0;
+    if (b) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+    // The buttons say what is on now: Captions · English, Audio · English 5.1, Quality · Auto, Speed · 1x.
+    const short = (t) => String(t || '').replace(/\s*\(.*$/, '').replace(/\s+-\s+.*$/, '').slice(0, 22);
+    const set = (id, text) => { const l = $(`#${id} .osd-lbl`); if (l) l.textContent = text; };
+    const sub = on ? streams.find((x) => x.Type === 'Subtitle' && x.Index === player.subtitleIndex) : null;
+    const aud = streams.find((x) => x.Type === 'Audio' && x.Index === player.audioIndex) || streams.find((x) => x.Type === 'Audio' && x.IsDefault) || streams.find((x) => x.Type === 'Audio');
+    set('osd-cc', 'Captions · ' + (on ? short(sub?.DisplayLanguage || sub?.Language || sub?.DisplayTitle) || 'On' : 'Off'));
+    set('osd-audio', 'Audio' + (aud ? ' · ' + short(aud.DisplayLanguage || aud.Language || aud.DisplayTitle) : ''));
+    try { const q = qualityChoices().find((x) => x.bitrate === shownQuality()); set('osd-quality', 'Quality · ' + (q ? short(q.label) : 'Auto')); } catch { /* no quality list yet */ }
+    set('osd-speed', 'Speed · ' + (player.speed === 1 ? '1x' : player.speed + 'x'));
+    const sp = $('#osd-speed'); if (sp) sp.classList.toggle('hidden', !!player.isLive);
   }
-  function openTracks(focus) {
+  function openTracks(focus, tab) {
     const panel = $('#tracks-panel'), streams = player.source?.MediaStreams || [], video = $('#video');
     const audio = streams.filter((s) => s.Type === 'Audio');
     const subs = streams.filter((s) => s.Type === 'Subtitle');
     const opt = (attr, value, label, selected) =>
       `<button class="track-opt${selected ? ' selected' : ''}" data-${attr}="${value}">${selected ? '&#10003; ' : ''}${esc(label)}</button>`;
+    const curTab = tab === 'speed' && player.isLive ? 'audio' : (tab || (focus === 'sub' ? 'subs' : 'audio'));
     const nowPlaying = video.videoHeight ? `<p class="tracks-now">Now playing ${video.videoHeight >= 2000 ? '4K' : video.videoHeight + 'p'}</p>` : '';
     panel.innerHTML = `
       <h3 class="tracks-title">Playback settings</h3>
+      <div class="tp-tabs" role="tablist">${[['audio', 'Audio'], ['subs', 'Subtitles'], ['quality', 'Quality'], ...(player.isLive ? [] : [['speed', 'Speed']])].map(([k, l]) => `<button type="button" role="tab" class="tp-tab${k === curTab ? ' on' : ''}" data-tptab="${k}">${l}</button>`).join('')}</div>
       <div class="tracks-cols">
-        <div class="tracks-col"><h4>Language</h4>
+        <div class="tracks-col" data-col="audio"><h4>Language</h4>
           ${audio.length ? audio.map((s) => opt('audio', s.Index, s.DisplayTitle || s.Language || `Track ${s.Index}`, s.Index === player.audioIndex)).join('') : '<p>Default</p>'}
         </div>
-        <div class="tracks-col"><h4>Subtitles</h4>
+        <div class="tracks-col" data-col="subs"><h4>Subtitles</h4>
           ${opt('sub', -1, 'Off', player.subtitleIndex == null || player.subtitleIndex < 0)}
           ${subs.map((s) => opt('sub', s.Index, s.DisplayTitle || s.Language || `Subtitle ${s.Index}`, s.Index === player.subtitleIndex)).join('')}
           ${player.isLive || !guardEnabled ? '' : '<button class="track-opt" data-subfind="1">Find subtitles online…</button>'}
         </div>
-        ${player.isLive ? '' : `<div class="tracks-col"><h4>Speed</h4>
+        ${player.isLive ? '' : `<div class="tracks-col" data-col="speed"><h4>Speed</h4>
           ${SPEED_OPTIONS.map((r) => opt('speed', r, speedLabel(r), r === player.speed)).join('')}
         </div>`}
-        <div class="tracks-col"><h4>Resolution</h4>
+        <div class="tracks-col" data-col="quality"><h4>Resolution</h4>
           ${qualityChoices().map((q) => opt('quality', q.bitrate, q.label, q.bitrate === shownQuality())).join('')}
           ${nowPlaying}
         </div>
       </div>`;
+    panel.dataset.tab = curTab;
     panel.classList.remove('hidden');
     $('#player').classList.remove('idle');
     clearTimeout(player.idleTimer);
     const want = focus === 'sub' ? $('[data-sub].selected', panel) : null;
-    focusEl(want || $('.track-opt.selected', panel) || $('.track-opt', panel));
+    focusEl(want || $(`.tracks-col[data-col="${curTab}"] .track-opt.selected`, panel) || $(`.tracks-col[data-col="${curTab}"] .track-opt`, panel) || $('.track-opt.selected', panel) || $('.track-opt', panel));
     if (want) { try { want.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch { /* old engine */ } }
     syncCc();
   }
@@ -14600,6 +14615,7 @@
     if (panel.classList.contains('hidden')) return;
     panel.classList.add('hidden');
     wakeOsd();
+    syncCc();
     if (nav.on) focusEl($('#osd-tracks'));
   }
 
@@ -14713,6 +14729,9 @@
     $('#mv-close').addEventListener('click', () => closePlayer());
     $('#osd-tracks').addEventListener('click', () => openTracks());
     $('#osd-cc').addEventListener('click', () => openTracks('sub'));
+    $('#osd-audio').addEventListener('click', () => openTracks(null, 'audio'));
+    $('#osd-quality').addEventListener('click', () => openTracks(null, 'quality'));
+    $('#osd-speed').addEventListener('click', () => openTracks(null, 'speed'));
     $('#skip-intro').addEventListener('click', () => {
       if (player.intro) seekTo(player.intro.end);
       else if (player.fallbackSkip) { player.fallbackDone = true; seekTo(Math.min($('#video').currentTime + FALLBACK_SKIP_S, ($('#video').duration || Infinity) - 5)); $('#skip-intro').classList.add('hidden'); }
@@ -14722,11 +14741,19 @@
       else el.requestFullscreen?.().catch(() => {});
     });
     $('#tracks-panel').addEventListener('click', (e) => {
+      const tb = e.target.closest('[data-tptab]');
+      if (tb) {
+        const panel = $('#tracks-panel');
+        panel.dataset.tab = tb.dataset.tptab;
+        $$('.tp-tab', panel).forEach((x) => x.classList.toggle('on', x === tb));
+        return;
+      }
       const btn = e.target.closest('.track-opt');
       if (btn) onTrackChoice(btn);
     });
     seek.addEventListener('input', () => {
       player.dragging = true;
+      seek.style.setProperty('--p', (seek.value / 10) + '%');
       const dur = mediaDuration();
       $('#osd-time').textContent = `${formatClock((seek.value / 1000) * dur)} / ${formatClock(dur)}`;
     });

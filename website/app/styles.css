@@ -2800,3 +2800,62 @@ html.tv .remote-hints { display: flex; flex-wrap: wrap; justify-content: center;
 .remote-hints .rh b { min-width: 2.2rem; height: 1.9rem; padding: 0 .7rem; border-radius: 999px; background: rgba(255, 255, 255, .15); color: #fff; display: inline-grid; place-items: center; font: 800 .8rem var(--font-h, sans-serif); }
 html.tv .live-page { padding-bottom: 4.5rem; }
 html.tv .tm-grid.guide { height: calc(100vh - 290px); }
+
+/* ---- Player, built like the design preview ---- */
+.tp-tabs { display: none; }
+.osd-lblbtn { display: none; }
+html.nl .player-top { padding: 1.2rem 1.75rem; background: linear-gradient(to bottom, rgba(4, 7, 20, .78), transparent); }
+html.nl .player-top .icon-btn { width: 46px; height: 46px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .22); background: rgba(6, 10, 24, .5); display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+html.nl .player-top .icon-btn svg { width: 24px; height: 24px; }
+html.nl .player-title { font-family: var(--font-h); font-weight: 700; font-size: 1.3rem; }
+/* The whole bar covers the picture so the big buttons can sit in the middle */
+html.nl .player-osd { top: 0; padding: 0; display: flex; flex-direction: column; justify-content: flex-end; pointer-events: none; background: linear-gradient(180deg, transparent 52%, rgba(4, 7, 20, .92)); }
+html.nl .player-osd > * { pointer-events: auto; }
+html.nl .osd-seek-row { padding: 0 1.75rem; gap: 1rem; }
+html.nl .osd-buttons { padding: .8rem 1.75rem 1.5rem; flex-wrap: wrap; gap: .55rem; }
+html.nl .osd-btn { border-radius: 999px; }
+html.nl #osd-seek { -webkit-appearance: none; appearance: none; height: 8px; border-radius: 8px; --p: 0%; background: linear-gradient(90deg, #2ad4d0, #7a5cff) 0 / var(--p) 100% no-repeat, rgba(255, 255, 255, .22); outline-offset: 6px; }
+html.nl #osd-seek::-webkit-slider-runnable-track { height: 8px; background: transparent; }
+html.nl #osd-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; margin-top: -6px; border-radius: 50%; background: #fff; box-shadow: 0 0 18px rgba(42, 212, 208, .95); }
+html.nl #osd-seek::-moz-range-track { height: 8px; background: transparent; }
+html.nl #osd-seek::-moz-range-thumb { width: 20px; height: 20px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 18px rgba(42, 212, 208, .95); }
+/* Big Pause and Play in the middle, ten seconds either side */
+html.nl #osd-play, html.nl #osd-back10, html.nl #osd-fwd10 { position: absolute; top: 50%; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .22); background: rgba(6, 10, 24, .5); }
+html.nl #osd-play { left: 50%; width: 92px; height: 92px; margin: -46px 0 0 -46px; border: 0; background: linear-gradient(135deg, #2ad4d0, #4f7bff 60%, #7a5cff); color: #04101f; box-shadow: 0 0 60px rgba(79, 123, 255, .75); }
+html.nl #osd-play svg { width: 36px; height: 36px; }
+html.nl #osd-back10, html.nl #osd-fwd10 { width: 62px; height: 62px; margin-top: -31px; }
+html.nl #osd-back10 { left: calc(50% - 150px); } html.nl #osd-fwd10 { left: calc(50% + 88px); }
+html.nl #osd-back10 svg, html.nl #osd-fwd10 svg { width: 30px; height: 30px; }
+html.nl #osd-play:hover { filter: brightness(1.08); background: linear-gradient(135deg, #2ad4d0, #4f7bff 60%, #7a5cff); }
+/* Labelled buttons: Captions, Audio, Quality, Speed, Episodes, Next episode */
+html.nl .osd-lblbtn { display: inline-flex; }
+html.nl .osd-lblbtn.hidden { display: none; }
+html.nl #osd-cc, html.nl #osd-audio, html.nl #osd-quality, html.nl #osd-speed, html.nl #player-next { height: 40px; padding: 0 1rem; border: 1px solid rgba(255, 255, 255, .2); background: rgba(6, 10, 24, .55); font-size: .85rem; font-weight: 600; gap: .5rem; }
+html.nl #osd-cc svg { width: 18px; height: 18px; }
+html.nl #osd-cc.on { border-color: rgba(42, 212, 208, .7); }
+html.nl #osd-tracks { display: none; }
+html.nl #player-next { background: rgba(255, 255, 255, .16); }
+html.nl .skip-intro { right: 1.75rem; bottom: 9.5rem; border-radius: 999px; padding: .7rem 1.5rem; font-family: var(--font-h); font-weight: 800; }
+@media (max-width: 700px) { html.nl #osd-play { width: 72px; height: 72px; margin: -36px 0 0 -36px; } html.nl #osd-back10 { left: calc(50% - 120px); } html.nl #osd-fwd10 { left: calc(50% + 58px); } html.nl #osd-back10, html.nl #osd-fwd10 { width: 52px; height: 52px; margin-top: -26px; } }
+/* Audio and subtitles: a sheet on the side with tabs, so the film stays in view */
+html.nl .tracks-panel { top: 1.5rem; bottom: 1.5rem; right: 1.5rem; width: min(400px, calc(100% - 3rem)); max-height: none; padding: 1.1rem; border-radius: 28px; background: rgba(16, 24, 56, .94); border: 1px solid var(--nl-edge); box-shadow: 0 24px 70px rgba(0, 0, 0, .6); overflow-y: auto; }
+html.nl .tracks-title { display: none; }
+html.nl .tp-tabs { display: flex; padding: 4px; border-radius: 24px; background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .1); margin-bottom: .9rem; }
+html.nl .tp-tab { flex: 1; height: 38px; border: 0; border-radius: 19px; background: none; color: #c9d2f5; font: 700 .8rem var(--font-h); cursor: pointer; }
+html.nl .tp-tab.on { background: var(--accent-grad); color: #04101f; font-weight: 800; }
+html.nl .tracks-cols { display: block; }
+html.nl .tracks-col { display: none; min-width: 0; }
+html.nl .tracks-panel[data-tab="audio"] .tracks-col[data-col="audio"], html.nl .tracks-panel[data-tab="subs"] .tracks-col[data-col="subs"], html.nl .tracks-panel[data-tab="quality"] .tracks-col[data-col="quality"], html.nl .tracks-panel[data-tab="speed"] .tracks-col[data-col="speed"] { display: block; }
+html.nl .tracks-col h4 { display: none; }
+html.nl .track-opt { display: flex; align-items: center; width: 100%; min-height: 54px; padding: 0 1rem; margin-bottom: .35rem; border-radius: 16px; font-size: .95rem; color: #e3e8ff; text-align: left; }
+html.nl .track-opt.selected { background: rgba(79, 123, 255, .22); border: 1px solid rgba(122, 152, 255, .55); color: #fff; }
+.kbd-nav .tp-tab:focus { outline: 3px solid #fff; outline-offset: 2px; }
+/* Up next card */
+html.nl .up-next { border-radius: 26px; background: rgba(16, 24, 56, .94); border: 1px solid var(--nl-edge); box-shadow: 0 24px 70px rgba(0, 0, 0, .6); width: min(460px, calc(100% - 3rem)); right: 1.75rem; bottom: 9.5rem; }
+html.nl .up-next-img { border-radius: 14px; }
+html.nl .up-next-label { color: #2ad4d0; letter-spacing: .1em; }
+html.nl .up-next-text strong { font-family: var(--font-h); font-weight: 800; }
+html.nl .up-next-actions .btn { border-radius: 999px; padding: .65rem 1.1rem; }
+html.nl .up-next-actions .btn-white { background: var(--accent-grad); color: #04101f; font-family: var(--font-h); font-weight: 800; }
+html.nl #osd-cc { order: 1; } html.nl #osd-audio { order: 2; } html.nl #osd-quality { order: 3; } html.nl #osd-speed { order: 4; }
+html.nl .osd-buttons .osd-spacer { order: 5; } html.nl #player-next { order: 6; } html.nl #osd-fullscreen { order: 7; } html.nl #osd-time { margin-right: .6rem; }
