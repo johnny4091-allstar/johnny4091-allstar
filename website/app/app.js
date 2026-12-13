@@ -733,7 +733,7 @@
   }
 
   function getItem(id) {
-    return api(userPath(`/Items/${id}`), { params: { Fields: ITEM_FIELDS + ',People,Studios,Taglines,ChildCount,RemoteTrailers' } });
+    return api(userPath(`/Items/${id}`), { params: { Fields: ITEM_FIELDS + ',People,Studios,Taglines,ChildCount,RemoteTrailers,MediaSources' } });
   }
 
   function imageUrl(id, type, { tag, maxWidth, maxHeight, index } = {}) {
@@ -2018,7 +2018,7 @@
     if ($('#modal').classList.contains('hidden')) return;
     $('#modal').classList.add('hidden');
     document.body.style.overflow = '';
-    $('#modal .modal-box')?.classList.remove('upd-box', 'upl-box', 'su-box', 'sp-box'); // the narrower, modern look of the update window and the setup
+    $('#modal .modal-box')?.classList.remove('upd-box', 'upl-box', 'su-box', 'sp-box', 'mv-box'); // the narrower, modern look of the update window and the setup
     restoreFocus('modal');
   }
 
@@ -2087,6 +2087,7 @@
     content.innerHTML = '<div class="spinner" style="margin:6rem auto"></div>';
     modal.classList.remove('hidden');
     modal.scrollTop = 0;
+    $('#modal .modal-box')?.classList.add('mv-box');
     document.body.style.overflow = 'hidden';
 
     let item;
@@ -2119,10 +2120,35 @@
     const match = item.CommunityRating ? Math.round(item.CommunityRating * 10) : null;
     const resumeTicks = item.UserData?.PlaybackPositionTicks || 0;
 
+    // What the file holds: picture quality, and the audio and subtitle languages, for the chips and the Details card.
+    const mstreams = item.MediaSources?.[0]?.MediaStreams || item.MediaStreams || [];
+    const vstream = mstreams.find((m) => m.Type === 'Video');
+    const quality = vstream ? ((vstream.Width || 0) >= 3000 ? '4K' : (vstream.Width || 0) >= 1900 ? 'HD' : '') + (/hdr|dolby/i.test(vstream.VideoRangeType || vstream.VideoRange || '') ? ' HDR' : '') : '';
+    const langs = (type) => [...new Set(mstreams.filter((m) => m.Type === type).map((m) => m.DisplayLanguage || m.Language).filter(Boolean))].slice(0, 5);
+    const cast = (item.People || []).filter((p) => p.Type === 'Actor').slice(0, 10);
+    const initials = (n) => String(n || '?').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
+    const castHtml = cast.length ? `<div class="m-section-head mv-head"><h3>Cast</h3></div><div class="mv-cast">${cast.map((p, i) => {
+      const img = p.PrimaryImageTag ? imageUrl(p.Id, 'Primary', { tag: p.PrimaryImageTag, maxWidth: 200 }) : '';
+      return `<div class="mv-p"><i style="${img ? `background-image:url('${esc(img)}')` : `--k:${(i * 47 + 200) % 360}`}">${img ? '' : esc(initials(p.Name))}</i><span>${esc(p.Name)}</span></div>`;
+    }).join('')}</div>` : '';
+    const detail = (k, v) => (v && v.length ? `<div class="mv-dl"><em>${k}</em><span>${esc(Array.isArray(v) ? v.join(', ') : v)}</span></div>` : '');
     content.innerHTML = `
       <div class="m-hero" style="background-image:url('${esc(backdropImage(item, Math.min(1280, SCREEN_W)))}')">
         <div class="m-hero-content">
+          <div class="mv-kicker">${isSeries ? 'TV SHOW' : 'MOVIE'}${item.Genres?.length ? ' \u00b7 ' + esc(item.Genres.slice(0, 2).join(' \u00b7 ').toUpperCase()) : ''}</div>
           ${logo ? `<img class="hero-logo" src="${esc(logo)}" alt="${esc(item.Name)}">` : `<h2>${esc(item.Name)}</h2>`}
+          <div class="meta">
+            ${item.ProductionYear ? `<span>${item.ProductionYear}</span>` : ''}
+            ${isSeries ? (item.ChildCount ? `<span>${item.ChildCount} Season${item.ChildCount > 1 ? 's' : ''}</span>` : '') : (item.RunTimeTicks ? `<span>${formatRuntime(item.RunTimeTicks)}</span>` : '')}
+            ${item.OfficialRating ? `<span class="rating">${esc(item.OfficialRating)}</span>` : ''}
+            ${quality ? `<span class="mv-q">${esc(quality)}</span>` : ''}
+          </div>
+          <div class="meta mv-scores">
+            ${rtWant(item) || ''}${(rtImdb(item) || Number(item.CriticRating) > 0) && rtEnabled() ? `<span class="rt-meta" data-rt-big data-rt="${esc(rtImdb(item) || '~' + item.Id)}"${rtScoreOf(item) == null ? ' hidden' : ''}>${rtBadge(rtScoreOf(item), true)}</span>` : ''}
+            ${match ? `<span class="match">${match}% Rating</span>` : ''}
+          </div>
+          ${item.Taglines?.[0] ? `<p class="overview" style="font-weight:600;margin-bottom:.4rem">${esc(item.Taglines[0])}</p>` : ''}
+          <p class="overview">${esc(item.Overview || '')}</p>
           <div class="m-actions">
             <button class="btn btn-white" data-act="play">${ICONS.play} <span>${resumeTicks ? 'Resume' : 'Play'}</span></button>
             ${resumeTicks ? `<button class="btn btn-gray" data-act="restart">Start Over</button>` : ''}
@@ -2136,25 +2162,11 @@
       </div>
       <div class="m-body">
         <div class="m-grid">
-          <div>
-            <div class="meta">
-              ${match ? `<span class="match">${match}% Rating</span>` : ''}
-              ${rtWant(item) || ''}${(rtImdb(item) || Number(item.CriticRating) > 0) && rtEnabled() ? `<span class="rt-meta" data-rt-big data-rt="${esc(rtImdb(item) || '~' + item.Id)}"${rtScoreOf(item) == null ? ' hidden' : ''}>${rtBadge(rtScoreOf(item), true)}</span>` : ''}
-              ${item.ProductionYear ? `<span>${item.ProductionYear}</span>` : ''}
-              ${item.OfficialRating ? `<span class="rating">${esc(item.OfficialRating)}</span>` : ''}
-              ${isSeries ? (item.ChildCount ? `<span>${item.ChildCount} Season${item.ChildCount > 1 ? 's' : ''}</span>` : '') : `<span>${formatRuntime(item.RunTimeTicks)}</span>`}
-            </div>
-            ${item.Taglines?.[0] ? `<p class="overview" style="font-weight:600;margin-bottom:.6rem">${esc(item.Taglines[0])}</p>` : ''}
-            <p class="overview">${esc(item.Overview || '')}</p>
-          </div>
-          <div class="side-meta">
-            ${people.length ? `<div>Cast: <span>${esc(people.join(', '))}</span></div>` : ''}
-            ${directors.length ? `<div>Director: <span>${esc(directors.join(', '))}</span></div>` : ''}
-            ${item.Genres?.length ? `<div>Genres: <span>${esc(item.Genres.join(', '))}</span></div>` : ''}
-            ${item.Studios?.length ? `<div>Studio: <span>${esc(item.Studios.map((s) => s.Name).join(', '))}</span></div>` : ''}
+          <div>${castHtml}<div data-extra></div></div>
+          <div class="side-meta mv-details"><h3>Details</h3>
+            ${detail('Director', directors)}${detail('Genres', item.Genres)}${detail('Studio', (item.Studios || []).map((x) => x.Name))}${detail('Audio', langs('Audio'))}${detail('Subtitles', langs('Subtitle'))}
           </div>
         </div>
-        <div data-extra></div>
       </div>`;
 
     // Favorite / watched toggles
@@ -2236,7 +2248,7 @@
         <h3>Episodes</h3>
         <button class="btn btn-gray season-watched hidden" data-season-watched></button>
         ${seasons.length > 1
-          ? `<select>${seasons.map((s) => `<option value="${esc(s.Id)}"${s.Id === selected.Id ? ' selected' : ''}>${esc(s.Name)}</option>`).join('')}</select>`
+          ? `<select>${seasons.map((s) => `<option value="${esc(s.Id)}"${s.Id === selected.Id ? ' selected' : ''}>${esc(s.Name)}</option>`).join('')}</select><div class="mv-seasons" role="group" aria-label="Season">${seasons.map((s) => `<button type="button" class="mv-sn${s.Id === selected.Id ? ' on' : ''}" data-season="${esc(s.Id)}">${esc(s.Name)}</button>`).join('')}</div>`
           : `<span style="color:var(--muted)">${esc(selected.Name)}</span>`}
       </div>
       <div data-episodes></div>`;
@@ -2301,6 +2313,7 @@
       }
     };
     $('select', container)?.addEventListener('change', (e) => load(e.target.value));
+    $$('.mv-sn', container).forEach((b) => b.addEventListener('click', () => { $$('.mv-sn', container).forEach((x) => x.classList.toggle('on', x === b)); const sel = $('select', container); if (sel) sel.value = b.dataset.season; load(b.dataset.season); }));
     load(selected.Id);
   }
 

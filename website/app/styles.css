@@ -2800,3 +2800,39 @@ html.tv .remote-hints { display: flex; flex-wrap: wrap; justify-content: center;
 .remote-hints .rh b { min-width: 2.2rem; height: 1.9rem; padding: 0 .7rem; border-radius: 999px; background: rgba(255, 255, 255, .15); color: #fff; display: inline-grid; place-items: center; font: 800 .8rem var(--font-h, sans-serif); }
 html.tv .live-page { padding-bottom: 4.5rem; }
 html.tv .tm-grid.guide { height: calc(100vh - 290px); }
+
+/* ---- Movie and show page, built like the design preview ---- */
+html.nl .modal-box.mv-box { max-width: 1080px; }
+html.nl .mv-box .m-hero { aspect-ratio: auto; min-height: 540px; display: flex; align-items: flex-end; background-position: right top; }
+html.nl .mv-box .m-hero::after { background: linear-gradient(100deg, var(--bg-2) 20%, rgba(12, 19, 48, .6) 50%, transparent 78%), linear-gradient(to top, var(--bg-2) 2%, transparent 42%); }
+html.nl .mv-box .m-hero-content { position: relative; left: auto; right: auto; bottom: auto; width: 100%; max-width: 720px; padding: 4.5rem 3rem 1.4rem; box-sizing: border-box; }
+.mv-kicker { display: none; }
+html.nl .mv-kicker { display: block; margin-bottom: .6rem; font: 700 .8rem var(--font); letter-spacing: .06em; color: var(--accent); }
+html.nl .mv-box .m-hero-content h2 { font-size: clamp(2.4rem, 5.4vw, 4rem); margin-bottom: .8rem; }
+html.nl .mv-box .meta { margin-bottom: .7rem; }
+html.nl .mv-box .hero-logo { margin-bottom: .8rem; }
+html.nl .mv-q { background: var(--accent-grad) !important; color: #04101f !important; border-color: transparent !important; font-weight: 800 !important; }
+html.nl .mv-scores:empty { display: none; }
+html.nl .mv-box .overview { max-width: 38rem; }
+html.nl .mv-box .m-actions { margin-top: 1.2rem; flex-wrap: wrap; }
+html.nl .mv-box .m-actions [data-act="play"] { padding: 1rem 2.6rem; font-size: 1.15rem; box-shadow: 0 12px 30px rgba(79, 123, 255, .5); }
+html.nl .mv-box .m-body { padding-top: 1rem; }
+html.nl .mv-box .m-grid { grid-template-columns: minmax(0, 1fr) 340px; gap: 2rem; align-items: start; }
+.mv-cast { display: flex; gap: .9rem; overflow-x: auto; padding-bottom: .4rem; scrollbar-width: none; }
+.mv-cast::-webkit-scrollbar { display: none; }
+.mv-p { flex: none; width: 72px; text-align: center; }
+.mv-p i { display: grid; place-items: center; width: 64px; height: 64px; margin: 0 auto; border-radius: 50%; background: hsl(var(--k, 220) 55% 38%) center / cover no-repeat; font: 800 1.05rem var(--font-h, var(--font)); font-style: normal; color: #fff; }
+.mv-p span { display: block; margin-top: .4rem; font-size: .72rem; color: #b8c3ee; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-head { margin: .2rem 0 .6rem; } .mv-head h3 { font-size: 1.1rem; }
+html.nl .mv-details { padding: 1rem 1.3rem 1.1rem; }
+html.nl .mv-details h3 { margin: 0 0 .5rem; font: 800 1rem var(--font-h, var(--font)); color: #fff; }
+html.nl .mv-dl { display: flex; justify-content: space-between; gap: 1rem; padding: .5rem 0; border-top: 1px solid rgba(255, 255, 255, .08); font-size: .85rem; }
+html.nl .mv-dl em { font-style: normal; color: #9fb0e6; flex: none; } html.nl .mv-dl span { text-align: right; color: #f1f4ff; font-weight: 600; }
+/* Seasons as buttons, episodes as cards */
+.mv-seasons { display: none; }
+html.nl .mv-seasons { display: flex; flex-wrap: wrap; gap: .5rem; }
+html.nl .m-section-head select { display: none; }
+html.nl .mv-sn { border: 1px solid var(--nl-edge); background: rgba(255, 255, 255, .07); color: #c9d2f5; border-radius: 999px; padding: .5rem 1.15rem; font: 700 .9rem var(--font-h, var(--font)); cursor: pointer; }
+html.nl .mv-sn.on { background: var(--accent-grad); color: #04101f; border-color: transparent; font-weight: 800; }
+.kbd-nav .mv-sn:focus { outline: 3px solid #fff; outline-offset: 2px; }
+@media (max-width: 800px) { html.nl .mv-box .m-grid { grid-template-columns: 1fr; } html.nl .mv-box .m-hero { min-height: 0; } html.nl .mv-box .m-hero-content { padding: 3rem 1.25rem 1rem; } }
