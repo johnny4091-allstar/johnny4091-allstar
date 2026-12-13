@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.84.3';
+const VERSION = '1.84.4';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -2687,7 +2687,8 @@ async function userByIdProvingOwnership(token, userId) {
 }
 async function lookupUser(token, userId) {
   try {
-    const me = await emby('GET', '/Users/Me', { token }).catch(async (e) => {
+    // embyRequestRaw, not emby(): this 500 is expected and handled just below, so it must not count as an Emby fault in Guard activity (guard 1.84.4).
+    const me = await embyRequestRaw('GET', '/Users/Me', { token }).catch(async (e) => {
       // Some Emby versions answer /Users/Me with a 500 for certain tokens (seen with Android TV boxes): ask by id instead.
       if (e.status === 404 || e.status === 400 || e.status >= 500) return userByIdProvingOwnership(token, userId);
       throw e;
