@@ -6538,7 +6538,7 @@
 
   // ---------- Settings ----------
   // Device settings live in this browser/app; language and subtitle choices are saved to the Emby account.
-  const PREF_DEFAULTS = { guidePreview: 'on', splashSound: 'on', liveStart: 'last', liveVia: window.AuroraIOS ? 'server' : 'direct', seasonalLogo: 'auto', autoplay: 'on', stillWatching: 'on', subSize: 'm', subBg: 'semi', subColor: 'white', subEdge: 'shadow', allowShots: 'off', player: 'aurora', liveBuffer: 'medium', appLock: 'off', showsAsIs: 'on', ffmpeg: 'on', skipGuess: 'on', theme: 'aurora', newLook: 'auto', menuSide: 'off', streamInfo: 'off', preferEnglish: 'on' };
+  const PREF_DEFAULTS = { guidePreview: 'on', splashSound: 'on', liveStart: 'last', liveVia: window.AuroraIOS ? 'server' : 'direct', seasonalLogo: 'auto', autoplay: 'on', stillWatching: 'on', subSize: 'm', subBg: 'semi', subColor: 'white', subEdge: 'shadow', allowShots: 'off', player: 'aurora', liveBuffer: 'medium', appLock: 'off', showsAsIs: 'on', ffmpeg: 'on', skipGuess: 'on', theme: 'aurora', menuSide: 'off', streamInfo: 'off', preferEnglish: 'on' };
   // Playback settings the admin set for everyone (Admin → Playback). A value set there wins over the viewer's own.
   const PLAYBACK_PREFS = 'aurora-playback';
   let playbackCfg = (() => { try { return JSON.parse(store.get('ef.playbackCfg') || '{}') || {}; } catch { return {}; } })();
@@ -6550,16 +6550,13 @@
 
   // ---------- Themes and the TV side menu (Settings > Appearance) ----------
   const THEMES = [['aurora', 'Aurora (blue and violet)', '#070c1c'], ['midnight', 'Midnight (black and silver)', '#000000'], ['ember', 'Ember (dark red and orange)', '#160a07'], ['emerald', 'Emerald (deep green)', '#061512']];
-  const NEW_LOOK_FOR_ALL = false;
   function applyTheme() {
     const t = THEMES.find((x) => x[0] === getPref('theme')) || THEMES[0];
     const root = document.documentElement;
     if (t[0] === 'aurora') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', t[0]);
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t[2]);
-    // The new look (Northern Lights): "auto" shows it to admins first. To turn it on for everyone, set NEW_LOOK_FOR_ALL to true.
-    // Customers can still pick Classic in Settings. The opening splash is never changed by it.
-    let nl = getPref('newLook') === 'on';
-    if (getPref('newLook') === 'auto') { try { nl = NEW_LOOK_FOR_ALL || isAdmin(); } catch { nl = NEW_LOOK_FOR_ALL; } }
+    // The new look (Northern Lights) is the look for everyone. It never changes the opening splash or the update screen.
+    const nl = true;
     root.classList.toggle('nl', nl);
   }
   const NAV_ICONS = {
@@ -6957,7 +6954,6 @@
       <section class="settings-section">
         <h2>Appearance <small>This device</small></h2>
         ${settingRow('Theme', 'The colours of the whole app. Pictures and posters keep their own colours.', selectHtml('theme', THEMES.map((t) => [t[0], t[1]]), getPref('theme')))}
-        ${settingRow('Look', 'The new look has glowing buttons, rounder pictures and a floating menu. Classic is the look you had before.', selectHtml('newLook', [['auto', 'Automatic'], ['on', 'New look'], ['off', 'Classic']], getPref('newLook')))}
         ${nav.tv ? settingRow('Menu', 'Put the menu in a slim bar down the left side, or along the top.', selectHtml('menuSide', [['off', 'Along the top'], ['on', 'Down the left side']], getPref('menuSide'))) : ''}
       </section>
       <section class="settings-section">
@@ -7043,7 +7039,6 @@
         case 'allowShots': setPref('allowShots', v); syncAppLock(); toast('Saved', 1500); break;
         case 'seasonalLogo': setPref('seasonalLogo', v); try { window.AuroraSeasonal?.apply(); } catch { /* plain logo */ } toast('Saved', 1500); break;
         case 'theme': setPref('theme', v); applyTheme(); toast('Saved', 1500); break;
-        case 'newLook': setPref('newLook', v); applyTheme(); toast('Saved', 1500); break;
         case 'menuSide': setPref('menuSide', v); applyMenuSide(); toast('Saved', 1500); break;
         default: setPref(sel.dataset.setting, v); applySubtitleStyle(); if (sel.dataset.setting === 'appLock') syncAppLock(); toast('Saved', 1500);
       }
