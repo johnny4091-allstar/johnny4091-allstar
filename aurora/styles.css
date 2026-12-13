@@ -2561,3 +2561,13 @@ html.adminshell #page { padding: 0 !important; }
 .lf-dot { width: 12px; height: 12px; border-radius: 50%; background: #4fe3c1; box-shadow: 0 0 0 4px rgba(79,227,193,.25); flex: none; }
 .lf-status.off .lf-dot { background: #ffc56b; box-shadow: 0 0 0 4px rgba(255,197,107,.25); }
 .lf-num b { display: block; font-size: 1.5rem; font-variant-numeric: tabular-nums; } .lf-num span { font-size: .78rem; color: var(--muted); }
+
+/* Update control (Admin → Updates) */
+.uc .uc-h { margin: 18px 0 4px; font-size: 16px; }
+.uc-rel { padding: 12px 0; border-top: 1px solid var(--line, rgba(255,255,255,.12)); }
+.uc-top { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.uc-notes { margin: 6px 0 0 18px; padding: 0; font-size: 14px; opacity: .8; }
+.uc-confirm { margin-top: 10px; padding: 12px 14px; border-radius: 10px; background: rgba(255,255,255,.06); }
+.uc-confirm.hidden { display: none; }
+.uc-req, .uc-pause { display: flex; gap: 8px; align-items: center; cursor: pointer; margin: 8px 0; }
+.uc-pause { margin: 12px 0 4px; }
