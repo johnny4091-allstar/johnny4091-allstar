@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.84.2';
+const VERSION = '1.84.3';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -1277,11 +1277,18 @@ async function relayRoute(req, res, url, token) {
   let opened;
   try { opened = await relayOpen(target, headers, shared); }
   catch (e) { if (!e.relayStatus) { hlProvider(false); hlError('provider-down', String(e.message || '').slice(0, 80)); } return send(res, e.relayStatus || 502, { error: e.relayStatus ? e.message : `Could not reach the TV provider (${e.message || 'no answer'}).` }); }
+  // A channel change closes the old stream and opens the new one at once, and some providers still count the old one for a moment and answer 458 or 429.
+  // Waiting a second and asking again clears most of those without the viewer seeing an error (guard 1.84.3).
+  if (kind === 'stream' && (opened.up.statusCode === 458 || opened.up.statusCode === 429)) {
+    try { opened.up.destroy(); opened.rq.destroy(); } catch { /* gone */ }
+    await new Promise((r) => setTimeout(r, 1500));
+    try { opened = await relayOpen(target, headers, shared); } catch (e) { return send(res, e.relayStatus || 502, { error: e.relayStatus ? e.message : `Could not reach the TV provider (${e.message || 'no answer'}).` }); }
+  }
   const { up, rq } = opened, status = up.statusCode || 502, ctype = String(up.headers['content-type'] || '');
   const closeAll = () => { try { up.destroy(); } catch { /* gone */ } try { rq.destroy(); } catch { /* gone */ } };
   res.on('close', closeAll);
   try {
-    if (status >= 400) { hlProviderStatus(status); up.resume(); return send(res, status === 404 ? 404 : 502, { error: `The TV provider answered ${status}.` }); }
+    if (status >= 400) { hlProviderStatus(status, kind); up.resume(); return send(res, status === 404 ? 404 : 502, { error: `The TV provider answered ${status}.` }); }
     hlProvider(true);
     const isHls = /mpegurl/i.test(ctype) || /\.m3u8$/i.test(new URL(opened.url).pathname);
     if (kind === 'list' || kind === 'img' || (kind === 'stream' && isHls)) {
@@ -2013,7 +2020,7 @@ const HL_CATALOG = {
   'emby-slow': { level: 'warn', what: 'Emby was slow to answer', cause: 'Emby took more than 5 seconds to answer. That is common while it scans the library or converts video.', fix: 'Nothing needed. If it happens in the evening, move library scans to the night.' },
   'relay-busy': { level: 'bad', what: 'Live TV through the server refused viewers', cause: 'More streams were open than the limit allows (liveRelayMax), so new viewers were told the server was busy.', fix: 'Raise "liveRelayMax" in config.json if your internet can carry more. Before Guard 1.79.1 the count could also drift up by mistake.', fixedIn: '1.79.1' },
   'relay-list-limit': { level: 'warn', what: 'A viewer asked for too many channel lists', cause: 'One person sent more channel-list requests in an hour than the limit allows, so Live TV stopped loading for them.', fix: 'Before Guard 1.80.1 the limit was 40 an hour and normal use could reach it. Update the Guard.', fixedIn: '1.80.1' },
-  'provider-limit': { level: 'bad', what: 'The TV provider says too many connections', cause: 'The provider answered 458 or 429: your plan with them allows fewer connections than were in use.', fix: 'Check how many connections your provider plan allows. Shared channel lists (Guard 1.80.1) use fewer.' },
+  'provider-limit': { level: 'bad', what: 'The TV provider says too many connections', cause: 'The provider answered 458 or 429. That means more connections than your plan allows, or too many requests too quickly from this PC\'s internet address.', fix: 'Look at the provider\'s panel. If it shows plenty free (for example 35 of 100), the limit is on how fast requests arrive, not how many are open: tell the provider and ask what the limit per address is. A single 458 right after a channel change is retried by the Guard by itself.' },
   'provider-refused': { level: 'bad', what: 'The TV provider refused the Guard', cause: 'The provider answered 401 or 403: the login may have expired, been changed, or the Guard\'s address is blocked.', fix: 'Check the provider login in Admin → Live TV, and that your subscription is current.' },
   'provider-error': { level: 'warn', what: 'The TV provider had a problem', cause: 'The provider answered with an error (404 or a server error), so a channel or list did not load.', fix: 'Usually the provider\'s side and short. If it lasts, tell the provider.' },
   'provider-down': { level: 'bad', what: 'The Guard could not reach the TV provider', cause: 'The provider did not answer from this PC: it may be down, or this PC\'s internet may be.', fix: 'Open the provider\'s address from this PC to see. If only this PC cannot reach it, check the router and internet.' },
@@ -2042,7 +2049,7 @@ function hlError(code, detail) {
 }
 const hlStat = { providerOk: 0, providerFail: 0, providerAt: 0, embyOk: 0, embyMs: 0, embyFailAt: 0 };
 function hlProvider(ok) { const now = Date.now(); if (now - hlStat.providerAt > 600000) { hlStat.providerOk = 0; hlStat.providerFail = 0; } hlStat.providerAt = now; if (ok) hlStat.providerOk++; else hlStat.providerFail++; }
-function hlProviderStatus(status) { hlProvider(false); hlError(status === 458 || status === 429 ? 'provider-limit' : status === 401 || status === 403 ? 'provider-refused' : 'provider-error', `answered ${status}`); }
+function hlProviderStatus(status, kind) { hlProvider(false); hlError(status === 458 || status === 429 ? 'provider-limit' : status === 401 || status === 403 ? 'provider-refused' : 'provider-error', `answered ${status} when opening a ${kind === 'list' ? 'channel list' : kind === 'img' ? 'picture' : 'channel'}`); }
 const hlWord = (n) => `${n} time${n === 1 ? '' : 's'}`;
 function hlErrorList() {
   const h = hlState(), cut = Date.now() - 7 * 86400000, out = [];

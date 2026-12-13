@@ -402,6 +402,10 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.84.3
+
+When the TV provider answers 458 or 429 while a channel is opening (usually the old stream still counted after a channel change), the Guard waits 1.5 seconds and asks once more before it shows an error. The "too many connections" entry now says what was being opened and explains that the limit can also be how fast requests arrive, not only how many are open.
+
 ## 1.84.2
 
 The "Emby answered with an error" entry in Guard activity now names the calls Emby fails on (most often first, without ids), so a repeating fault can be traced.
