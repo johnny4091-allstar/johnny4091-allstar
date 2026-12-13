@@ -2768,3 +2768,35 @@ html.nl .tm-cat.active { background: var(--accent-grad); color: #04101f; border-
 html.nl .tm-search input { border-radius: 999px; background: rgba(255, 255, 255, .07); border: 1px solid var(--nl-edge); }
 html.nl .guide-prog.now.selected, html.nl .guide-prog:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
 @media (max-width: 800px) { html.nl .tm-watch { display: none; } }
+
+/* ---- New look: Sports, Radio, remote hints, 24/7 tag ---- */
+html.nl .iptv-tile.is-247 .iptv-live { display: block; background: #4f7bff; box-shadow: 0 0 14px rgba(79, 123, 255, .5); }
+/* Sports */
+html.nl .sp-h { font-family: var(--font-h); font-weight: 800; letter-spacing: -.01em; }
+html.nl .sp-card { border-radius: 24px; border-color: var(--nl-edge); background: rgba(255, 255, 255, .05); transition: transform .2s, box-shadow .2s; }
+html.nl .sp-card:hover { transform: translateY(-3px); box-shadow: 0 14px 38px rgba(0, 0, 0, .55), var(--nl-glow); }
+html.nl .sp-card.is-live { background: linear-gradient(135deg, rgba(176, 48, 107, .38), rgba(74, 43, 176, .32)); border-color: rgba(255, 77, 106, .5); }
+html.nl .sp-live { background: #ff4d6a; border-radius: 6px; box-shadow: 0 0 14px rgba(255, 77, 106, .5); }
+html.nl .sp-lg { color: #d3dbff; letter-spacing: .08em; }
+html.nl .sp-watch { background: #fff; color: #070c1c; font-family: var(--font-h); font-weight: 800; padding: .5rem 1.2rem; }
+html.nl .sp-card:not(.is-live) .sp-watch { background: var(--accent-grad); color: #04101f; }
+html.nl .sp-bell { border: 1px solid var(--nl-edge); background: rgba(255, 255, 255, .08); }
+html.nl .sp-prog { background: rgba(255, 255, 255, .2); }
+html.nl .sp-prog i, html.nl .sp-prog span { background: linear-gradient(90deg, #2ad4d0, #7a5cff); }
+html.nl .sp-altb { background: rgba(255, 255, 255, .1); }
+/* Radio */
+html.nl .rd-card { border-radius: 24px; background: rgba(255, 255, 255, .05); border-color: var(--nl-edge); }
+html.nl .rd-card .rd-art { border-radius: 18px; }
+html.nl .rd-go { background: var(--accent-grad); color: #04101f; box-shadow: var(--nl-glow); }
+html.nl .rd-card.on .rd-go { background: var(--accent-grad); color: #04101f; }
+html.nl .rd-tx b { font-family: var(--font-h); }
+html.nl .rd-mini { border-radius: 38px; background: var(--nl-glass); border: 1px solid var(--nl-edge); box-shadow: 0 14px 40px rgba(0, 0, 0, .5); }
+html.nl .rd-mini-btn { background: var(--accent-grad); color: #04101f; }
+html.nl .rd-full-card { border-radius: 30px; background: var(--bg-2); border: 1px solid var(--nl-edge); }
+/* What the remote buttons do, written on the screen (TV only) */
+.remote-hints { display: none; }
+html.tv .remote-hints { display: flex; flex-wrap: wrap; justify-content: center; gap: 1.6rem; position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; padding: .8rem 1rem 1rem; background: linear-gradient(to top, var(--bg) 55%, transparent); pointer-events: none; }
+.remote-hints .rh { display: inline-flex; align-items: center; gap: .5rem; color: #c3cdf2; font-weight: 600; font-size: .95rem; }
+.remote-hints .rh b { min-width: 2.2rem; height: 1.9rem; padding: 0 .7rem; border-radius: 999px; background: rgba(255, 255, 255, .15); color: #fff; display: inline-grid; place-items: center; font: 800 .8rem var(--font-h, sans-serif); }
+html.tv .live-page { padding-bottom: 4.5rem; }
+html.tv .tm-grid.guide { height: calc(100vh - 290px); }

@@ -3659,6 +3659,7 @@
       <button class="fav-btn" tabindex="-1" aria-label="Favorite"></button>
       <div class="card-info"><div>${esc(ch.name)}</div><div class="sub" data-now></div><div class="iptv-prog" data-prog hidden><span></span></div><div class="sub iptv-next" data-next hidden></div></div>`;
     paintTile(tile);
+    if (/24\s*[\/\-]?\s*7/.test(ch.name || '')) { tile.classList.add('is-247'); const lt = $('.iptv-live', tile); if (lt) lt.textContent = '24/7'; }
     const on = isIptvFav(ch), star = $('.fav-btn', tile);
     tile.classList.toggle('is-fav', on);
     star.textContent = on ? '\u2605' : '\u2606';
@@ -4268,6 +4269,12 @@
         <div data-live-body><div class="spinner"></div></div>
       </div>`;
     const body = $('[data-live-body]', page);
+    if (nav.tv) {
+      const hint = (k, t) => `<span class="rh"><b>${k}</b>${t}</span>`;
+      const hints = tab === 'guide' ? [hint('OK', 'Watch'), hint('Up / Down', 'Change channel'), hint('Left / Right', 'Move in time'), hint('Play/Pause', 'Full screen'), hint('Back', 'Go back')]
+        : tab === 'channels' ? [hint('OK', 'Watch'), hint('Arrows', 'Move'), hint('Left', 'Categories'), hint('Hold OK', 'Favorite'), hint('Back', 'Go back')] : [];
+      if (hints.length) page.querySelector('.live-page')?.insertAdjacentHTML('beforeend', `<div class="remote-hints" aria-hidden="true">${hints.join('')}</div>`);
+    }
     if (tab === 'guide') { renderIptvGuide(body, isCurrent); return; }
     if (tab === 'sports') { renderIptvSports(body, isCurrent); return; }
     if (tab === 'radio') { renderRadio(body, isCurrent); return; }
