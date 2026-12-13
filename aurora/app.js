@@ -7258,7 +7258,7 @@
     });
   }
 
-  const ADMIN_TABS = [['overview', 'Overview'], ['channels', 'Channels'], ['problems', 'Playback problems'], ['feedback', 'Feedback'], ['livetv', 'Live TV'], ['requests', 'Requests'], ['users', 'Users'], ['plans', 'Plans'], ['reports', 'Channel reports'], ['playback', 'Playback'], ['updates', 'Updates'], ['activity', 'Activity'], ['devices', 'Devices & users'], ['logs', 'Server logs'], ['applog', 'App log'], ['usage', 'Usage'], ['sharing', 'Sharing'], ['server', 'Server health'], ['audit', 'Audit log'], ['sports', 'Sports'], ['radioov', 'Radio overview'], ['radio', 'Radio setup'], ['danger', 'Dangerous'], ['resellers', 'Resellers'], ['inbox', 'Inbox'], ['announce', 'Announcements'], ['support', 'Support'], ['maintenance', 'Maintenance mode']];
+  const ADMIN_TABS = [['overview', 'Overview'], ['channels', 'Channels'], ['problems', 'Playback problems'], ['feedback', 'Feedback'], ['livetv', 'Live TV'], ['requests', 'Requests'], ['users', 'Users'], ['plans', 'Plans'], ['reports', 'Channel reports'], ['playback', 'Playback'], ['updates', 'Updates'], ['library', 'Library'], ['activity', 'Activity'], ['devices', 'Devices & users'], ['logs', 'Server logs'], ['applog', 'App log'], ['usage', 'Usage'], ['sharing', 'Sharing'], ['server', 'Server health'], ['audit', 'Audit log'], ['sports', 'Sports'], ['radioov', 'Radio overview'], ['radio', 'Radio setup'], ['danger', 'Dangerous'], ['resellers', 'Resellers'], ['inbox', 'Inbox'], ['announce', 'Announcements'], ['support', 'Support'], ['maintenance', 'Maintenance mode']];
   const DAY = 86400000;
 
   function timeAgo(date) {
@@ -7300,7 +7300,7 @@
       </div>`;
     const body = $('[data-admin-body]', page);
     $('[data-admin-refresh]', page).addEventListener('click', () => route());
-    ({ overview: adminOverview, channels: adminChannels, livetv: adminLiveTv, requests: adminRequests, activity: adminActivity, devices: adminDevices, logs: adminLogs, applog: adminAppLog, feedback: adminFeedback, updates: adminUpdates, users: adminUsers, plans: adminPlans, playback: adminPlayback, reports: adminReports, problems: adminProblems, usage: adminUsage, sharing: adminSharing, server: adminServer, audit: adminAudit, sports: adminSports, radioov: adminRadioOverview, radio: adminRadio, danger: adminDanger, resellers: adminResellers, inbox: adminInbox, announce: adminAnnounce, support: adminSupport, maintenance: adminMaintenance })[tab](body, isCurrent);
+    ({ overview: adminOverview, channels: adminChannels, livetv: adminLiveTv, requests: adminRequests, activity: adminActivity, devices: adminDevices, logs: adminLogs, applog: adminAppLog, feedback: adminFeedback, updates: adminUpdates, library: adminLibrary, users: adminUsers, plans: adminPlans, playback: adminPlayback, reports: adminReports, problems: adminProblems, usage: adminUsage, sharing: adminSharing, server: adminServer, audit: adminAudit, sports: adminSports, radioov: adminRadioOverview, radio: adminRadio, danger: adminDanger, resellers: adminResellers, inbox: adminInbox, announce: adminAnnounce, support: adminSupport, maintenance: adminMaintenance })[tab](body, isCurrent);
     if (ADMIN_SHELL) { bindAdminShell(page); return; }
     bindAdminMenu(page);
     autoFocus($('[data-admin-menu]', page));
@@ -13177,6 +13177,51 @@
     draw();
   }
 
+  // ----- Library fixer (guard 1.81.0): fixes missing pictures and messy titles by itself, every night -----
+  async function adminLibrary(body, isCurrent = () => true) {
+    let d, tab = 'all', timer = 0;
+    const when = (t) => (t ? timeAgo(t) : '');
+    const nextText = (t) => (t ? new Date(t).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '');
+    const load = async () => { d = await guard('/libfix'); if (isCurrent()) paint(); };
+    const paint = () => {
+      const l = d.last, rows = d.log.filter((e) => tab === 'all' || e.kind === tab);
+      body.innerHTML = `<section class="admin-card lf-status${d.on ? '' : ' off'}" aria-live="polite">
+        <div class="lf-line"><span class="lf-dot" aria-hidden="true"></span><div><strong>${d.running ? 'Working on it now...' : d.on ? 'Working by itself' : 'Switched off'}</strong><div class="muted">${d.on ? `Next check ${esc(nextText(d.next))}` : 'Turn it on to fix your library each night'}</div></div>
+        ${l ? `<div class="lf-num"><b>${l.fixed}</b><span>fixed last time</span></div><div class="lf-num"><b>${l.left}</b><span>left alone</span></div><div class="lf-num"><b>${l.checked}</b><span>titles checked</span></div><div class="lf-num"><b>${l.problems}</b><span>had a problem</span></div>` : '<div class="muted">It has not run yet.</div>'}</div>
+        ${l ? `<p class="muted">Last check ${esc(when(l.at))}${l.manual ? ' (started by hand)' : ''}${l.failed ? ` · Emby would not do ${l.failed}` : ''}</p>` : ''}</section>
+      <section class="admin-card"><h2>Library fixer <small>Missing posters, messy names and missing details</small></h2>
+        <p class="muted">Once a night it looks through your movies and shows. It fetches missing pictures and details again, and gives titles that look like file names (The.Long.Harbor.2024.1080p) their real name, year and picture, using Emby's own tools. If two matches look equally right it leaves the title alone and says so. It works on a few titles a night so Emby stays fast.</p>
+        <label class="admin-check"><input type="checkbox" data-lf-on${d.on ? ' checked' : ''}> Fix my library automatically</label>
+        <div class="plan-grid">
+          <label class="admin-field"><span>Run at</span><select data-lf-hour>${[2, 3, 4, 5].map((h) => `<option value="${h}"${h === d.hour ? ' selected' : ''}>${h}:00 am</option>`).join('')}</select></label>
+          <label class="admin-field"><span>How sure it must be before it renames a title</span><select data-lf-sure>${[['very', 'Very sure (safest)'], ['sure', 'Sure'], ['fairly', 'Fairly sure']].map(([v, t]) => `<option value="${v}"${v === d.sure ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+        </div>
+        <label class="admin-check"><input type="checkbox" data-lf-tell${d.tell ? ' checked' : ''}> Tell me when something is left that it could not fix</label>
+        <div class="m-actions"><button class="btn btn-red" data-lf-save>Save</button><button class="btn btn-gray" data-lf-run${d.running ? ' disabled' : ''}>Check now</button></div><div class="live-result" data-lf-msg></div></section>
+      <section class="admin-card"><h2>What it did</h2>
+        <div class="tab-bar" data-lf-tabs>${[['all', 'Everything'], ['fixed', 'Fixed'], ['left', 'Left alone'], ['failed', 'Could not']].map(([v, t]) => `<button type="button" class="tab${tab === v ? ' active' : ''}" data-lf-tab="${v}">${t}</button>`).join('')}</div>
+        <div class="admin-list">${rows.length ? rows.map((e) => `<div class="admin-row" data-lfid="${esc(e.id)}"><div class="admin-row-main"><strong>${esc(e.kind === 'left' ? e.was : (e.undone ? e.was : e.now || e.was))}</strong>${e.kind === 'fixed' && e.now && e.now !== e.was && !e.undone ? `<div class="muted">was ${esc(e.was)}</div>` : ''}<div class="muted">${esc(e.did)} · ${esc(when(e.at))}</div></div>
+          <div class="plan-actions">${e.kind === 'left' ? '<span class="pill warn">Left alone</span>' : e.kind === 'failed' ? '<span class="pill bad">Could not</span>' : e.undone ? '<span class="muted">Put back</span>' : e.undo ? '<button class="btn btn-gray" data-lf-undo>Undo</button>' : '<span class="pill good">Fixed</span>'}</div></div>`).join('') : '<p class="muted">Nothing yet.</p>'}</div></section>`;
+      clearTimeout(timer);
+      if (d.running) timer = setTimeout(() => { if (isCurrent()) load().catch(() => {}); }, 4000);
+    };
+    const say = (html, cls = '') => { const o = $('[data-lf-msg]', body); if (o) { o.className = 'live-result' + (cls ? ' ' + cls : ''); o.innerHTML = html; } };
+    body.innerHTML = '<div class="spinner"></div>';
+    try { await load(); } catch (e) { body.innerHTML = `<section class="admin-card"><h2>Library fixer</h2><p class="muted">${e.status === 404 ? 'Update Aurora Guard to 1.81.0 to use this.' : esc(e.message)}</p></section>`; return; }
+    body.addEventListener('click', async (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      try {
+        if (b.matches('[data-lf-tab]')) { tab = b.dataset.lfTab; paint(); }
+        else if (b.matches('[data-lf-save]')) { b.disabled = true; d = await guard('/libfix', { method: 'PUT', body: { on: $('[data-lf-on]', body).checked, hour: Number($('[data-lf-hour]', body).value), sure: $('[data-lf-sure]', body).value, tell: $('[data-lf-tell]', body).checked } }); paint(); say('Saved.', 'good'); }
+        else if (b.matches('[data-lf-run]')) { b.disabled = true; await guard('/libfix/run', { method: 'POST', body: {} }); d.running = true; paint(); say('Started. It works a few titles at a time, so this can take a while.', 'good'); setTimeout(() => { if (isCurrent()) load().catch(() => {}); }, 3000); }
+        else if (b.matches('[data-lf-undo]')) {
+          const row = b.closest('[data-lfid]');
+          if (!(await confirmAction('Put the old name back?', 'The title goes back to how it was, and the fixer leaves it alone from now on.', 'Put it back'))) return;
+          b.disabled = true; d = await guard(`/libfix/undo/${encodeURIComponent(row.dataset.lfid)}`, { method: 'POST', body: {} }); paint(); say('Put back.', 'good');
+        }
+      } catch (err) { b.disabled = false; say(esc(err.message), 'bad'); }
+    });
+  }
   function adminAppLog(body, isCurrent = () => true) {
     const entries = appLog.read().slice().reverse();
     const row = (e) => `<div class="admin-row" tabindex="-1"><div class="admin-row-main">${e.level === 'error' ? '<span class="pill bad">Error</span> ' : e.level === 'warn' ? '<span class="pill warn">Warning</span> ' : ''}${esc(e.msg)}</div><div class="admin-row-time">${esc(fmtDateTime(e.t))}</div></div>`;

@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.80.1';
+const VERSION = '1.81.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -97,6 +97,7 @@ function loadConfig() {
     resellerTrialLinkPerIpPerDay: 3, // reseller trial links (guard 1.50.0): most trials from one internet address in a day
     liveRelay: true, liveRelayPerUser: 4, liveRelayMax: 120, // Live TV in a web browser or the Windows app (guard 1.52.0): on or off, streams per person, streams in all
     omdbApiKey: '', omdbDailyLimit: 900, // Rotten Tomatoes critics scores (guard 1.80.0): a free key from omdbapi.com, and the most lookups a day (the free key allows 1000)
+    libFixMax: 60, libFixPauseMs: 1500, // the library fixer (guard 1.81.0): most titles it works on in one night, and the pause between them so Emby stays fast
     requestsForResellerCustomers: false, // movie and show Requests (Seerr) for customers who belong to a reseller (guard 1.78.0): off unless this is true
     siteUrl: 'https://aurora-streaming.org', checkoutCurrency: 'USD', // paying on the account page (guard 1.77.0): where PayPal sends the customer back to, and the currency charged
     resellerRulesRequired: true, // a reseller must agree to the rules and regulations before changing anything
@@ -1375,6 +1376,143 @@ async function rtScores(ids) {
   if (keys.length > 20000) for (const k of keys.sort((a, b) => st.cache[a].at - st.cache[b].at).slice(0, keys.length - 18000)) delete st.cache[k];
   if (need.length) { try { saveStore(); } catch { /* next time */ } }
   return out;
+}
+// ---------- Library fixer (guard 1.81.0) ----------
+// Once a night, at the hour the administrator picks, the guard looks through the movies and shows for missing pictures, missing details and
+// messy file-style names, and fixes what it can with Emby's own refresh and "identify" tools: nothing is renamed unless the match is sure
+// enough, and a title that two matches fit equally is left alone. Every change is logged with the old name, and a rename can be undone.
+const LF_HOURS = [2, 3, 4, 5], LF_SURE = ['very', 'sure', 'fairly'];
+const lfState = () => store.libFix || (store.libFix = { on: false, hour: 3, sure: 'sure', tell: true, last: null, day: '', log: [], tried: {} });
+const LF_QUALITY = /\b(480|576|720|1080|2160|4320)p\b|\b(blu-?ray|bdrip|brrip|web-?dl|web-?rip|dvdrip|dvdscr|hdtv|hdrip|remux|x26[45]|h\.?26[45]|hevc|xvid|divx|dts|ac3|aac|10bit|proper|repack|unrated|imax|extended)\b|\bS\d{1,2}(E\d{1,3})?\b/i;
+const lfMessy = (name) => { const n = String(name || ''); return LF_QUALITY.test(n) || /[._]{2,}/.test(n) || /^[^ ]+(\.[^ .]+){3,}$/.test(n) || /^[^ ]+(_[^ _]+){2,}$/.test(n); };
+// "The.Long.Harbor.2024.1080p.BluRay-GRP" -> { title: "The Long Harbor", year: 2024 }
+function lfParse(name) {
+  let n = String(name || '').replace(/\[[^\]]*\]/g, ' ');
+  if (!/ /.test(n.trim()) || (n.match(/[._]/g) || []).length >= 2) n = n.replace(/[._]+/g, ' ');
+  const q = n.search(LF_QUALITY), cut = q > 0 ? q : n.length;
+  let head = n.slice(0, cut), year = 0;
+  const ym = [...head.matchAll(/(?:^|[\s(\[])((?:19|20)\d\d)(?=[\s)\]]|$)/g)];
+  if (ym.length) { const last = ym[ym.length - 1]; year = Number(last[1]); if (last.index > 0) head = head.slice(0, last.index); }
+  else { const tail = n.slice(cut).match(/\b((?:19|20)\d\d)\b/); if (tail) year = Number(tail[1]); }
+  const title = head.replace(/[(\[]\s*$/, '').replace(/\s+/g, ' ').replace(/[\s-]+$/, '').trim();
+  return { title: title || String(name || '').trim(), year };
+}
+const lfNorm = (v) => String(v || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/&/g, 'and').replace(/^the /, '').replace(/[^a-z0-9]+/g, '');
+function lfSim(a, b) {
+  a = lfNorm(a); b = lfNorm(b);
+  if (!a || !b) return 0; if (a === b) return 1;
+  const m = a.length, n = b.length; let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
+  return 1 - prev[n] / Math.max(m, n);
+}
+// The one search result to trust, or null (and why). `sure` is very | sure | fairly.
+function lfPick(results, want, sure) {
+  const minSim = sure === 'very' ? 1 : sure === 'sure' ? 0.92 : 0.82, yearGap = sure === 'very' ? 0 : sure === 'sure' ? 1 : 2;
+  const keyOf = (r) => JSON.stringify(r.ProviderIds || {});
+  const scored = (results || []).filter((r) => r && r.Name && r.ProviderIds && Object.keys(r.ProviderIds).length)
+    .map((r) => ({ r, sim: lfSim(r.Name, want.title), gap: want.year && r.ProductionYear ? Math.abs(want.year - r.ProductionYear) : (want.year ? 99 : 0) }))
+    .filter((x) => x.sim >= minSim && x.gap <= yearGap)
+    .sort((a, b) => b.sim - a.sim || a.gap - b.gap);
+  if (!scored.length) return { why: 'nothing matched well enough' };
+  if (!want.year && sure !== 'fairly' && scored.length > 1 && scored[1].sim === scored[0].sim) return { why: 'no year in the name and more than one title fits' };
+  if (scored.length > 1 && scored[1].sim === scored[0].sim && scored[1].gap === scored[0].gap && keyOf(scored[1].r) !== keyOf(scored[0].r)) return { why: `${scored[0].r.ProductionYear || '?'} and ${scored[1].r.ProductionYear || '?'} versions both fit` };
+  return { pick: scored[0].r };
+}
+const lfIds = (it) => { const p = it.ProviderIds || {}; return !!(p.Tmdb || p.Imdb || p.Tvdb || p.tmdb || p.imdb || p.tvdb); };
+function lfProblems(it) {
+  const out = [];
+  if (!(it.ImageTags && it.ImageTags.Primary)) out.push('poster');
+  if (!(it.BackdropImageTags && it.BackdropImageTags.length)) out.push('backdrop');
+  if (!it.Overview) out.push('overview');
+  if (!it.ProductionYear) out.push('year');
+  if (!lfIds(it)) out.push('unidentified');
+  if (lfMessy(it.Name)) out.push('name');
+  return out;
+}
+let lfRunning = false;
+const lfLog = (e) => { const st = lfState(); st.log.unshift({ id: crypto.randomBytes(5).toString('hex'), at: Date.now(), ...e }); st.log = st.log.slice(0, 500); };
+async function lfFixItem(it, probs, sure) {
+  const type = it.Type === 'Series' ? 'Series' : 'Movie', name = it.Name;
+  if (!lfIds(it)) {
+    const want = lfMessy(name) ? lfParse(name) : { title: name, year: Number(it.ProductionYear) || 0 };
+    const found = await emby('POST', `/Items/RemoteSearch/${type}`, { body: { SearchInfo: { Name: want.title, Year: want.year || undefined }, ItemId: it.Id, IncludeDisabledProviders: false } });
+    const c = lfPick(Array.isArray(found) ? found : [], want, sure);
+    if (!c.pick) return { kind: 'left', was: name, now: '', did: `Left alone: ${c.why}.` };
+    await emby('POST', `/Items/RemoteSearch/Apply/${it.Id}`, { body: c.pick, query: { ReplaceAllImages: 'true' } });
+    const now = c.pick.ProductionYear ? `${c.pick.Name} (${c.pick.ProductionYear})` : c.pick.Name;
+    return { kind: 'fixed', itemId: it.Id, was: name, now, did: lfMessy(name) ? 'Renamed, new poster and description' : 'Matched, poster and description added', undo: { name, year: it.ProductionYear || null, ids: it.ProviderIds || {} } };
+  }
+  // Already matched: ask Emby to fetch the missing pictures and details again (and the proper name, when the name is a file name).
+  await emby('POST', `/Items/${it.Id}/Refresh`, { query: { Recursive: 'false', ImageRefreshMode: 'FullRefresh', MetadataRefreshMode: 'FullRefresh', ReplaceAllImages: 'false', ReplaceAllMetadata: probs.includes('name') ? 'true' : 'false' } });
+  const what = probs.filter((x) => x !== 'unidentified').map((x) => ({ poster: 'poster', backdrop: 'backdrop', overview: 'description', year: 'year', name: 'name' }[x])).filter(Boolean);
+  return { kind: 'fixed', itemId: it.Id, was: name, now: name, did: `${what.length ? what.map((w, i) => (i ? w : w[0].toUpperCase() + w.slice(1))).join(', ') : 'Details'} fetched again`, undo: null, refreshed: true };
+}
+async function libFixRun(manual) {
+  if (lfRunning) return { ok: false, busy: true };
+  lfRunning = true;
+  const st = lfState(), started = Date.now();
+  try {
+    let items = [], start = 0;
+    for (;;) {
+      const r = await emby('GET', '/Items', { query: { Recursive: 'true', IncludeItemTypes: 'Movie,Series', Fields: 'ProviderIds,Overview,ProductionYear,ImageTags,BackdropImageTags,Path', StartIndex: start, Limit: 500 } });
+      const page = (r && r.Items) || []; items = items.concat(page); start += page.length;
+      if (page.length < 500 || items.length >= 20000) break;
+    }
+    const now = Date.now(), recent = 14 * 86400000, max = Number(cfg.libFixMax) || 60;
+    const todo = items.map((it) => ({ it, probs: lfProblems(it) })).filter((x) => x.probs.length)
+      .filter((x) => { const t = st.tried[x.it.Id]; return !(t && (now - t.at < recent || t.n >= 3)); })
+      .sort((a, b) => (b.probs.includes('unidentified') - a.probs.includes('unidentified')) || (b.probs.includes('name') - a.probs.includes('name')))
+      .slice(0, max);
+    let fixed = 0, left = 0, failed = 0;
+    for (const { it, probs } of todo) {
+      let res;
+      try { res = await lfFixItem(it, probs, st.sure); }
+      catch (e) { res = { kind: 'failed', was: it.Name, now: '', did: `Emby would not do it (${String(e.message || e).slice(0, 80)})` }; }
+      const t = st.tried[it.Id] || { n: 0 }; st.tried[it.Id] = { at: Date.now(), n: t.n + 1 };
+      if (res.kind === 'fixed') fixed++; else if (res.kind === 'left') left++; else failed++;
+      if (res.kind === 'left' && t.n >= 1 && st.log.some((l) => l.itemId === it.Id && l.kind === 'left')) { /* already said so: do not repeat it */ } else lfLog({ itemId: it.Id, ...res });
+      if (cfg.libFixPauseMs) await new Promise((r) => setTimeout(r, cfg.libFixPauseMs));
+    }
+    // A title that still has a problem after three tries is said so once and then left in peace.
+    st.last = { at: started, checked: items.length, problems: items.filter((it) => lfProblems(it).length).length, fixed, left, failed, manual: !!manual };
+    st.day = localDay(new Date());
+    const keys = Object.keys(st.tried); if (keys.length > 5000) for (const k of keys.sort((a, b) => st.tried[a].at - st.tried[b].at).slice(0, keys.length - 4000)) delete st.tried[k];
+    saveStore();
+    log('Library fixer:', items.length, 'checked,', fixed, 'fixed,', left, 'left alone,', failed, 'failed');
+    if (st.tell && (left || failed)) sendAlert('Aurora: library fixer', `${fixed} fixed, ${left} left alone${failed ? `, ${failed} Emby would not do` : ''}. See Admin, Library.`, false);
+    return { ok: true, ...st.last };
+  } catch (e) {
+    log('Library fixer stopped:', e.message);
+    return { ok: false, error: String(e.message || e).slice(0, 120) };
+  } finally { lfRunning = false; }
+}
+function libFixTick() {
+  const st = lfState();
+  if (!st.on || lfRunning) return;
+  const d = new Date();
+  if (d.getHours() !== st.hour || st.day === localDay(d)) return;
+  libFixRun(false).catch(() => {});
+}
+function libFixNext() {
+  const st = lfState(), d = new Date();
+  d.setHours(st.hour, 0, 0, 0);
+  if (d.getTime() <= Date.now() || st.day === localDay(new Date())) d.setDate(d.getDate() + (st.day === localDay(new Date()) || d.getTime() <= Date.now() ? 1 : 0));
+  return d.getTime();
+}
+const libFixView = () => { const st = lfState(); return { on: !!st.on, hour: st.hour, sure: st.sure, tell: st.tell !== false, last: st.last, next: st.on ? libFixNext() : 0, running: lfRunning,
+  log: st.log.slice(0, 100).map((l) => ({ id: l.id, at: l.at, kind: l.kind, was: l.was, now: l.now, did: l.did, undo: !!l.undo && !l.undone, undone: !!l.undone })) }; };
+async function libFixUndo(id) {
+  const st = lfState(), e = st.log.find((l) => l.id === id);
+  if (!e || !e.undo || e.undone) return { error: 'There is nothing to undo for that.' };
+  const r = await emby('GET', '/Items', { query: { Ids: e.itemId, Fields: 'ProviderIds,Overview,ProductionYear', Limit: 1 } });
+  const dto = r && r.Items && r.Items[0];
+  if (!dto) return { error: 'Emby no longer has that title.' };
+  dto.Name = e.undo.name; dto.ProviderIds = e.undo.ids || {}; dto.ProductionYear = e.undo.year || undefined;
+  dto.LockedFields = [...new Set([...(dto.LockedFields || []), 'Name'])]; // so the next refresh does not rename it again
+  await emby('POST', `/Items/${e.itemId}`, { body: dto });
+  e.undone = true; delete st.tried[e.itemId]; st.tried[e.itemId] = { at: Date.now() + 10 * 365 * 86400000, n: 3 }; // and the fixer leaves it alone from now on
+  saveStore();
+  return { ok: true };
 }
 // A reseller's customers have no Requests unless the guard is told otherwise: they are not imported into Seerr and the app hides the page.
 const requestsBlocked = (userId) => cfg.requestsForResellerCustomers !== true && !!(store.users[userId] && store.users[userId].reseller);
@@ -5902,6 +6040,32 @@ async function handle(req, res) {
     return send(res, 200, usageReport(days));
   }
   // Why movies and shows get converted (guard 1.76.0): minutes by reason, device and format. Admins only.
+  // The library fixer (guard 1.81.0): status, settings, run now, undo.
+  if (url.pathname === '/libfix' && req.method === 'GET') return send(res, 200, libFixView());
+  if (url.pathname === '/libfix' && req.method === 'PUT') {
+    let b;
+    try { b = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    const st = lfState();
+    if (typeof b.on === 'boolean') st.on = b.on;
+    if (b.hour !== undefined) { const h = Number(b.hour); if (!LF_HOURS.includes(h)) return send(res, 400, { error: 'Pick 2, 3, 4 or 5 in the morning.' }); st.hour = h; }
+    if (b.sure !== undefined) { if (!LF_SURE.includes(b.sure)) return send(res, 400, { error: 'Pick very, sure or fairly.' }); st.sure = b.sure; }
+    if (typeof b.tell === 'boolean') st.tell = b.tell;
+    recordAudit(auditBy, `Library fixer: ${st.on ? 'on' : 'off'}, at ${st.hour}:00, ${st.sure}`); saveStore();
+    return send(res, 200, libFixView());
+  }
+  if (url.pathname === '/libfix/run' && req.method === 'POST') {
+    if (lfRunning) return send(res, 409, { error: 'It is already working.' });
+    libFixRun(true).catch(() => {});
+    return send(res, 200, { ok: true });
+  }
+  const lfu = url.pathname.match(/^\/libfix\/undo\/([0-9a-f]{10})$/);
+  if (lfu && req.method === 'POST') {
+    let out;
+    try { out = await libFixUndo(lfu[1]); } catch (e) { return send(res, 502, { error: `Emby would not do it (${String(e.message || e).slice(0, 80)}).` }); }
+    if (out.error) return send(res, 400, { error: out.error });
+    recordAudit(auditBy, 'Library fixer: undid a rename');
+    return send(res, 200, libFixView());
+  }
   if (url.pathname === '/convert-report' && req.method === 'GET') {
     const days = Math.max(1, Math.min(60, parseInt(url.searchParams.get('days'), 10) || 7));
     return send(res, 200, conversionReport(days));
@@ -6858,6 +7022,7 @@ function start() {
   setInterval(tick, cfg.intervalSeconds * 1000);
   if (cfg.updateCheck !== false) { setTimeout(() => checkForUpdate().catch(() => {}), 6000); setInterval(() => checkForUpdate().catch(() => {}), 24 * 3600000).unref(); }
   setInterval(() => sweepUnpaidOrders().catch(() => {}), 3600000).unref();
+  setInterval(libFixTick, 5 * 60000).unref();
   setInterval(() => runSchedules().catch((e) => log('Scheduled changes failed:', e.message)), 60000).unref(); setTimeout(() => runSchedules().catch(() => {}), 20000).unref();
   try { noticeRulesChanged(); } catch (e) { log('Could not tell the resellers about the new rules:', e.message); }
   setTimeout(() => sweepIdleDevices().catch(() => {}), (Number(cfg.idleSweepStartSeconds) || 300) * 1000); setInterval(() => sweepIdleDevices().catch(() => {}), 6 * 3600000).unref();
