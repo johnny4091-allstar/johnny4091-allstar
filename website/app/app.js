@@ -4937,6 +4937,35 @@
           <button class="sp2-mc" data-sheet="${ci}" data-tab="stats">▾ MATCH CENTER<small>Stats · Plays · Standings</small></button>`;
       };
       heroRender = heroInner;
+      // Games in groups, like the design: what is on now as big cards, what comes later as rows, then what has finished.
+      const untilTxt = (t) => { const m = Math.max(0, Math.round((t - Date.now()) / 60000)); return m < 1 ? 'starting now' : m < 60 ? `in ${m} min` : `in ${Math.floor(m / 60)} h${m % 60 ? ' ' + (m % 60) + ' min' : ''}`; };
+      const crestOf = (c) => { const g = c.feed; return g && g.home && g.away ? [sportsLogo(g.away), sportsLogo(g.home)] : ['', '']; };
+      const liveBig = (c) => {
+        const ci = cards.indexOf(c), g = c.feed, two = !!(g && g.home && g.away), main = c.chans[0], [ca, ch] = crestOf(c);
+        const mid = !two ? '' : spoilTxt(c) ? '<strong class="dim">–</strong>' : `<strong>${esc(g.away.score || '0')} – ${esc(g.home.score || '0')}</strong>`;
+        const names = two ? `<div class="sp3-tn"><span>${esc(g.away.short || g.away.name)}</span><span>${esc(g.home.short || g.home.name)}</span></div>` : `<div class="sp3-ti">${esc(g ? g.name : c.title)}</div>`;
+        return `<div class="sp3-live sp2-fx in${heroCard === c ? ' sel' : ''}" role="button" tabindex="0" data-game="${ci}">
+          <div class="sp3-lg"><span>${esc((SPORT_NAME[sportOf(c)] || 'SPORT').toUpperCase())} · ${esc(lgNameOf(c).toUpperCase())}</span>${isMine(c) ? '<b class="sp-star">\u2605</b>' : ''}</div>
+          <div class="sp3-teams">${ca}${mid}${ch}</div>${names}
+          <div class="sp3-meta">${c.state === 'in' && g && g.detail && !spoil ? esc(g.detail) + ' · ' : ''}${main ? esc(main.name) : 'Not on your channels'}</div>
+          ${main ? `<button class="sp3-watch" data-watch="${ci}">Watch live</button>` : ''}</div>`;
+      };
+      const rowOf = (c) => {
+        const ci = cards.indexOf(c), g = c.feed, two = !!(g && g.home && g.away), main = c.chans[0];
+        const title = two ? `${esc(g.away.short || g.away.name)} vs ${esc(g.home.short || g.home.name)}` : esc(g ? g.name : c.title);
+        const when = c.state === 'pre' ? `<b>${esc(clockTime(c.start))}</b><small>${untilTxt(c.start)}</small>` : `<b>Final</b><small>${esc(clockTime(c.start))}</small>`;
+        const score = c.state === 'post' && two && !spoil ? ` <i>${esc(g.away.score || '0')} – ${esc(g.home.score || '0')}</i>` : '';
+        const where = `${esc(SPORT_NAME[sportOf(c)] || '')}${main ? ' · ' + esc(main.name) : ' · not on your channels'}`;
+        const act = c.state === 'pre' ? `<button class="sp3-bell${hasReminder(c.key) ? ' on' : ''}" data-bell="${ci}" aria-pressed="${hasReminder(c.key)}">${hasReminder(c.key) ? 'Reminding' : 'Remind me'}</button>` : (main ? `<button class="sp3-bell" data-watch="${ci}">Watch</button>` : '');
+        return `<div class="sp3-row sp2-fx ${c.state}${heroCard === c ? ' sel' : ''}" role="button" tabindex="0" data-game="${ci}"><div class="sp3-t">${when}</div><div class="sp3-n">${title}${score}</div><div class="sp3-w">${where}</div>${act}</div>`;
+      };
+      const fixtureBlocks = () => {
+        if (!fixtures.length) return '';
+        const lv = fixtures.filter((c) => c.state === 'in'), pr = fixtures.filter((c) => c.state === 'pre'), po = fixtures.filter((c) => c.state === 'post');
+        return `${lv.length ? `<h3 class="sp3-h"><span class="sp2-dot"></span>Live now</h3><div class="sp3-grid">${lv.map(liveBig).join('')}</div>` : ''}
+          ${pr.length ? `<h3 class="sp3-h">${dayOff ? 'Games this day' : 'Later today'}</h3><div class="sp3-rows">${pr.map(rowOf).join('')}</div>` : ''}
+          ${po.length ? `<h3 class="sp3-h">Finished</h3><div class="sp3-rows">${po.map(rowOf).join('')}</div>` : ''}`;
+      };
       const fxCard = (c) => {
         const ci = cards.indexOf(c), g = c.feed, two = !!(g && g.home && g.away), main = c.chans[0];
         const st = c.state === 'in' ? `<span class="sp2-st live">${spoil || !g || !g.detail ? 'LIVE' : 'LIVE · ' + esc(g.detail)}</span>` : c.state === 'post' ? '<span class="sp2-st">FINAL</span>' : `<span class="sp2-st">${esc(clockTime(c.start))}</span>`;
@@ -4980,7 +5009,7 @@
           ${league === 'All' && !dayOff && myTeams.length ? `<div class="sp-teams"><span class="sp-lab">Your teams</span>${myTeams.slice(0, 8).map(teamRow).join('')}</div>` : ''}
           <div class="sp2-sec">FIXTURES${dayOff ? ` · ${esc(dayAt(dayOff).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' }))}` : ''}</div>
           ${loadingDay ? '<div class="spinner"></div>' : ''}
-          ${fixtures.length ? `<div class="sp2-fxs">${fixtures.map(fxCard).join('')}</div>` : ''}
+          ${fixtureBlocks()}
           ${!loadingDay && !fixtures.length ? `<p class="empty-msg">${dayOff ? 'No games found for this day.' : S.guide || S.feed || iptv.config?.type === 'xtream' ? 'No games found right now. Check back later, or look in the Guide.' : 'Aurora needs a TV guide to find games. Open the Guide tab, or ask your provider for a guide link.'}</p>` : ''}
           <p class="muted sp-note">${S.feed ? 'Scores come from Aurora; channels are found in your TV guide, so names and times are only as good as the guide.' : S.guide ? 'Found in your channel guide, so names and times are only as good as the guide.' : "Showing what's on now. The full schedule needs the Aurora app and a TV guide."}</p>
         </div>
