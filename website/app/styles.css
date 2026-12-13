@@ -2585,3 +2585,67 @@ html.adminshell #page { padding: 0 !important; }
 .uc-confirm.hidden { display: none; }
 .uc-req, .uc-pause { display: flex; gap: 8px; align-items: center; cursor: pointer; margin: 8px 0; }
 .uc-pause { margin: 12px 0 4px; }
+
+/* =====================================================================================
+   New look ("Northern Lights"). Only when <html class="nl">: Settings → Appearance → Look.
+   It restyles the screens inside the app. The opening splash (#splash) and the update screen (.upd-box) are left alone.
+   ===================================================================================== */
+html.nl:not([data-theme]) { --bg: #060a18; --bg-0: #080e22; --bg-2: #0c1330; --bg-3: #19224a; --line: #202c5c; }
+html.nl { --nl-glass: rgba(16, 24, 56, .72); --nl-edge: rgba(255, 255, 255, .11); --nl-glow: 0 0 34px rgba(79, 123, 255, .45); }
+html.nl body { letter-spacing: -.003em; }
+html.nl #main::before { content: ''; position: fixed; z-index: 0; left: -10vw; top: -14vh; width: 60vw; height: 50vh; border-radius: 50%; background: #2ad4d0; opacity: .1; filter: blur(110px); pointer-events: none; }
+html.nl #main::after { content: ''; position: fixed; z-index: 0; right: -14vw; top: 4vh; width: 55vw; height: 55vh; border-radius: 50%; background: #7a5cff; opacity: .14; filter: blur(120px); pointer-events: none; }
+html.nl.tv #main::before, html.nl.tv #main::after { display: none; } /* TV graphics are too slow for big blurs */
+
+/* Buttons */
+html.nl #main .btn, html.nl .modal-box:not(.upd-box) .btn { border-radius: 999px; padding: .7rem 1.6rem; font-weight: 800; letter-spacing: .005em; }
+html.nl #main .btn-red, html.nl .modal-box:not(.upd-box) .btn-red { box-shadow: 0 10px 26px rgba(79, 123, 255, .42); color: #04101f; text-shadow: none; }
+html.nl #main .btn-red:hover { filter: brightness(1.08); box-shadow: 0 12px 32px rgba(79, 123, 255, .6); }
+html.nl #main .btn-white, html.nl .modal-box:not(.upd-box) .btn-white { background: var(--accent-grad); color: #04101f; box-shadow: 0 10px 26px rgba(79, 123, 255, .42); }
+html.nl #main .btn-white:hover, html.nl .modal-box:not(.upd-box) .btn-white:hover { background: var(--accent-grad); filter: brightness(1.1); }
+html.nl #main .btn-gray, html.nl .modal-box:not(.upd-box) .btn-gray { background: rgba(255, 255, 255, .12); border: 1px solid var(--nl-edge); }
+html.nl #main .btn-gray:hover { background: rgba(255, 255, 255, .2); }
+html.nl .circle-btn { border-width: 1px; border-color: var(--nl-edge); background: rgba(8, 14, 34, .55); }
+
+/* Top pill and phone tab bar */
+html.nl .nav-pill { background: var(--nl-glass); border-color: var(--nl-edge); box-shadow: 0 10px 34px rgba(0, 0, 0, .45); }
+html.nl .nav-links a.active { background: var(--accent-grad); color: #04101f; font-weight: 800; box-shadow: 0 6px 18px rgba(79, 123, 255, .4); }
+html.nl .avatar-btn { border-color: var(--nl-edge); box-shadow: 0 0 0 3px rgba(122, 92, 255, .25); }
+html.nl .dropdown { background: var(--nl-glass); border-radius: 18px; border-color: var(--nl-edge); }
+@media (max-width: 560px) {
+  html.nl .mobile-tabs { left: 14px; right: 14px; bottom: 14px; padding: .35rem .5rem; border-radius: 999px; background: var(--nl-glass); border: 1px solid var(--nl-edge); box-shadow: 0 14px 40px rgba(0, 0, 0, .55); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+  html.nl .mobile-tabs a { flex: 1 1 0; min-width: 0; padding: .55rem .2rem; border-radius: 999px; color: #b8c3ee; text-align: center; font-size: .7rem; white-space: nowrap; }
+  html.nl .mobile-tabs a.active { background: var(--accent-grad); color: #04101f; font-weight: 800; }
+}
+
+/* Featured banner */
+html.nl .hero::after { background: linear-gradient(77deg, rgba(6, 10, 24, .88) 0%, rgba(6, 10, 24, .15) 62%), linear-gradient(to bottom, transparent 50%, var(--bg) 100%); }
+html.nl .hero-title { font-weight: 800; letter-spacing: -.02em; background: linear-gradient(180deg, #fff, #9ff0ef); -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; filter: drop-shadow(0 4px 14px rgba(0, 0, 0, .55)); }
+html.nl .hero-kicker { color: var(--accent); }
+html.nl .hero-overview { color: #d6defa; }
+html.nl .hero-meta .rating { border-radius: 6px; background: rgba(255, 255, 255, .14); border-color: transparent; }
+
+/* Rows and cards: rounder, softer, with a glow on the one you point at */
+html.nl .row-title { font-weight: 800; font-size: clamp(1.05rem, 1.5vw, 1.5rem); letter-spacing: -.01em; color: #f4f6ff; }
+html.nl .card, html.nl .poster-img { border-radius: 16px; box-shadow: 0 10px 26px rgba(0, 0, 0, .42); }
+html.nl .card:hover { transform: scale(1.07); box-shadow: 0 14px 38px rgba(0, 0, 0, .6), var(--nl-glow); }
+html.nl .poster:hover { transform: translateY(-4px) scale(1.03); }
+html.nl .poster:hover .poster-img { box-shadow: 0 14px 38px rgba(0, 0, 0, .6), var(--nl-glow); }
+html.nl .card-info { padding-top: 2.2rem; background: linear-gradient(to top, rgba(4, 7, 20, .94), transparent); }
+html.nl .progress { height: 4px; border-radius: 4px; overflow: hidden; background: rgba(255, 255, 255, .22); left: .8rem; right: .8rem; bottom: .55rem; }
+html.nl .card-play { border-color: transparent; background: var(--accent-grad); box-shadow: var(--nl-glow); }
+html.nl .row-arrow { background: rgba(8, 14, 34, .55); }
+html.nl .poster-title { color: #f4f6ff; font-weight: 600; }
+html.nl .pr-tag { border-radius: 6px; border-color: var(--nl-edge); }
+
+/* Pages, panels and pop-ups */
+html.nl .page-head h1 { font-weight: 800; letter-spacing: -.02em; }
+html.nl .page-head select { background: var(--nl-glass); border-radius: 999px; border-color: var(--nl-edge); padding: .45rem .9rem; }
+html.nl .modal-box:not(.upd-box) { border-radius: 26px; background: var(--bg-2); border: 1px solid var(--nl-edge); box-shadow: 0 24px 80px rgba(0, 0, 0, .7); }
+@media (max-width: 800px) { html.nl .modal-box:not(.upd-box) { border-radius: 0; border: 0; } }
+html.nl .m-hero::after { background: linear-gradient(to top, var(--bg-2) 0%, transparent 60%); }
+html.nl .modal-close { background: rgba(8, 14, 34, .6); border: 1px solid var(--nl-edge); }
+html.nl .ep, html.nl .stat-tile, html.nl .admin-card, html.nl .setting-row { border-radius: 16px; }
+html.nl .stat-tile, html.nl .admin-card { background: var(--bg-2); border: 1px solid var(--nl-edge); }
+html.nl input[type="text"], html.nl input[type="search"], html.nl input[type="password"], html.nl input[type="email"], html.nl select, html.nl textarea { border-radius: 12px; }
+html.nl .spinner { border-top-color: var(--accent); box-shadow: 0 0 24px rgba(42, 212, 208, .25); }

@@ -1157,6 +1157,7 @@
 
   let lastRouteAt = Date.now();
   function route() {
+    applyTheme(); // the look can depend on who is signed in (admins see the new look first)
     if (!state.userId) return;
     nativeApp?.previewStop?.(); // the Live TV guide's small picture (and its provider connection) never outlives its page
     lastRouteAt = Date.now();
@@ -6554,6 +6555,9 @@
     const root = document.documentElement;
     if (t[0] === 'aurora') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', t[0]);
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t[2]);
+    // The new look (Northern Lights) is the look for everyone. It never changes the opening splash or the update screen.
+    const nl = true;
+    root.classList.toggle('nl', nl);
   }
   const NAV_ICONS = {
     home: '<path d="M12 3 3 10.5V21h6v-6h6v6h6V10.5L12 3Z"/>',
