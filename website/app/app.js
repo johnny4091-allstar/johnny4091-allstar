@@ -12044,6 +12044,76 @@
     } catch { return null; }
   }
 
+  // ----- Admin → Updates → Update control: you choose when a new build reaches customers (guard 1.83.0) -----
+  async function githubBuilds(re) {
+    try {
+      const res = await fetch(RELEASES_URL, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store', signal: timeoutSignal(8000) });
+      if (!res.ok) return null;
+      return (await res.json()).filter((r) => !r.draft && !r.prerelease && re.test(r.tag_name || '') && (r.assets || []).some((a) => /\.apk$/i.test(a.name)))
+        .map((r) => ({ code: Number(r.tag_name.match(/(\d+)$/)?.[1] || 0), name: r.name || r.tag_name, date: r.published_at, notes: releaseNotes(r.body) }))
+        .filter((r) => r.code).sort((a, b) => b.code - a.code);
+    } catch { return null; }
+  }
+  async function adminUpdateControl(host, isCurrent) {
+    if (!host) return;
+    if (!guardEnabled) { host.innerHTML = ''; return; }
+    let st;
+    try { st = await guard('/release/admin'); } catch (e) {
+      if (isCurrent()) host.innerHTML = `<section class="admin-card"><h2>Update control</h2><p class="muted">${e.status === 404 ? 'Update Aurora Guard to 1.83.0 to choose when updates reach customers.' : esc(e.message || 'Could not reach the Guard.')}</p></section>`;
+      return;
+    }
+    const [full, lite] = await Promise.all([githubBuilds(/^aurora-v/), githubBuilds(/^aurora-lite-v/)]);
+    if (!isCurrent()) return;
+    const when = (t) => t ? new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+    const group = (app, title, builds) => {
+      const rec = st[app] || {};
+      if (!builds || !builds.length) return app === 'full' ? `<p class="muted">${builds ? 'No builds found.' : "Couldn't reach GitHub to list the builds."}</p>` : '';
+      const newest = builds[0].code, offered = rec.on ? rec.code : newest;
+      const waiting = rec.on ? builds.filter((b) => b.code > rec.code).length : 0;
+      const curName = (builds.find((b) => b.code === offered) || {}).name || '';
+      const list = rec.on ? builds.slice(0, 12).map((b) => {
+        const sent = b.code <= rec.code, cur = b.code === rec.code;
+        return `<div class="uc-rel"><div class="uc-top"><div><strong>${esc(b.name)}</strong>
+            <span class="pill ${cur ? 'good' : sent ? '' : 'warn'}">${cur ? 'Customers are offered this' : sent ? 'Sent' : 'Not sent'}</span>
+            <div class="muted">${esc(when(b.date))}</div></div>
+            ${sent ? '' : `<button class="btn btn-red" data-uc-ask="${app}:${b.code}">Send to customers</button>`}</div>
+          ${b.notes.length ? `<ul class="uc-notes">${b.notes.slice(0, 6).map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
+          <div class="uc-confirm hidden" data-uc-box="${app}:${b.code}"><strong>Send ${esc(b.name)}?</strong>
+            <p class="muted">Customers are asked to update the next time they open the app${(() => { const n = builds.filter((x) => x.code < b.code && x.code > rec.code).length; return n ? `, and they get the notes of the ${n} earlier ${n === 1 ? 'build' : 'builds'} too` : ''; })()}.</p>
+            <label class="uc-req"><input type="checkbox" data-uc-req> Make it required (older versions stop until updated)</label>
+            <div class="m-actions"><button class="btn btn-red" data-uc-send="${app}:${b.code}:${esc(b.name)}">Yes, send it</button><button class="btn btn-gray" data-uc-cancel>Not yet</button></div></div></div>`;
+      }).join('') : '';
+      return `<h3 class="uc-h">${esc(title)}</h3>
+        <dl class="admin-dl"><dt>Customers are offered</dt><dd>${rec.on ? `<strong>${esc(curName || 'build ' + rec.code)}</strong>${rec.required ? ' <span class="pill bad">required</span>' : ''}` : 'The newest build, as soon as it exists'}
+          <span class="pill">${rec.on ? waiting + (waiting === 1 ? ' build' : ' builds') + ' not sent yet' : 'control off'}</span></dd></dl>
+        ${rec.on ? '' : `<div class="m-actions"><button class="btn btn-red" data-uc-on="${app}:${newest}">Take control: hold customers on ${esc(builds[0].name)}</button></div>`}
+        ${list}
+        ${rec.on ? `<div class="m-actions"><button class="btn btn-gray" data-uc-off="${app}">Turn control off (every new build goes out)</button></div>` : ''}`;
+    };
+    host.innerHTML = `<section class="admin-card uc">
+      <h2>Update control</h2>
+      <p class="muted">New builds are made as you keep working. With control on, customers on Android, Fire TV and Android TV only get a prompt when you press Send. iPhone and Apple TV update through TestFlight, so this can't hold them back.</p>
+      <label class="uc-pause"><input type="checkbox" data-uc-pause${st.paused ? ' checked' : ''}> <span><strong>Pause all update prompts</strong><br><span class="muted">Nobody is asked to update while this is on.</span></span></label>
+      ${group('full', 'Aurora', full)}${group('lite', 'Aurora Lite', lite)}
+      <div class="live-result" data-uc-result></div></section>`;
+    const out = $('[data-uc-result]', host);
+    const put = async (payload, done) => {
+      out.className = 'live-result'; out.innerHTML = '<div class="spinner"></div> Saving…';
+      try { await guard('/release', { method: 'PUT', body: payload }); if (!isCurrent()) return; adminUpdateControl(host, isCurrent).then(() => { const o = $('[data-uc-result]', host); if (o) { o.className = 'live-result good'; o.textContent = done; } }); }
+      catch (e) { out.className = 'live-result bad'; out.textContent = "Couldn't save: " + (e.message || 'error'); }
+    };
+    host.onclick = (ev) => {
+      const b = ev.target.closest('button'); if (!b) return;
+      const g = (a) => b.getAttribute(a);
+      if (g('data-uc-ask')) { $$('.uc-confirm', host).forEach((x) => x.classList.add('hidden')); $(`[data-uc-box="${g('data-uc-ask')}"]`, host).classList.remove('hidden'); }
+      else if (b.hasAttribute('data-uc-cancel')) b.closest('.uc-confirm').classList.add('hidden');
+      else if (g('data-uc-on')) { const [app, code] = g('data-uc-on').split(':'); put({ app, on: true, code: Number(code) }, 'Control is on. Customers stay on this build until you send another.'); }
+      else if (g('data-uc-off')) put({ app: g('data-uc-off'), on: false, required: false }, 'Control is off. Every new build goes straight to customers.');
+      else if (g('data-uc-send')) { const [app, code, ...nm] = g('data-uc-send').split(':'); put({ app, code: Number(code), name: nm.join(':'), required: !!$('[data-uc-req]', b.closest('.uc-confirm')).checked }, 'Sent. Customers are asked the next time they open the app.'); }
+ };
+    $('[data-uc-pause]', host).addEventListener('change', (ev) => put({ paused: ev.target.checked }, ev.target.checked ? 'Update prompts are paused.' : 'Update prompts are back on.'));
+  }
+
   async function adminUpdates(body, isCurrent) {
     const [cfg, devices, codes] = await Promise.all([
       readAuroraPref(APP_PREFS).catch(() => null), api('/Devices').catch((e) => ({ error: e })), auroraReleaseCodes(),
@@ -12069,6 +12139,7 @@
         <div class="admin-row-time">${esc(timeAgo(d.DateLastActivity))}</div></div>`;
     };
     body.innerHTML = `
+      <div data-uc></div>
       <section class="admin-card">
         <h2>Required updates</h2>
         <p class="muted">Aurora stops working on a device that falls this many updates behind, until it's updated (the update screen can't be dismissed).
@@ -12089,6 +12160,7 @@
         ${codes ? '' : '<p class="muted">Couldn\'t reach GitHub to count releases.</p>'}
         <div class="admin-list">${aurora.map(row).join('') || '<p class="muted">Every device is up to date.</p>'}</div>
       </section>`;
+    adminUpdateControl($('[data-uc]', body), isCurrent);
     const result = $('[data-result]', body);
     const say = (html, cls = '') => { result.className = 'live-result' + (cls ? ' ' + cls : ''); result.innerHTML = html; };
     const save = async (value, done) => {
@@ -13288,6 +13360,22 @@
   // The Lite app (made for older TV sticks and phones) follows its own releases, so it never installs the full app by mistake.
   const UPDATE_TAG_RE = window.AURORA_LITE ? /^aurora-lite-v/ : /^aurora-v/;
 
+  // Update control (Admin → Updates): the Guard says which build customers may be offered. Off or unreachable = as before
+  // (the last answer is kept, so a Guard that is briefly down doesn't let every build through).
+  async function releaseControl() {
+    let last = {};
+    try { last = JSON.parse(store.get('ef.releaseCtl') || '{}') || {}; } catch { /* none */ }
+    if (!guardEnabled) return last;
+    try {
+      const r = await fetch(`${guardUrl.replace(/\/+$/, '')}/release?app=${window.AURORA_LITE ? 'lite' : 'full'}`, { cache: 'no-store', signal: timeoutSignal(4000) });
+      if (!r.ok) return last;
+      const d = await r.json();
+      last = { on: !!d.on, code: Number(d.code) || 0, required: !!d.required, paused: !!d.paused };
+      store.set('ef.releaseCtl', JSON.stringify(last));
+    } catch { /* keep the last answer */ }
+    return last;
+  }
+
   async function checkForUpdate() {
     if (!nativeApp?.getVersionCode) return { status: 'web' };
     try {
@@ -13297,10 +13385,12 @@
       });
       if (!res.ok) throw new Error(res.status);
       const installed = nativeApp.getVersionCode();
+      const ctl = await releaseControl();
+      if (ctl.paused) return { status: 'current' };
       const newer = (await res.json())
         .filter((rel) => !rel.draft && !rel.prerelease && UPDATE_TAG_RE.test(rel.tag_name || ''))
         .map((rel) => ({ rel, code: Number(rel.tag_name.match(/(\d+)$/)?.[1] || 0) }))
-        .filter((r) => r.code > installed)
+        .filter((r) => r.code > installed && (!ctl.on || r.code <= ctl.code))
         .sort((a, b) => b.code - a.code);
       // The newest release that already has its APK. (A release can exist for a few seconds before its file is attached;
       // saying "up to date" then would also release the update lock.) Newer releases with no APK yet: ask again later.
@@ -13310,7 +13400,7 @@
       const apk = latest.rel.assets.find((a) => /\.apk$/i.test(a.name));
       // Newest first, without repeating a line that appears in more than one version.
       const notes = [...new Set(newer.flatMap((r) => releaseNotes(r.rel.body)))].slice(0, 30);
-      return { status: 'available', code: latest.code, version: latest.rel.name || latest.rel.tag_name, url: apk.browser_download_url, size: apk.size || 0, notes, behind: newer.length };
+      return { status: 'available', code: latest.code, version: latest.rel.name || latest.rel.tag_name, url: apk.browser_download_url, size: apk.size || 0, notes, behind: newer.length, mustUpdate: !!(ctl.on && ctl.required) };
     } catch {
       return { status: 'error' };
     }
@@ -13341,7 +13431,7 @@
     if (!nativeApp?.getVersionCode) return false;
     let u = null;
     try { u = JSON.parse(store.get('ef.updateBehind') || 'null'); } catch { /* none */ }
-    const locked = !!forceUpdateAfter && !!u && u.code > nativeApp.getVersionCode() && (u.behind || 0) >= forceUpdateAfter;
+    const locked = !!u && u.code > nativeApp.getVersionCode() && ((!!forceUpdateAfter && (u.behind || 0) >= forceUpdateAfter) || !!u.mustUpdate);
     if (!locked) {
       // The limit was raised or turned off since the lock went up: let the viewer back in.
       if (updateRequiredOpen()) {
@@ -13391,7 +13481,7 @@
           <h2 class="upl-ver" aria-label="${esc(update.version)}">${verParts ? `<small>V</small>${esc(verParts[1])}` : esc(update.version)}</h2>
           ${nativeApp?.getVersionName?.() ? `<div class="upd-path"><b>V${esc(nativeApp.getVersionName())}</b><svg width="16" height="10" viewBox="0 0 16 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1 5h13M10 1l4 4-4 4"/></svg><b>${esc(verText)}</b></div>` : ''}
           <p class="upl-sub">${required
-            ? `This version is ${update.behind} updates behind and has stopped working. Install it to keep watching.`
+            ? (update.mustUpdate && update.behind < forceUpdateAfter ? 'This update is required. Install it to keep watching.' : `This version is ${update.behind} updates behind and has stopped working. Install it to keep watching.`)
             : 'Ready to install. You stay signed in.'}${update.size ? ` About ${Math.max(1, Math.round(update.size / 1048576))} MB.` : ''}</p>
           ${update.notes?.length ? `<div class="upd-notes-title upl-nt">Mission log <small>${update.notes.length} ${update.notes.length === 1 ? 'change' : 'changes'}</small></div>
           <ul class="update-notes upd-list">${update.notes.map((n) => { const x = noteParts(n);
