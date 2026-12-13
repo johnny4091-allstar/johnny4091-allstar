@@ -402,6 +402,10 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.84.1
+
+`GET /release/builds` (admin) gives the app builds from GitHub, cached for 5 minutes. Admin → Updates uses it, so the list no longer fails when GitHub's allowance for a phone's internet address runs out.
+
 ## 1.84.0 (activity and health; made as 1.82.0)
 
 **Guard activity and health.** Admin → Guard activity shows whether the guard is well, what it is doing, and what went wrong, in plain words.

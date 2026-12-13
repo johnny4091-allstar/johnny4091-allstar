@@ -12045,15 +12045,17 @@
   }
 
   // ----- Admin → Updates → Update control: you choose when a new build reaches customers (guard 1.83.0) -----
-  async function githubBuilds(re) {
+  async function allReleases() {
+    try { const r = await guard('/release/builds'); if (Array.isArray(r.releases)) return r.releases; } catch { /* an older guard: ask GitHub */ }
     try {
       const res = await fetch(RELEASES_URL, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store', signal: timeoutSignal(8000) });
-      if (!res.ok) return null;
-      return (await res.json()).filter((r) => !r.draft && !r.prerelease && re.test(r.tag_name || '') && (r.assets || []).some((a) => /\.apk$/i.test(a.name)))
-        .map((r) => ({ code: Number(r.tag_name.match(/(\d+)$/)?.[1] || 0), name: r.name || r.tag_name, date: r.published_at, notes: releaseNotes(r.body) }))
-        .filter((r) => r.code).sort((a, b) => b.code - a.code);
-    } catch { return null; }
+      if (res.ok) return (await res.json()).filter((r) => !r.draft && !r.prerelease);
+    } catch { /* offline */ }
+    return null;
   }
+  const buildsOf = (all, re) => all && all.filter((r) => re.test(r.tag_name || '') && (r.assets || []).some((a) => /\.apk$/i.test(a.name)))
+    .map((r) => ({ code: Number(r.tag_name.match(/(\d+)$/)?.[1] || 0), name: r.name || r.tag_name, date: r.published_at, notes: releaseNotes(r.body) }))
+    .filter((r) => r.code).sort((a, b) => b.code - a.code);
   async function adminUpdateControl(host, isCurrent) {
     if (!host) return;
     if (!guardEnabled) { host.innerHTML = ''; return; }
@@ -12062,7 +12064,7 @@
       if (isCurrent()) host.innerHTML = `<section class="admin-card"><h2>Update control</h2><p class="muted">${e.status === 404 ? 'Update Aurora Guard to 1.83.0 to choose when updates reach customers.' : esc(e.message || 'Could not reach the Guard.')}</p></section>`;
       return;
     }
-    const [full, lite] = await Promise.all([githubBuilds(/^aurora-v/), githubBuilds(/^aurora-lite-v/)]);
+    const all = await allReleases(), full = buildsOf(all, /^aurora-v/), lite = buildsOf(all, /^aurora-lite-v/);
     if (!isCurrent()) return;
     const when = (t) => t ? new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
     const group = (app, title, builds) => {

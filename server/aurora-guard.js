@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.84.0';
+const VERSION = '1.84.1';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -1388,6 +1388,17 @@ async function rtScores(ids) {
 // enough, and a title that two matches fit equally is left alone. Every change is logged with the old name, and a rename can be undone.
 const LF_HOURS = [2, 3, 4, 5], LF_SURE = ['very', 'sure', 'fairly'];
 // Update control (guard 1.83.0). While a flavour is "on", the apps only offer builds up to its `code`. Off = every new build is offered, as before.
+// The list of app builds for Admin → Updates, fetched here (cached 5 minutes) so a phone's shared internet address can't run out of GitHub's allowance (guard 1.84.1).
+let releaseBuildsCache = { at: 0, list: null };
+async function releaseBuilds() {
+  if (releaseBuildsCache.list && Date.now() - releaseBuildsCache.at < 300000) return releaseBuildsCache.list;
+  const r = await plainRequest(`https://api.github.com/repos/${cfg.updateRepo || 'johnny4091-allstar/johnny4091-allstar'}/releases?per_page=60`, { timeoutMs: 12000 });
+  if (r.status !== 200) { if (releaseBuildsCache.list) return releaseBuildsCache.list; throw new Error(`GitHub answered ${r.status || r.error || 'nothing'}`); }
+  let arr = []; try { arr = JSON.parse(r.text); } catch {}
+  const list = (Array.isArray(arr) ? arr : []).filter((x) => x && !x.draft && !x.prerelease).map((x) => ({ tag_name: String(x.tag_name || ''), name: String(x.name || ''), published_at: x.published_at || '', body: String(x.body || '').slice(0, 6000), assets: (x.assets || []).filter((a) => /\.apk$/i.test(a.name || '')).map((a) => ({ name: a.name })) }));
+  releaseBuildsCache = { at: Date.now(), list };
+  return list;
+}
 const releaseState = () => { const r = store.release || (store.release = {}); for (const k of ['full', 'lite']) if (!r[k]) r[k] = { on: false, code: 0, required: false, at: 0, by: '', log: [] }; if (typeof r.paused !== 'boolean') r.paused = false; return r; };
 const releasePublic = (app) => { const st = releaseState(), r = st[app === 'lite' ? 'lite' : 'full']; return { on: !!r.on, code: r.on ? r.code : 0, required: !!(r.on && r.required), paused: !!st.paused }; };
 const lfState = () => store.libFix || (store.libFix = { on: false, hour: 3, sure: 'sure', tell: true, last: null, day: '', log: [], tried: {} });
@@ -6154,6 +6165,9 @@ async function handle(req, res) {
   if (hh && req.method === 'POST') { const e = hlState().errors[hh[1]]; if (!e) return send(res, 404, { error: 'No such problem.' }); e.hidden = true; saveStore(); return send(res, 200, { ok: true }); }
   // The library fixer (guard 1.81.0): status, settings, run now, undo.
   // Update control (guard 1.83.0): the admin picks the build customers are offered.
+  if (url.pathname === '/release/builds' && req.method === 'GET') {
+    try { return send(res, 200, { releases: await releaseBuilds() }); } catch (e) { return send(res, 502, { error: String(e.message || e).slice(0, 100) }); }
+  }
   if (url.pathname === '/release/admin' && req.method === 'GET') return send(res, 200, releaseState());
   if (url.pathname === '/release' && req.method === 'PUT') {
     let b;
