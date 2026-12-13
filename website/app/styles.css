@@ -2555,3 +2555,9 @@ html.adminshell #page { padding: 0 !important; }
 .tv .pr-rt svg { width: 1.1rem; height: 1.1rem; }
 .rt-meta { display: inline-flex; align-items: center; gap: .35rem; font-weight: 700; } .rt-meta[hidden] { display: none; }
 .rt-meta svg { width: 1.3rem; height: 1.3rem; flex: none; } .rt-meta small { font-weight: 500; opacity: .75; }
+
+/* Admin: library fixer */
+.lf-line { display: flex; flex-wrap: wrap; gap: 14px 24px; align-items: center; }
+.lf-dot { width: 12px; height: 12px; border-radius: 50%; background: #4fe3c1; box-shadow: 0 0 0 4px rgba(79,227,193,.25); flex: none; }
+.lf-status.off .lf-dot { background: #ffc56b; box-shadow: 0 0 0 4px rgba(255,197,107,.25); }
+.lf-num b { display: block; font-size: 1.5rem; font-variant-numeric: tabular-nums; } .lf-num span { font-size: .78rem; color: var(--muted); }

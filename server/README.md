@@ -402,6 +402,15 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.81.0
+
+**Library fixer.** Once a night, at the hour chosen in Admin → Library (2 to 5 am), the guard looks through the movies and shows in Emby and fixes what it can with Emby's own tools: it asks Emby to fetch missing posters, backdrops, descriptions and years again, and it gives titles that look like file names (`The.Long.Harbor.2024.1080p.BluRay-GRP`) their real name, year and picture by searching Emby's metadata sources and applying the best match. It is off until the administrator switches it on.
+
+- **Careful by design.** "How sure it must be" (very sure, sure, fairly sure) decides how close the name and year must match before a rename. A title that two matches fit equally, or that has no year and more than one match, is left alone and the log says why. Nothing that Emby already matched and named is renamed.
+- **Gentle.** At most `libFixMax` (60) titles a night, with a pause of `libFixPauseMs` (1.5 s) between them. A title is tried again after 14 days and given up on after 3 tries.
+- **The log.** Every change is kept (last 500), with the old name. A rename has an Undo that puts the old name and ids back and locks the name so a refresh does not change it again; the fixer then leaves that title alone for good.
+- **Routes (administrators only):** `GET/PUT /libfix` (on, hour, sure, tell), `POST /libfix/run` (check now), `POST /libfix/undo/:id`. When "tell me" is on, the guard sends one alert if anything was left alone or could not be done.
+
 ## 1.80.1
 
 **"Too many channel list requests" fixed.** A browser (and the iPhone app) gets its channel list and guide through the guide, and each person was allowed 40 of those an hour. Opening Live TV, pressing Try again, or scrolling the guide (which asks for what's on channel by channel) used them up, and then that person saw "We couldn't load the channels. Too many channel list requests" for the rest of the hour. Two changes: channel lists and guide answers are now kept for 90 seconds and shared between everyone, so the provider is asked once instead of once per person and per screen, and the limit is 1,200 an hour per person (a safety net against a stuck page, not something a normal viewer reaches). Restarting the guard also clears anyone who is blocked now.
