@@ -2684,3 +2684,52 @@ html.nl .hero-circle { white-space: nowrap; }
   html.nl .hero-actions .hero-play { flex: 0 0 auto; padding: .7rem 1.4rem; }
   html.nl .hero-circle { flex: 0 1 auto; padding: .7rem .9rem; font-size: .85rem; }
 }
+
+/* ---- New look, step 3: movie page and Live TV ---- */
+/* Movie / show page */
+html.nl .m-hero { aspect-ratio: 16 / 8; }
+html.nl .m-hero::after { background: linear-gradient(to top, var(--bg-2) 4%, rgba(12, 19, 48, .55) 38%, transparent 75%); }
+html.nl .m-hero-content { bottom: 1.4rem; }
+html.nl .m-hero-content h2 { font-family: var(--font-h); font-size: clamp(1.8rem, 4vw, 3rem); font-weight: 800; line-height: 1.02; letter-spacing: -.02em; text-transform: uppercase; background: linear-gradient(180deg, #fff, #9ff0ef); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 4px 14px rgba(0, 0, 0, .55)); }
+html.nl .m-actions { flex-wrap: wrap; gap: .6rem; }
+html.nl .m-actions [data-act="play"] { padding: .85rem 2.4rem; font-family: var(--font-h); font-size: 1.05rem; }
+html.nl .m-actions .btn-gray { padding: .75rem 1.2rem; font-size: .92rem; }
+html.nl .m-body { padding-top: 1.2rem; }
+html.nl .meta { gap: .5rem; }
+html.nl .meta > span:not(.rt-meta) { padding: .2rem .75rem; border-radius: 999px; background: rgba(255, 255, 255, .09); border: 1px solid var(--nl-edge); color: #e3e8ff; font-size: .85rem; font-weight: 600; }
+html.nl .meta .match { color: #6ff0c4; }
+html.nl .meta .rating { border-radius: 999px; }
+html.nl .overview { font-size: 1.02rem; line-height: 1.6; color: #d3dbff; }
+html.nl .side-meta { padding: 1.1rem 1.2rem; border-radius: 20px; background: rgba(255, 255, 255, .05); border: 1px solid var(--nl-edge); color: #9fb0e6; }
+html.nl .side-meta span { color: #f1f4ff; }
+html.nl .m-section-head h3 { font-family: var(--font-h); font-weight: 800; letter-spacing: -.01em; }
+html.nl .m-section-head select { border-radius: 999px; padding: .5rem 1.1rem; background: var(--nl-glass); border-color: var(--nl-edge); }
+html.nl .episode { margin-bottom: .5rem; padding: .9rem 1rem; border: 1px solid transparent; border-radius: 18px; background: rgba(255, 255, 255, .04); }
+html.nl .episode:hover, html.nl .episode.current { background: rgba(79, 123, 255, .16); border-color: rgba(79, 123, 255, .4); }
+html.nl .ep-thumb { border-radius: 12px; }
+html.nl .ep-num { font-family: var(--font-h); font-weight: 800; color: var(--accent); }
+html.nl .sim-card { border-radius: 18px; background: rgba(255, 255, 255, .06); border: 1px solid var(--nl-edge); transition: transform .2s, box-shadow .2s; }
+html.nl .sim-card:hover { transform: translateY(-4px); box-shadow: var(--nl-glow); }
+html.nl .sim-card .sim-img { border-radius: 0; }
+
+/* Live TV */
+html.nl .tab-bar { gap: .4rem; flex-wrap: wrap; }
+html.nl .tab { padding: .5rem 1.15rem; background: rgba(255, 255, 255, .07); border-color: var(--nl-edge); color: #c9d2f5; }
+html.nl .tab:hover { background: rgba(255, 255, 255, .13); }
+html.nl .tab.active { background: var(--accent-grad); color: #04101f; font-weight: 800; border-color: transparent; box-shadow: 0 6px 18px rgba(79, 123, 255, .4); }
+html.nl .live-badge { border-radius: 6px; padding: .2rem .55rem; background: #ff4d6a; box-shadow: 0 0 14px rgba(255, 77, 106, .5); }
+html.nl .channel-grid { gap: 1.1rem; }
+html.nl .channel-card { border-radius: 20px; background: rgba(255, 255, 255, .06); border: 1px solid var(--nl-edge); }
+html.nl .channel-logo { background: radial-gradient(circle at 50% 35%, #26356f, var(--bg-2) 80%); }
+html.nl .guide { border-radius: 22px; background: rgba(12, 19, 48, .8); border: 1px solid var(--nl-edge); }
+html.nl .guide-head, html.nl .guide-corner { background: #101a3d; }
+html.nl .guide-ch { background: #0e1736; }
+html.nl .guide-row { border-bottom-color: rgba(255, 255, 255, .06); }
+html.nl .guide-prog, html.nl .guide-empty { border-radius: 12px; background: rgba(255, 255, 255, .07); }
+html.nl .guide-prog.now { background: linear-gradient(120deg, rgba(42, 212, 208, .28), rgba(122, 92, 255, .34)); border: 1px solid rgba(122, 92, 255, .45); }
+html.nl .guide-prog:hover { background: rgba(79, 123, 255, .35); }
+html.nl .guide-now { background: linear-gradient(180deg, #2ad4d0, #7a5cff); box-shadow: 0 0 12px #2ad4d0; }
+html.nl .guide-corner, html.nl .guide-head { z-index: 4; }
+html.nl .cat-pick-wrap { border-radius: 20px; background: rgba(255, 255, 255, .05); border: 1px solid var(--nl-edge); }
+html.nl .cat-row { border-radius: 12px; }
+html.nl .cat-pick-tools input { border-radius: 999px; }
