@@ -402,6 +402,10 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.80.0
+
+**Rotten Tomatoes critics scores.** Posters and the movie or show page can show a critics score with a fresh tomato (60% or more) or a splat. The app uses the critics rating Emby already has; for the rest it asks the guard (`GET /ratings?imdb=tt1,tt2`, up to 40 ids, signed-in customers). The guard asks OMDb once per title and keeps the answer: a score for 30 days, "no score" for 3 days. Put a free key from omdbapi.com in `config.json` as `"omdbApiKey"`; without it nothing is shown. `"omdbDailyLimit"` (default 900) stops lookups for the day before the free key's 1,000 is used; an OMDb "limit reached" or "invalid key" answer also stops them for the day. Admin → Playback has a "Rotten Tomatoes scores" switch (On by default) to turn them off for everyone. A title with no score shows only the star rating.
+
 ## 1.79.0
 
 **Taking credits back from a sub-reseller.** A reseller could already send credits to a sub-reseller; now they can also take some back (`POST /reseller/subs/:id/take` with `{amount}`). The credits move from the sub-reseller back to the reseller who is taking them, never more than the sub-reseller has. It is written to both credit histories and to the audit log. In the reseller website panel, Sub-resellers → open one → type a number → Send credits or Take back credits. Only the reseller above a sub-reseller can do it; resellers cannot change credits on customers.
