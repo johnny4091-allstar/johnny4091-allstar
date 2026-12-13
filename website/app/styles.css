@@ -2669,12 +2669,14 @@ html.nl .hero-dot.on { width: 26px; border-radius: 4px; background: #fff; }
 html.nl .rows::before { content: ''; position: absolute; z-index: -1; left: 0; right: 0; top: 0; bottom: 0; background: linear-gradient(180deg, transparent, rgba(90, 42, 158, .22) 60%, rgba(42, 212, 208, .06)); pointer-events: none; }
 html.nl .row-title { font-size: clamp(1.1rem, 1.6vw, 1.6rem); }
 /* Top bar: date and settings button on wide screens, Live TV right after Home */
+html.nl .nav-links a { white-space: nowrap; }
 @media (min-width: 1100px) {
-  html.nl .nav-date { display: block; font-size: .85rem; color: #d3dbff; margin-right: .2rem; white-space: nowrap; }
-  html.nl .nav-gear { display: inline-flex; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--nl-edge); background: rgba(8, 14, 34, .55); }
   html.nl .nav-links a[data-route="home"] { order: -2; }
   html.nl .nav-links a[data-route="livetv"] { order: -1; }
 }
+/* The date and the settings button only where there is room (never on a TV, which has the profile menu and a remote). */
+@media (min-width: 1400px) { html.nl:not(.tv) .nav-gear { display: inline-flex; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--nl-edge); background: rgba(8, 14, 34, .55); } }
+@media (min-width: 1500px) { html.nl:not(.tv) .nav-date { display: block; font-size: .85rem; color: #d3dbff; margin-right: .2rem; white-space: nowrap; } }
 html.nl .nav-pill .logo-svg { height: 24px; }
 html.nl .hero-circle { white-space: nowrap; }
 @media (max-width: 560px) {
