@@ -12079,7 +12079,7 @@
         return `<div class="uc-rel"><div class="uc-top"><div><strong>${esc(b.name)}</strong>
             <span class="pill ${cur ? 'good' : sent ? '' : 'warn'}">${cur ? 'Customers are offered this' : sent ? 'Sent' : 'Not sent'}</span>
             <div class="muted">${esc(when(b.date))}</div></div>
-            ${sent ? '' : `<button class="btn btn-red" data-uc-ask="${app}:${b.code}">Send to customers</button>`}</div>
+            ${sent ? '' : `<button class="btn btn-red" data-uc-ask="${app}:${b.code}"${st.paused ? ' disabled title="Untick Pause all update prompts first"' : ''}>Send to customers</button>`}</div>
           ${b.notes.length ? `<ul class="uc-notes">${b.notes.slice(0, 6).map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
           <div class="uc-confirm hidden" data-uc-box="${app}:${b.code}"><strong>Send ${esc(b.name)}?</strong>
             <p class="muted">Customers are asked to update the next time they open the app${(() => { const n = builds.filter((x) => x.code < b.code && x.code > rec.code).length; return n ? `, and they get the notes of the ${n} earlier ${n === 1 ? 'build' : 'builds'} too` : ''; })()}.</p>
@@ -12097,7 +12097,7 @@
       <h2>Update control</h2>
       <p class="muted">New builds are made as you keep working. With control on, customers on Android, Fire TV and Android TV only get a prompt when you press Send. Admin accounts always get the newest build, so you can try it first. iPhone and Apple TV update through TestFlight, so this can't hold them back.</p>
       <label class="uc-pause"><input type="checkbox" data-uc-pause${st.paused ? ' checked' : ''}> <span><strong>Pause all update prompts</strong><br><span class="muted">Nobody is asked to update while this is on.</span></span></label>
-      ${st.paused ? '<p class="live-result bad">Update prompts are paused right now, so nobody sees an update. Untick the box above to turn them back on.</p>' : ''}
+      ${st.paused ? '<p class="live-result bad">Update prompts are paused right now, so nobody sees an update. Untick the box above to turn them back on. Send is switched off until you do.</p>' : ''}
       ${group('full', 'Aurora', full)}${group('lite', 'Aurora Lite', lite)}
       <div class="live-result" data-uc-result></div></section>`;
     const out = $('[data-uc-result]', host);
