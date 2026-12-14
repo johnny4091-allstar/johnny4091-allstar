@@ -7418,10 +7418,11 @@
 
   // The admin sections live in one drop-down menu (no sideways scrolling), grouped by what they're about.
   const ADMIN_GROUPS = [
-    ['Dashboard', ['inbox', 'overview', 'support', 'problems', 'feedback']],
-    ['Customers', ['users', 'plans', 'resellers', 'announce', 'devices', 'usage', 'sharing']],
-    ['Live TV & Requests', ['livetv', 'channels', 'sports', 'radioov', 'radio', 'requests', 'reports']],
-    ['Server', ['maintenance', 'server', 'playback', 'updates', 'activity', 'logs', 'applog', 'audit', 'danger']],
+    ['Today', ['overview', 'activity', 'inbox', 'problems']],
+    ['People and money', ['users', 'devices', 'resellers', 'plans', 'support', 'feedback', 'sharing']],
+    ['Content', ['livetv', 'channels', 'reports', 'library', 'sports', 'radioov', 'radio', 'requests']],
+    ['Server and tools', ['updates', 'server', 'guardhealth', 'playback', 'usage', 'logs', 'applog', 'audit', 'announce', 'maintenance']],
+    ['Danger zone', ['danger']],
   ];
   function adminMenuHtml(tab) {
     const label = (ADMIN_TABS.find(([id]) => id === tab) || ADMIN_TABS[0])[1];
@@ -7804,6 +7805,58 @@
     return { bads, warns };
   }
 
+  // ----- Admin → Overview: what needs you, quick actions, and the lights for each part of the service -----
+  const attnLoading = () => '<section class="admin-card attn"><h2>Needs your attention</h2><div class="spinner"></div></section>';
+  async function paintAttention(host, isCurrent, waitingExt) {
+    if (!host) return;
+    const items = [];
+    const add = (lvl, text, sub, href, btn) => items.push({ lvl, text, sub, href, btn });
+    let health = null, inbox = null, upd = null, lim = null, rel = null;
+    if (guardEnabled) {
+      [health, inbox, upd, lim, rel] = await Promise.all([
+        guard('/guard-health', { quick: true }).catch(() => null), guard('/admin-inbox', { quick: true }).catch(() => null),
+        guard('/update', { quick: true }).catch(() => null), guard('/limits', { quick: true }).catch(() => null), guard('/release/admin', { quick: true }).catch(() => null),
+      ]);
+    }
+    if (!isCurrent()) return;
+    if (inbox?.applications) add('warn', `${inbox.applications} reseller ${inbox.applications === 1 ? 'application is' : 'applications are'} waiting`, 'From the Become a reseller page', '#/admin?tab=inbox', 'Review');
+    if (inbox?.creditRequests) add('warn', `${inbox.creditRequests} credit ${inbox.creditRequests === 1 ? 'request is' : 'requests are'} waiting`, 'A reseller asked for more credits', '#/admin?tab=inbox', 'Review');
+    if (inbox?.tickets || inbox?.support) { const n = inbox.tickets || inbox.support; add('warn', `${n} support ${n === 1 ? 'message is' : 'messages are'} open`, 'Customers or resellers wrote to you', '#/admin?tab=support', 'Open'); }
+    if (waitingExt) add('warn', `${waitingExt} extension ${waitingExt === 1 ? 'request is' : 'requests are'} waiting`, 'Customers asked for more time', '#/admin?tab=users', 'Review');
+    if (lim?.users) {
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+      const soon = Object.values(lim.users).filter((u) => { const t = u?.expires ? new Date(u.expires + 'T00:00:00').getTime() : 0; return t && t >= today.getTime() && t <= today.getTime() + 3 * DAY; }).length;
+      if (soon) add('warn', `${soon} ${soon === 1 ? 'account ends' : 'accounts end'} within 3 days`, 'Open Users to add time or send a reminder', '#/admin?tab=users', 'Open');
+    }
+    if (health?.needsYou) add('bad', `${health.needsYou} ${health.needsYou === 1 ? 'thing needs' : 'things need'} you in Guard activity`, 'Errors the Guard could not fix by itself', '#/admin?tab=guardhealth', 'Open');
+    if (upd?.available) add('info', `Guard update ${upd.latest} is ready`, `You are on ${upd.current}`, '#/admin?tab=server', 'Update');
+    if (rel?.full?.on) {
+      const all = await allReleases(), full = buildsOf(all, /^aurora-v/) || [], waitingBuilds = full.filter((x) => x.code > (rel.full.code || 0)).length;
+      if (waitingBuilds && isCurrent()) add('info', `${waitingBuilds} app ${waitingBuilds === 1 ? 'build is' : 'builds are'} waiting to be sent`, 'Customers stay on the build you sent until you press Send', '#/admin?tab=updates', 'Open');
+    }
+    if (!isCurrent()) return;
+    const order = { bad: 0, warn: 1, info: 2 };
+    items.sort((x, y) => order[x.lvl] - order[y.lvl]);
+    const dot = { bad: '#ff4d6a', warn: '#ffc56b', info: '#4f7bff' };
+    const checks = (health?.checks || []).slice(0, 7);
+    const lamp = { ok: '#6ff0c4', warn: '#ffc56b', bad: '#ff4d6a' };
+    host.innerHTML = `
+      <div class="attn-grid">
+        <section class="admin-card attn"><h2>Needs your attention <small>${items.length ? items.length + ' to look at' : 'all clear'}</small></h2>
+          ${items.length ? items.map((i) => `<div class="attn-row"><span class="attn-dot" style="background:${dot[i.lvl]}"></span><div class="attn-tx"><strong>${esc(i.text)}</strong><small>${esc(i.sub)}</small></div><a class="btn btn-white attn-btn" href="${i.href}">${esc(i.btn)}</a></div>`).join('')
+            : `<p class="muted">${guardEnabled ? 'Nothing needs you right now.' : 'Connect Aurora Guard to see what needs you here.'}</p>`}
+        </section>
+        <section class="admin-card attn-quick"><h2>Quick actions</h2>
+          <div class="qa-grid">
+            <a class="qa" href="#/admin?tab=users"><i>+</i>Add a user</a><a class="qa" href="#/admin?tab=announce"><i>✉</i>Send an announcement</a>
+            <a class="qa" href="#/admin?tab=updates"><i>↑</i>Send an app update</a><a class="qa" href="#/admin?tab=updates"><i>⏸</i>Pause update prompts</a>
+            <a class="qa" href="#/admin?tab=maintenance"><i>⚙</i>Maintenance mode</a><a class="qa" href="#/admin?tab=guardhealth"><i>✓</i>Guard activity</a>
+          </div>
+        </section>
+      </div>
+      ${checks.length ? `<div class="sys-strip">${checks.map((c) => `<a class="sys" href="#/admin?tab=guardhealth"><u style="background:${lamp[c.level] || lamp.ok}"></u><div><b>${esc(c.name)}</b><small>${esc(String(c.detail || '').slice(0, 60))}</small></div></a>`).join('')}</div>` : ''}`;
+  }
+
   async function adminOverview(body, isCurrent) {
     const since = new Date(Date.now() - 14 * DAY);
     const safe = (p) => p.catch((e) => ({ error: e }));
@@ -7834,7 +7887,9 @@
     let radioN = 0;
     if (guardEnabled) { try { radioN = (await guard('/radio/listening', { quick: true })).now.length; } catch { /* older guard: no radio */ } }
     if (!isCurrent()) return;
+    setTimeout(() => paintAttention($('[data-attn]', body), isCurrent, waiting), 0);
     body.innerHTML = `
+      <div data-attn>${attnLoading()}</div>
       ${waiting ? `<a class="admin-card ext-banner" href="#/admin?tab=users"><strong>${waiting} extension ${waiting === 1 ? 'request' : 'requests'} waiting</strong> <span class="muted">Tap to review and approve</span></a>` : ''}
       <div class="stat-grid">
         ${statTile('Watching now', active.length + live.now.length + radioN, active.length + live.now.length + radioN
