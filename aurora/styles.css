@@ -3009,3 +3009,7 @@ a.user-row.open { background: rgba(79, 123, 255, .16); }
   .as-tab.on { background: var(--accent-grad); color: #04101f; font-weight: 800; }
   .as-main { padding-bottom: 6.5rem; }
 }
+
+.ud-btns { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-top: 1rem; } .ud-btns .btn { justify-content: center; }
+.ud-form { margin-top: .8rem; display: grid; gap: .6rem; } .ud-form.hidden { display: none; }
+.ud-open { margin-top: .8rem; }

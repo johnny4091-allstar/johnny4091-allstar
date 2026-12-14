@@ -11690,6 +11690,72 @@
     let drawer = $('.user-drawer');
     if (!drawer) { drawer = document.createElement('aside'); drawer.className = 'user-drawer hidden'; drawer.setAttribute('aria-label', 'Customer'); document.body.appendChild(drawer); }
     const closeDrawer = () => drawer.classList.add('hidden');
+    const wireDrawer = (r) => {
+      const res = $('[data-ud-result]', drawer), form = $('[data-ud-form]', drawer);
+      const say = (t, cls = '') => { res.className = 'live-result' + (cls ? ' ' + cls : ''); res.innerHTML = t; };
+      const day = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const refresh = () => { adminUsers(body, isCurrent); };
+      const limitOf = () => Number(r.lim?.limit) || g?.defaultLimit || DEFAULT_DEVICE_LIMIT;
+      const showForm = (html) => { form.innerHTML = html; form.classList.remove('hidden'); };
+      const act = {
+        time: () => showForm(`<label class="admin-field"><span>Add how many days?</span><select data-ud-days>${[7, 30, 90, 180, 365].map((n) => `<option value="${n}"${n === 30 ? ' selected' : ''}>${n} days</option>`).join('')}</select></label><button class="btn btn-red" data-ud-go>Add time</button>`),
+        pw: () => showForm(`${passwordFields()}<button class="btn btn-red" data-ud-go>Set password</button>`),
+        signout: async () => {
+          if (!(await confirmAction('Sign out all devices?', `${r.u.Name} is signed out everywhere and has to sign in again.`, 'Sign out'))) return;
+          say('<div class="spinner"></div>');
+          try {
+            const all = await api('/Devices');
+            const mine = (all.Items || []).filter((d) => d.LastUserId === r.u.Id);
+            for (const d of mine) await api('/Devices', { method: 'DELETE', params: { Id: d.Id } });
+            auditNote(`Signed out all devices for ${r.u.Name}`);
+            say(mine.length ? `Signed out ${mine.length} ${mine.length === 1 ? 'device' : 'devices'}.` : 'No devices were signed in.', 'good');
+          } catch (e) { say("Couldn't sign out: " + esc(adminError(e)), 'bad'); }
+        },
+        hold: async () => {
+          const disabling = !r.u.Policy?.IsDisabled;
+          if (disabling && !(await confirmAction('Hold this account?', `${r.u.Name} can't sign in or watch until it is enabled again.`, 'Hold'))) return;
+          if (!disabling && r.lim?.expires && isExpired(r.lim)) return say('This account has expired. Add time first, then it is enabled again.', 'bad');
+          try {
+            await setDisabled(r.u.Id, disabling);
+            await guard(`/limits/${r.u.Id}/manual`, { method: 'PUT' }).catch(() => {});
+            auditNote(`${disabling ? 'Disabled' : 'Enabled'} the account ${r.u.Name}`);
+            toast(disabling ? 'Account on hold' : 'Account enabled', 2000);
+            closeDrawer(); refresh();
+          } catch (e) { say("Couldn't change it: " + esc(adminError(e)), 'bad'); }
+        },
+        delete: async () => {
+          if (!(await confirmAction(`Delete ${r.u.Name}?`, "The account, its watch history and its settings are removed from Emby for good. This can't be undone.", 'Delete user'))) return;
+          try {
+            await api(`/Users/${r.u.Id}`, { method: 'DELETE' });
+            await guard(`/limits/${r.u.Id}`, { method: 'DELETE' }).catch(() => {});
+            auditNote(`Deleted the account ${r.u.Name}`);
+            toast(`${r.u.Name} deleted`, 2500);
+            closeDrawer(); refresh();
+          } catch (e) { say("Couldn't delete it: " + esc(adminError(e)), 'bad'); }
+        },
+      };
+      $$('[data-ud]', drawer).forEach((b) => b.addEventListener('click', () => { form.classList.add('hidden'); form.innerHTML = ''; say(''); act[b.dataset.ud](); }));
+      form.addEventListener('click', async (e) => {
+        if (!e.target.closest('[data-ud-go]')) return;
+        if ($('[data-ud-days]', form)) {
+          const n = Number($('[data-ud-days]', form).value), now = new Date();
+          const from = r.lim?.expires && !isExpired(r.lim) ? new Date(`${r.lim.expires}T12:00:00`) : now;
+          from.setDate(from.getDate() + n);
+          say('<div class="spinner"></div>');
+          try {
+            await guard(`/limits/${r.u.Id}`, { method: 'PUT', body: { limit: limitOf(), expires: day(from) } });
+            auditNote(`Added ${n} days for ${r.u.Name}`);
+            toast(`Added ${n} days`, 2000); closeDrawer(); refresh();
+          } catch (er) { say("Couldn't save: " + esc(adminError(er)), 'bad'); }
+        } else {
+          let pw;
+          try { pw = readPassword(form); } catch (er) { return say(esc(er.message), 'bad'); }
+          if (!(await confirmAction('Set a new password?', `${r.u.Name}'s current password stops working straight away.`, 'Set password'))) return;
+          try { await setUserPassword(r.u.Id, pw); auditNote(`Set a new password for ${r.u.Name}`); form.classList.add('hidden'); form.innerHTML = ''; say('New password set.', 'good'); }
+          catch (er) { say("Couldn't set it: " + esc(adminError(er)), 'bad'); }
+        }
+      });
+    };
     const openDrawer = (r) => {
       const hue = (Array.from(r.u.Name || '?').reduce((n, c) => n + c.charCodeAt(0), 0) * 37) % 360;
       const devs = r.live?.devices?.length ? r.live.devices.map((d) => `<div class="ud-r"><span>${esc(d.name)}</span><b>${d.playing ? 'watching' : 'signed in'}</b></div>`).join('') : '<div class="ud-r"><span>No device in use now</span></div>';
@@ -11702,8 +11768,17 @@
           <div class="ud-r"><span>Last seen</span><b>${r.u.LastActivityDate ? esc(timeAgo(r.u.LastActivityDate)) : 'never'}</b></div>
         </div>
         <h4>Devices</h4><div class="ud-list">${devs}</div>
-        <a class="btn btn-red ud-open" href="#/admin?tab=users&user=${esc(r.u.Id)}">Open this customer</a>
-        <p class="muted ud-note">Add time, change the plan, reset the password, sign out devices and delete are on the next page.</p>`;
+        ${r.exempt ? '' : `<div class="ud-btns">
+          <button class="btn btn-gray" data-ud="time">+ Add time</button>
+          <button class="btn btn-gray" data-ud="pw">Reset password</button>
+          <button class="btn btn-gray" data-ud="signout">Sign out devices</button>
+          <button class="btn btn-gray" data-ud="hold">${r.u.Policy?.IsDisabled ? 'Enable account' : 'Hold account'}</button>
+          <button class="btn btn-red" data-ud="delete">Delete</button>
+        </div>
+        <div class="ud-form hidden" data-ud-form></div>`}
+        <div class="live-result" data-ud-result></div>
+        <a class="btn btn-gray ud-open" href="#/admin?tab=users&user=${esc(r.u.Id)}">Open the full page (plan, limits, Live TV and more)</a>`;
+      if (!r.exempt) wireDrawer(r);
       drawer.classList.remove('hidden');
       $('.ud-x', drawer).addEventListener('click', closeDrawer);
     };
