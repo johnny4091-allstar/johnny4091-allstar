@@ -733,7 +733,7 @@
   }
 
   function getItem(id) {
-    return api(userPath(`/Items/${id}`), { params: { Fields: ITEM_FIELDS + ',People,Studios,Taglines,ChildCount,RemoteTrailers' } });
+    return api(userPath(`/Items/${id}`), { params: { Fields: ITEM_FIELDS + ',People,Studios,Taglines,ChildCount,RemoteTrailers,MediaSources' } });
   }
 
   function imageUrl(id, type, { tag, maxWidth, maxHeight, index } = {}) {
@@ -2018,7 +2018,7 @@
     if ($('#modal').classList.contains('hidden')) return;
     $('#modal').classList.add('hidden');
     document.body.style.overflow = '';
-    $('#modal .modal-box')?.classList.remove('upd-box', 'upl-box', 'su-box', 'sp-box'); // the narrower, modern look of the update window and the setup
+    $('#modal .modal-box')?.classList.remove('upd-box', 'upl-box', 'su-box', 'sp-box', 'mv-box'); // the narrower, modern look of the update window and the setup
     restoreFocus('modal');
   }
 
@@ -2087,6 +2087,7 @@
     content.innerHTML = '<div class="spinner" style="margin:6rem auto"></div>';
     modal.classList.remove('hidden');
     modal.scrollTop = 0;
+    $('#modal .modal-box')?.classList.add('mv-box');
     document.body.style.overflow = 'hidden';
 
     let item;
@@ -2119,10 +2120,35 @@
     const match = item.CommunityRating ? Math.round(item.CommunityRating * 10) : null;
     const resumeTicks = item.UserData?.PlaybackPositionTicks || 0;
 
+    // What the file holds: picture quality, and the audio and subtitle languages, for the chips and the Details card.
+    const mstreams = item.MediaSources?.[0]?.MediaStreams || item.MediaStreams || [];
+    const vstream = mstreams.find((m) => m.Type === 'Video');
+    const quality = vstream ? ((vstream.Width || 0) >= 3000 ? '4K' : (vstream.Width || 0) >= 1900 ? 'HD' : '') + (/hdr|dolby/i.test(vstream.VideoRangeType || vstream.VideoRange || '') ? ' HDR' : '') : '';
+    const langs = (type) => [...new Set(mstreams.filter((m) => m.Type === type).map((m) => m.DisplayLanguage || m.Language).filter(Boolean))].slice(0, 5);
+    const cast = (item.People || []).filter((p) => p.Type === 'Actor').slice(0, 10);
+    const initials = (n) => String(n || '?').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
+    const castHtml = cast.length ? `<div class="m-section-head mv-head"><h3>Cast</h3></div><div class="mv-cast">${cast.map((p, i) => {
+      const img = p.PrimaryImageTag ? imageUrl(p.Id, 'Primary', { tag: p.PrimaryImageTag, maxWidth: 200 }) : '';
+      return `<div class="mv-p"><i style="${img ? `background-image:url('${esc(img)}')` : `--k:${(i * 47 + 200) % 360}`}">${img ? '' : esc(initials(p.Name))}</i><span>${esc(p.Name)}</span></div>`;
+    }).join('')}</div>` : '';
+    const detail = (k, v) => (v && v.length ? `<div class="mv-dl"><em>${k}</em><span>${esc(Array.isArray(v) ? v.join(', ') : v)}</span></div>` : '');
     content.innerHTML = `
       <div class="m-hero" style="background-image:url('${esc(backdropImage(item, Math.min(1280, SCREEN_W)))}')">
         <div class="m-hero-content">
+          <div class="mv-kicker">${isSeries ? 'TV SHOW' : 'MOVIE'}${item.Genres?.length ? ' \u00b7 ' + esc(item.Genres.slice(0, 2).join(' \u00b7 ').toUpperCase()) : ''}</div>
           ${logo ? `<img class="hero-logo" src="${esc(logo)}" alt="${esc(item.Name)}">` : `<h2>${esc(item.Name)}</h2>`}
+          <div class="meta">
+            ${item.ProductionYear ? `<span>${item.ProductionYear}</span>` : ''}
+            ${isSeries ? (item.ChildCount ? `<span>${item.ChildCount} Season${item.ChildCount > 1 ? 's' : ''}</span>` : '') : (item.RunTimeTicks ? `<span>${formatRuntime(item.RunTimeTicks)}</span>` : '')}
+            ${item.OfficialRating ? `<span class="rating">${esc(item.OfficialRating)}</span>` : ''}
+            ${quality ? `<span class="mv-q">${esc(quality)}</span>` : ''}
+          </div>
+          <div class="meta mv-scores">
+            ${rtWant(item) || ''}${(rtImdb(item) || Number(item.CriticRating) > 0) && rtEnabled() ? `<span class="rt-meta" data-rt-big data-rt="${esc(rtImdb(item) || '~' + item.Id)}"${rtScoreOf(item) == null ? ' hidden' : ''}>${rtBadge(rtScoreOf(item), true)}</span>` : ''}
+            ${match ? `<span class="match">${match}% Rating</span>` : ''}
+          </div>
+          ${item.Taglines?.[0] ? `<p class="overview" style="font-weight:600;margin-bottom:.4rem">${esc(item.Taglines[0])}</p>` : ''}
+          <p class="overview">${esc(item.Overview || '')}</p>
           <div class="m-actions">
             <button class="btn btn-white" data-act="play">${ICONS.play} <span>${resumeTicks ? 'Resume' : 'Play'}</span></button>
             ${resumeTicks ? `<button class="btn btn-gray" data-act="restart">Start Over</button>` : ''}
@@ -2136,25 +2162,11 @@
       </div>
       <div class="m-body">
         <div class="m-grid">
-          <div>
-            <div class="meta">
-              ${match ? `<span class="match">${match}% Rating</span>` : ''}
-              ${rtWant(item) || ''}${(rtImdb(item) || Number(item.CriticRating) > 0) && rtEnabled() ? `<span class="rt-meta" data-rt-big data-rt="${esc(rtImdb(item) || '~' + item.Id)}"${rtScoreOf(item) == null ? ' hidden' : ''}>${rtBadge(rtScoreOf(item), true)}</span>` : ''}
-              ${item.ProductionYear ? `<span>${item.ProductionYear}</span>` : ''}
-              ${item.OfficialRating ? `<span class="rating">${esc(item.OfficialRating)}</span>` : ''}
-              ${isSeries ? (item.ChildCount ? `<span>${item.ChildCount} Season${item.ChildCount > 1 ? 's' : ''}</span>` : '') : `<span>${formatRuntime(item.RunTimeTicks)}</span>`}
-            </div>
-            ${item.Taglines?.[0] ? `<p class="overview" style="font-weight:600;margin-bottom:.6rem">${esc(item.Taglines[0])}</p>` : ''}
-            <p class="overview">${esc(item.Overview || '')}</p>
-          </div>
-          <div class="side-meta">
-            ${people.length ? `<div>Cast: <span>${esc(people.join(', '))}</span></div>` : ''}
-            ${directors.length ? `<div>Director: <span>${esc(directors.join(', '))}</span></div>` : ''}
-            ${item.Genres?.length ? `<div>Genres: <span>${esc(item.Genres.join(', '))}</span></div>` : ''}
-            ${item.Studios?.length ? `<div>Studio: <span>${esc(item.Studios.map((s) => s.Name).join(', '))}</span></div>` : ''}
+          <div>${castHtml}<div data-extra></div></div>
+          <div class="side-meta mv-details"><h3>Details</h3>
+            ${detail('Director', directors)}${detail('Genres', item.Genres)}${detail('Studio', (item.Studios || []).map((x) => x.Name))}${detail('Audio', langs('Audio'))}${detail('Subtitles', langs('Subtitle'))}
           </div>
         </div>
-        <div data-extra></div>
       </div>`;
 
     // Favorite / watched toggles
@@ -2236,7 +2248,7 @@
         <h3>Episodes</h3>
         <button class="btn btn-gray season-watched hidden" data-season-watched></button>
         ${seasons.length > 1
-          ? `<select>${seasons.map((s) => `<option value="${esc(s.Id)}"${s.Id === selected.Id ? ' selected' : ''}>${esc(s.Name)}</option>`).join('')}</select>`
+          ? `<select>${seasons.map((s) => `<option value="${esc(s.Id)}"${s.Id === selected.Id ? ' selected' : ''}>${esc(s.Name)}</option>`).join('')}</select><div class="mv-seasons" role="group" aria-label="Season">${seasons.map((s) => `<button type="button" class="mv-sn${s.Id === selected.Id ? ' on' : ''}" data-season="${esc(s.Id)}">${esc(s.Name)}</button>`).join('')}</div>`
           : `<span style="color:var(--muted)">${esc(selected.Name)}</span>`}
       </div>
       <div data-episodes></div>`;
@@ -2301,6 +2313,7 @@
       }
     };
     $('select', container)?.addEventListener('change', (e) => load(e.target.value));
+    $$('.mv-sn', container).forEach((b) => b.addEventListener('click', () => { $$('.mv-sn', container).forEach((x) => x.classList.toggle('on', x === b)); const sel = $('select', container); if (sel) sel.value = b.dataset.season; load(b.dataset.season); }));
     load(selected.Id);
   }
 
@@ -4880,6 +4893,7 @@
     let pickedKey = null, heroCard = null, heroRender = null, weekStarts = null; // the game shown big; what draws it; the week's start times
     let cards = sportsCards(S);
     let dayOff = 0;                      // 0 = today (guide + feed), 1..6 = a later day (feed only)
+    let liveOnly = false;                 // the Live now chip: only games on right now
     const dayCache = new Map();          // 'YYYYMMDD' -> games from Aurora Guard
     let sheet = null;                    // the open game sheet: { key, tab, sel, data, std, loading }
     const dayAt = (off) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + off); return d; };
@@ -4911,7 +4925,7 @@
       const shown = inSport.filter((c) => league === 'All' || (league === '__mine' ? isMine(c) : league === '__fav' ? isFavCh(c) : lgNameOf(c) === league));
       // One row of games: live first, then the ones still to come (today: the next 14 hours), then the finished ones.
       const ord = (c) => (c.state === 'in' ? 0 : c.state === 'pre' ? 1 : 2);
-      const fixtures = shown.filter((c) => dayOff || c.state !== 'pre' || c.start < now + 14 * 3600000).sort((a, b) => ord(a) - ord(b) || a.start - b.start);
+      const fixtures = shown.filter((c) => dayOff || c.state !== 'pre' || c.start < now + 14 * 3600000).sort((a, b) => ord(a) - ord(b) || a.start - b.start).filter((c) => !liveOnly || c.state === 'in');
       // The big game at the top: the one you moved to, else a live one of your teams, any live one, then your next, then the next to start.
       const scored = (c) => !!(c.feed && c.feed.home && c.feed.away);
       const auto = fixtures.find((c) => c.state === 'in' && scored(c) && isMine(c)) || fixtures.find((c) => c.state === 'in' && scored(c)) || fixtures.find((c) => c.state === 'pre' && scored(c) && isMine(c)) || fixtures.find((c) => c.state === 'pre' && scored(c)) || fixtures.find(scored) || fixtures[0] || null;
@@ -4937,12 +4951,41 @@
           <button class="sp2-mc" data-sheet="${ci}" data-tab="stats">▾ MATCH CENTER<small>Stats · Plays · Standings</small></button>`;
       };
       heroRender = heroInner;
+      // Games in groups, like the design: what is on now as big cards, what comes later as rows, then what has finished.
+      const untilTxt = (t) => { const m = Math.max(0, Math.round((t - Date.now()) / 60000)); return m < 1 ? 'starting now' : m < 60 ? `in ${m} min` : `in ${Math.floor(m / 60)} h${m % 60 ? ' ' + (m % 60) + ' min' : ''}`; };
+      const crestOf = (c) => { const g = c.feed; return g && g.home && g.away ? [sportsLogo(g.away), sportsLogo(g.home)] : ['', '']; };
+      const liveBig = (c) => {
+        const ci = cards.indexOf(c), g = c.feed, two = !!(g && g.home && g.away), main = c.chans[0], [ca, ch] = crestOf(c);
+        const mid = !two ? '' : spoilTxt(c) ? '<strong class="dim">–</strong>' : `<strong>${esc(g.away.score || '0')} – ${esc(g.home.score || '0')}</strong>`;
+        const names = two ? `<div class="sp3-tn"><span>${esc(g.away.short || g.away.name)}</span><span>${esc(g.home.short || g.home.name)}</span></div>` : `<div class="sp3-ti">${esc(g ? g.name : c.title)}</div>`;
+        return `<div class="sp3-live sp2-fx in" role="button" tabindex="0" data-game="${ci}">
+          <div class="sp3-lg"><span>${esc((SPORT_NAME[sportOf(c)] || 'SPORT').toUpperCase())} · ${esc(lgNameOf(c).toUpperCase())}</span>${isMine(c) ? '<b class="sp-star">\u2605</b>' : ''}</div>
+          <div class="sp3-teams">${ca}${mid}${ch}</div>${names}
+          <div class="sp3-meta">${c.state === 'in' && g && g.detail && !spoil ? esc(g.detail) + ' · ' : ''}${main ? esc(main.name) : 'Not on your channels'}</div>
+          ${main ? `<button class="sp3-watch" data-watch="${ci}">Watch live</button>` : ''}</div>`;
+      };
+      const rowOf = (c) => {
+        const ci = cards.indexOf(c), g = c.feed, two = !!(g && g.home && g.away), main = c.chans[0];
+        const title = two ? `${esc(g.away.short || g.away.name)} vs ${esc(g.home.short || g.home.name)}` : esc(g ? g.name : c.title);
+        const when = c.state === 'pre' ? `<b>${esc(clockTime(c.start))}</b><small>${untilTxt(c.start)}</small>` : `<b>Final</b><small>${esc(clockTime(c.start))}</small>`;
+        const score = c.state === 'post' && two && !spoil ? ` <i>${esc(g.away.score || '0')} – ${esc(g.home.score || '0')}</i>` : '';
+        const where = `${esc(SPORT_NAME[sportOf(c)] || '')}${main ? ' · ' + esc(main.name) : ' · not on your channels'}`;
+        const act = c.state === 'pre' ? `<button class="sp3-bell${hasReminder(c.key) ? ' on' : ''}" data-bell="${ci}" aria-pressed="${hasReminder(c.key)}">${hasReminder(c.key) ? 'Reminding' : 'Remind me'}</button>` : (main ? `<button class="sp3-bell" data-watch="${ci}">Watch</button>` : '');
+        return `<div class="sp3-row sp2-fx ${c.state}" role="button" tabindex="0" data-game="${ci}"><div class="sp3-t">${when}</div><div class="sp3-n">${title}${score}</div><div class="sp3-w">${where}</div>${act}</div>`;
+      };
+      const fixtureBlocks = () => {
+        if (!fixtures.length) return '';
+        const lv = fixtures.filter((c) => c.state === 'in'), pr = fixtures.filter((c) => c.state === 'pre'), po = fixtures.filter((c) => c.state === 'post');
+        return `${lv.length ? `<h3 class="sp3-h"><span class="sp2-dot"></span>Live now</h3><div class="sp3-grid">${lv.map(liveBig).join('')}</div>` : ''}
+          ${pr.length ? `<h3 class="sp3-h">${dayOff ? 'Games this day' : 'Later today'}</h3><div class="sp3-rows">${pr.map(rowOf).join('')}</div>` : ''}
+          ${po.length ? `<h3 class="sp3-h">Finished</h3><div class="sp3-rows">${po.map(rowOf).join('')}</div>` : ''}`;
+      };
       const fxCard = (c) => {
         const ci = cards.indexOf(c), g = c.feed, two = !!(g && g.home && g.away), main = c.chans[0];
         const st = c.state === 'in' ? `<span class="sp2-st live">${spoil || !g || !g.detail ? 'LIVE' : 'LIVE · ' + esc(g.detail)}</span>` : c.state === 'post' ? '<span class="sp2-st">FINAL</span>' : `<span class="sp2-st">${esc(clockTime(c.start))}</span>`;
         const mid = two ? `${sportsLogo(g.away)}<strong>${c.state === 'pre' ? 'vs' : spoilTxt(c) ? '–' : `${esc(g.away.score || '0')} – ${esc(g.home.score || '0')}`}</strong>${sportsLogo(g.home)}` : `<div class="sp2-ft">${esc(g ? g.name : c.title)}</div>`;
         const nm = two ? `${esc(g.away.short || g.away.name)} <i>vs</i> ${esc(g.home.short || g.home.name)}` : '';
-        return `<div class="sp2-fx ${c.state}${heroCard === c ? ' sel' : ''}" role="button" tabindex="0" data-game="${ci}">
+        return `<div class="sp2-fx ${c.state}" role="button" tabindex="0" data-game="${ci}">
           <div class="sp2-ftop">${st}${isMine(c) ? '<b class="sp-star">★</b>' : ''}${c.state === 'pre' && hasReminder(c.key) ? '<span class="sp2-bell">\u{1F514}</span>' : ''}</div>
           <div class="sp2-fmid">${mid}</div><div class="sp2-fnm">${nm}</div>
           <div class="sp2-fch">${main ? `▶ ${main.num ? esc(main.num) + ' ' : ''}${esc(main.name)}` : '<i>Not on your channels</i>'}</div></div>`;
@@ -4969,21 +5012,20 @@
       const loadingDay = dayOff && !dayGames;
       const rail = sportKeys.length > 1 || sport !== 'all'
         ? `<nav class="sp2-rail" aria-label="Sport">${['all', ...sportKeys].map((k) => `<button class="sp2-ri${sport === k ? ' on' : ''}" data-sport="${esc(k)}" title="${esc(k === 'all' ? 'All sports' : SPORT_NAME[k] || k)}" aria-label="${esc(k === 'all' ? 'All sports' : SPORT_NAME[k] || k)}" aria-pressed="${sport === k}">${k === 'all' ? '★' : SPORT_ICON[k] || '\u{1F3C5}'}</button>`).join('')}</nav>` : '';
-      body.innerHTML = `<div class="sp sp2${rail ? ' has-rail' : ''}">
-        ${rail}
-        <div class="sp2-main">
-          ${heroCard ? `<section class="sp2-hero" data-hero>${heroInner(heroCard)}</section>` : ''}
-          <div class="sp2-sec">LEAGUES</div>
-          <div class="sp2-lgs">${lgBtn('All', 'All')}${mineN ? lgBtn('__mine', `★ My teams · ${mineN}`) : ''}${favN ? lgBtn('__fav', `★ My channels · ${favN}`) : ''}${names.map((n) => lgBtn(n, `${n}${lgCount.get(n) > 1 ? ' · ' + lgCount.get(n) : ''}`, lgLogoOf.get(n))).join('')}</div>
-          ${S.feed ? `<div class="sp2-sec">SCHEDULE</div><div class="sp2-bar"><div class="sp2-days" role="group" aria-label="Day">${days}</div>
-            <button class="sp-spoil" role="switch" aria-checked="${spoil}" data-spoiler><span>Spoiler-free</span><i class="sp-sw${spoil ? ' on' : ''}"><b></b></i></button></div>` : ''}
-          ${league === 'All' && !dayOff && myTeams.length ? `<div class="sp-teams"><span class="sp-lab">Your teams</span>${myTeams.slice(0, 8).map(teamRow).join('')}</div>` : ''}
-          <div class="sp2-sec">FIXTURES${dayOff ? ` · ${esc(dayAt(dayOff).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' }))}` : ''}</div>
-          ${loadingDay ? '<div class="spinner"></div>' : ''}
-          ${fixtures.length ? `<div class="sp2-fxs">${fixtures.map(fxCard).join('')}</div>` : ''}
-          ${!loadingDay && !fixtures.length ? `<p class="empty-msg">${dayOff ? 'No games found for this day.' : S.guide || S.feed || iptv.config?.type === 'xtream' ? 'No games found right now. Check back later, or look in the Guide.' : 'Aurora needs a TV guide to find games. Open the Guide tab, or ask your provider for a guide link.'}</p>` : ''}
-          <p class="muted sp-note">${S.feed ? 'Scores come from Aurora; channels are found in your TV guide, so names and times are only as good as the guide.' : S.guide ? 'Found in your channel guide, so names and times are only as good as the guide.' : "Showing what's on now. The full schedule needs the Aurora app and a TV guide."}</p>
-        </div>
+      const chip = (on, attrs, label) => `<button class="sp4-c${on ? ' on' : ''}" ${attrs} aria-pressed="${!!on}">${label}</button>`;
+      const typeChips = [chip(sport === 'all' && !liveOnly && league === 'All', 'data-sport="all"', 'All sports'), chip(liveOnly, 'data-live="1"', 'Live now'),
+        ...sportKeys.map((k) => chip(sport === k && !liveOnly, `data-sport="${esc(k)}"`, esc(SPORT_NAME[k] || k))),
+        ...(mineN ? [chip(league === '__mine', 'data-league="__mine"', 'My teams')] : [])].join('');
+      body.innerHTML = `<div class="sp sp2 sp4">
+        <div class="sp4-chips" role="group" aria-label="Sport">${typeChips}</div>
+        ${names.length > 1 || league !== 'All' ? `<div class="sp2-lgs sp4-sub">${lgBtn('All', 'All leagues')}${favN ? lgBtn('__fav', `\u2605 My channels \u00b7 ${favN}`) : ''}${names.map((n) => lgBtn(n, `${n}${lgCount.get(n) > 1 ? ' \u00b7 ' + lgCount.get(n) : ''}`, lgLogoOf.get(n))).join('')}</div>` : ''}
+        ${S.feed ? `<div class="sp2-bar sp4-sub"><div class="sp2-days" role="group" aria-label="Day">${days}</div>
+          <button class="sp-spoil" role="switch" aria-checked="${spoil}" data-spoiler><span>Spoiler-free</span><i class="sp-sw${spoil ? ' on' : ''}"><b></b></i></button></div>` : ''}
+        ${league === 'All' && !dayOff && myTeams.length ? `<div class="sp-teams"><span class="sp-lab">Your teams</span>${myTeams.slice(0, 8).map(teamRow).join('')}</div>` : ''}
+        ${loadingDay ? '<div class="spinner"></div>' : ''}
+        ${fixtureBlocks()}
+        ${!loadingDay && !fixtures.length ? `<p class="empty-msg">${liveOnly ? 'Nothing is live right now.' : dayOff ? 'No games found for this day.' : S.guide || S.feed || iptv.config?.type === 'xtream' ? 'No games found right now. Check back later, or look in the Guide.' : 'Aurora needs a TV guide to find games.'}</p>` : ''}
+        <p class="muted sp-note">${S.feed ? 'Scores come from Aurora; channels are found in your TV guide, so names and times are only as good as the guide.' : S.guide ? 'Found in your channel guide, so names and times are only as good as the guide.' : ''}</p>
       </div>`;
       const first = $('.sp2-fx.sel', body) || $('.sp2-fx', body);
       if (nav.on && first && !body.contains(document.activeElement)) focusEl(first);
@@ -5116,8 +5158,10 @@
       const b = $('[data-sheet-watch]', content); if (nav.on && b) focusEl(b);
     };
     body.addEventListener('click', async (e) => {
+      const lvc = e.target.closest('[data-live]');
+      if (lvc) { liveOnly = !liveOnly; draw(); const b = $('[data-live]', body); if (nav.on && b) focusEl(b); return; }
       const spt = e.target.closest('[data-sport]');
-      if (spt) { sport = spt.dataset.sport; league = 'All'; pickedKey = null; store.set('ef.sports.sport', sport); store.set('ef.sports.league', league); draw(); const b = $(`[data-sport="${CSS.escape(sport)}"]`, body); if (nav.on && b) focusEl(b); return; }
+      if (spt) { liveOnly = false; sport = spt.dataset.sport; league = 'All'; pickedKey = null; store.set('ef.sports.sport', sport); store.set('ef.sports.league', league); draw(); const b = $(`[data-sport="${CSS.escape(sport)}"]`, body); if (nav.on && b) focusEl(b); return; }
       const lg = e.target.closest('[data-league]');
       if (lg) { league = lg.dataset.league; store.set('ef.sports.league', league); draw(); const b = $(`[data-league="${CSS.escape(league)}"]`, body); if (nav.on && b) focusEl(b); return; }
       if (e.target.closest('[data-spoiler]')) { sportsPrefs.spoilerFree = !sportsPrefs.spoilerFree; saveSportsPrefs(); draw(); const b = $('[data-spoiler]', body); if (nav.on && b) focusEl(b); return; }
