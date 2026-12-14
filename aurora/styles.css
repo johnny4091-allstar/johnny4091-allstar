@@ -2974,3 +2974,38 @@ html.nl .admin-card h2 { font-family: var(--font-h); font-weight: 700; }
 .sys { flex: 1 1 170px; display: flex; align-items: center; gap: .7rem; padding: .7rem .9rem; border-radius: 16px; background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .09); color: #fff; text-decoration: none; min-width: 0; }
 .sys u { flex: none; width: 10px; height: 10px; border-radius: 50%; text-decoration: none; }
 .sys b { display: block; font-size: .85rem; } .sys small { color: #8fa0d8; font-size: .75rem; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- Admin: Users as a table with a side panel, and five tabs along the bottom on a phone ---- */
+.ur-head { display: none; }
+@media (min-width: 900px) {
+  .ur-head { display: grid; }
+  .ur-head, a.user-row { grid-template-columns: minmax(170px, 1.7fr) minmax(80px, .9fr) minmax(110px, 1fr) minmax(130px, 1.3fr) minmax(80px, .8fr) minmax(90px, .8fr); align-items: center; gap: .8rem; }
+  a.user-row { display: grid; padding: .7rem 1rem; min-height: 58px; border-top: 1px solid rgba(255, 255, 255, .07); border-radius: 0; }
+  a.user-row .sel-box { position: absolute; margin-left: -1.6rem; }
+  .ur-head { padding: .5rem 1rem; font: 700 .68rem var(--font); letter-spacing: .1em; text-transform: uppercase; color: #8fa0d8; }
+}
+.ur-name { display: flex; align-items: center; gap: .7rem; min-width: 0; } .ur-name > div { min-width: 0; } .ur-name strong { font-size: .95rem; } .ur-name small { display: block; color: #8fa0d8; font-size: .75rem; }
+.ur-av { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: hsl(var(--k, 220) 55% 40%); font: 800 .95rem var(--font-h, var(--font)); font-style: normal; color: #fff; } .ur-av.big { width: 52px; height: 52px; font-size: 1.2rem; }
+.ur-plan em { color: #8fa0d8; font-style: normal; } .ur-end.soon { color: #ffc56b; font-weight: 600; } .ur-end.gone { color: #ff8a9c; }
+.ur-dev, .ur-seen, .ur-plan, .ur-end { font-size: .85rem; color: #c9d2f5; min-width: 0; }
+@media (max-width: 899px) {
+  a.user-row { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .8rem; padding: .8rem .6rem; border-top: 1px solid rgba(255, 255, 255, .07); }
+  .ur-name { flex: 1 1 100%; } .ur-st { margin-left: auto; } .ur-seen { color: #8fa0d8; }
+}
+a.user-row.open { background: rgba(79, 123, 255, .16); }
+.user-drawer { position: fixed; z-index: 60; bottom: 20px; right: 20px; width: 330px; max-height: calc(100vh - 120px); overflow-y: auto; padding: 1.2rem; border-radius: 24px; background: rgba(20, 28, 62, .96); border: 1px solid rgba(255, 255, 255, .14); box-shadow: 0 24px 70px rgba(0, 0, 0, .6); }
+.user-drawer.hidden { display: none; }
+.ud-x { position: absolute; top: .6rem; right: .8rem; background: none; border: 0; color: #fff; font-size: 1.6rem; cursor: pointer; }
+.ud-top { display: flex; align-items: center; gap: .8rem; margin-bottom: .8rem; } .ud-top h3 { margin: 0 0 .3rem; font: 800 1.2rem var(--font-h, var(--font)); }
+.ud-r { display: flex; justify-content: space-between; gap: 1rem; padding: .5rem 0; border-top: 1px solid rgba(255, 255, 255, .08); font-size: .85rem; } .ud-r span { color: #9fb0e6; } .ud-r b { font-weight: 600; text-align: right; }
+.user-drawer h4 { margin: 1rem 0 .2rem; font: 700 .9rem var(--font-h, var(--font)); }
+.ud-open { width: 100%; justify-content: center; margin-top: 1rem; } .ud-note { font-size: .78rem; margin-top: .6rem; }
+@media (max-width: 1099px) { .user-drawer { display: none; } }
+/* Phone tabs */
+.as-tabs { display: none; }
+@media (max-width: 760px) {
+  .as-tabs { display: flex; position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 40; padding: .35rem .5rem; border-radius: 999px; background: rgba(20, 28, 62, .92); border: 1px solid rgba(255, 255, 255, .14); box-shadow: 0 14px 40px rgba(0, 0, 0, .55); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+  .as-tab { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: .4rem .2rem; border: 0; border-radius: 999px; background: none; color: #b8c3ee; font: 600 .66rem var(--font); text-decoration: none; cursor: pointer; }
+  .as-tab.on { background: var(--accent-grad); color: #04101f; font-weight: 800; }
+  .as-main { padding-bottom: 6.5rem; }
+}

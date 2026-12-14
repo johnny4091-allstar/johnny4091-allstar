@@ -7389,13 +7389,23 @@
           <p class="as-none hidden" data-as-none>Nothing matches.</p></aside>
         <main class="as-main"><div class="as-title"><h1>${esc(label)}</h1><button class="btn btn-gray admin-refresh" data-admin-refresh>Refresh</button></div>
           <div data-admin-body><div class="spinner"></div></div></main>
-      </div></div>`;
+      </div>
+      ${adminTabsHtml(tab, groups)}</div>`;
+  }
+  // On a phone: five buttons along the bottom (Today, People, Content, Server, More), like the design preview.
+  function adminTabsHtml(tab, groups) {
+    const firstOf = (name) => (groups.find(([n]) => n === name)?.[1] || [])[0];
+    const inGroup = (name) => (groups.find(([n]) => n === name)?.[1] || []).includes(tab);
+    const items = [['Today', 'Today', 'M4 11 12 4l8 7v9h-5v-6H9v6H4z'], ['People', 'People and money', 'M16 11a4 4 0 1 0-8 0 4 4 0 0 0 8 0Zm-12 9c0-3 3-5 8-5s8 2 8 5'], ['Content', 'Content', 'M3 6h18v12H3zM8 6v12M16 6v12M3 12h18'], ['Server', 'Server and tools', 'M4 6h16v5H4zM4 13h16v5H4zM8 8.5h.01M8 15.5h.01']];
+    return `<nav class="as-tabs" aria-label="Admin sections">${items.filter(([, g]) => firstOf(g)).map(([label, g, d]) => `<a href="#/admin?tab=${firstOf(g)}" class="as-tab${inGroup(g) ? ' on' : ''}"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg><span>${label}</span></a>`).join('')}
+      <button type="button" class="as-tab" data-as-more><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg><span>More</span></button></nav>`;
   }
   function bindAdminShell(page) {
     const side = $('.as-side', page), btn = $('[data-as-menu]', page), find = $('[data-as-find]', page);
     side.scrollTop = adminSideScroll;
     side.addEventListener('scroll', () => { adminSideScroll = side.scrollTop; });
     btn.addEventListener('click', () => { const open = side.classList.toggle('open'); btn.setAttribute('aria-expanded', open ? 'true' : 'false'); });
+    $('[data-as-more]', page)?.addEventListener('click', () => { const open = side.classList.toggle('open'); btn.setAttribute('aria-expanded', open ? 'true' : 'false'); if (open) side.scrollTop = 0; });
     find.addEventListener('input', () => {
       const q = find.value.trim().toLowerCase(); let n = 0;
       $$('[data-as-group]', side).forEach((g) => {
@@ -11516,6 +11526,7 @@
         </div>
         <p class="muted users-live" data-live-summary>${esc(summaryText(live))}</p>
         <div class="bulk-bar hidden" data-bulk></div>
+        <div class="ur-head" aria-hidden="true"><span class="ur-name">Name</span><span class="ur-plan">Plan</span><span class="ur-end">Ends</span><span class="ur-dev">Devices</span><span class="ur-seen">Last seen</span><span class="ur-st">Status</span></div>
         <div class="admin-list users-list"></div>
         <p class="muted">Devices: how many are in use now (active in the last ${ACTIVE_WINDOW / 60000} minutes)${guardEnabled ? " out of the account's limit. Admin accounts have no limits." : '.'}</p>
       </section>
@@ -11554,12 +11565,19 @@
       for (const f of filters) { const el = $(`[data-fcount="${f}"]`, body); if (el) el.textContent = f === 'all' ? ofGroup.length : ofGroup.filter((r) => r.st === f).length; }
       for (const [k] of GROUPS) { const el = $(`[data-gcount="${k}"]`, body); if (el) el.textContent = k === 'all' ? rows.length : rows.filter((r) => r.group === k).length; }
       const shown = rows.filter(inView);
-      list.innerHTML = shown.map((r) => `<a class="admin-row user-row${r.st !== 'active' ? ' dim' : ''}${selecting && picked.has(r.u.Id) ? ' picked' : ''}" href="#/admin?tab=users&user=${esc(r.u.Id)}" data-uid="${esc(r.u.Id)}"${selecting && r.exempt ? ' data-exempt' : ''}>
+      list.innerHTML = shown.map((r) => {
+        const hue = (Array.from(r.u.Name || '?').reduce((n, c) => n + c.charCodeAt(0), 0) * 37) % 360;
+        const soon = r.lim?.expires && !isExpired(r.lim) && (new Date(r.lim.expires + 'T23:59:59').getTime() - Date.now()) < 3 * DAY;
+        return `<a class="admin-row user-row${r.st !== 'active' ? ' dim' : ''}${selecting && picked.has(r.u.Id) ? ' picked' : ''}" href="#/admin?tab=users&user=${esc(r.u.Id)}" data-uid="${esc(r.u.Id)}"${selecting && r.exempt ? ' data-exempt' : ''}>
         ${selecting ? `<span class="sel-box${picked.has(r.u.Id) ? ' on' : ''}${r.exempt ? ' off' : ''}" aria-hidden="true"></span>` : ''}
-        <div class="admin-row-main"><strong>${esc(r.u.Name)}</strong> ${statusPill(r.st)}${r.exempt ? ' <span class="pill">Admin</span>' : ''}${r.resAcct ? ' <span class="pill">Reseller</span>' : ''}${r.lim?.mod && !r.exempt ? ' <span class="pill">Moderator</span>' : ''}${r.resName && grouped ? ` <span class="pill">via ${esc(r.resName)}</span>` : ''}
-          <div class="muted"><span data-live="${esc(r.u.Id)}">${liveHtml(r)}</span>
-            ${guardEnabled ? `· ${r.lim?.expires ? `${isExpired(r.lim) ? 'expired' : 'expires'} ${esc(fmtDay(r.lim.expires))}` : 'no expiration'}${r.lim?.plan ? ` · ${esc(r.lim.plan.name)}` : ''}` : ''}</div></div>
-        <div class="admin-row-time">${r.u.LastActivityDate ? esc(timeAgo(r.u.LastActivityDate)) : 'never'}</div></a>`).join('') || '<p class="muted">No users match.</p>';
+        <div class="ur-name"><i class="ur-av" style="--k:${hue}">${esc((r.u.Name || '?').slice(0, 1).toUpperCase())}</i><div><strong>${esc(r.u.Name)}</strong>${r.exempt ? ' <span class="pill">Admin</span>' : ''}${r.resAcct ? ' <span class="pill">Reseller</span>' : ''}${r.lim?.mod && !r.exempt ? ' <span class="pill">Moderator</span>' : ''}
+          ${r.resName && grouped ? `<small>via ${esc(r.resName)}</small>` : ''}</div></div>
+        <span class="ur-plan">${r.lim?.plan ? esc(r.lim.plan.name) : '<em>none</em>'}</span>
+        <span class="ur-end${soon ? ' soon' : ''}${r.st === 'expired' ? ' gone' : ''}">${guardEnabled ? (r.lim?.expires ? `${isExpired(r.lim) ? 'Ended' : ''} ${esc(fmtDay(r.lim.expires))}` : 'No end date') : ''}</span>
+        <span class="ur-dev" data-live="${esc(r.u.Id)}">${liveHtml(r)}</span>
+        <span class="ur-seen">${r.u.LastActivityDate ? esc(timeAgo(r.u.LastActivityDate)) : 'never'}</span>
+        <span class="ur-st">${soon && r.st === 'active' ? '<span class="pill warn">Ending soon</span>' : statusPill(r.st)}</span></a>`;
+      }).join('') || '<p class="muted">No users match.</p>';
     };
     draw();
     // Keep the counts live while this page is open: ask the guard every 10 s and change just the device text
@@ -11667,6 +11685,37 @@
       selectBtn.textContent = selecting ? 'Done' : 'Select';
       selectBtn.classList.toggle('btn-red', selecting); selectBtn.classList.toggle('btn-gray', !selecting);
       draw(); drawBulk();
+    });
+    // On a wide screen, a click on a customer opens a quick panel at the side (a link to the whole page is in it); on a phone it opens the page.
+    let drawer = $('.user-drawer');
+    if (!drawer) { drawer = document.createElement('aside'); drawer.className = 'user-drawer hidden'; drawer.setAttribute('aria-label', 'Customer'); document.body.appendChild(drawer); }
+    const closeDrawer = () => drawer.classList.add('hidden');
+    const openDrawer = (r) => {
+      const hue = (Array.from(r.u.Name || '?').reduce((n, c) => n + c.charCodeAt(0), 0) * 37) % 360;
+      const devs = r.live?.devices?.length ? r.live.devices.map((d) => `<div class="ud-r"><span>${esc(d.name)}</span><b>${d.playing ? 'watching' : 'signed in'}</b></div>`).join('') : '<div class="ud-r"><span>No device in use now</span></div>';
+      drawer.innerHTML = `<button class="ud-x" type="button" aria-label="Close">&times;</button>
+        <div class="ud-top"><i class="ur-av big" style="--k:${hue}">${esc((r.u.Name || '?').slice(0, 1).toUpperCase())}</i><div><h3>${esc(r.u.Name)}</h3><div>${statusPill(r.st)}${r.resName ? ` <span class="pill">via ${esc(r.resName)}</span>` : ''}</div></div></div>
+        <div class="ud-list">
+          <div class="ud-r"><span>Plan</span><b>${r.lim?.plan ? esc(r.lim.plan.name) : 'None'}</b></div>
+          <div class="ud-r"><span>${r.lim?.expires && isExpired(r.lim) ? 'Ended' : 'Ends'}</span><b>${r.lim?.expires ? esc(fmtDay(r.lim.expires)) : 'No end date'}</b></div>
+          <div class="ud-r"><span>Devices at once</span><b>${r.exempt ? 'No limit' : esc(String(r.live?.limit || r.lim?.limit || g?.defaultLimit || DEFAULT_DEVICE_LIMIT))}</b></div>
+          <div class="ud-r"><span>Last seen</span><b>${r.u.LastActivityDate ? esc(timeAgo(r.u.LastActivityDate)) : 'never'}</b></div>
+        </div>
+        <h4>Devices</h4><div class="ud-list">${devs}</div>
+        <a class="btn btn-red ud-open" href="#/admin?tab=users&user=${esc(r.u.Id)}">Open this customer</a>
+        <p class="muted ud-note">Add time, change the plan, reset the password, sign out devices and delete are on the next page.</p>`;
+      drawer.classList.remove('hidden');
+      $('.ud-x', drawer).addEventListener('click', closeDrawer);
+    };
+    if (!drawer.__esc) { drawer.__esc = true; document.addEventListener('keydown', (e) => { if (e.key === 'Escape') drawer.classList.add('hidden'); }); }
+    window.addEventListener('hashchange', closeDrawer, { once: true });
+    list.addEventListener('click', (e) => {
+      if (selecting) return;
+      const row = e.target.closest('[data-uid]');
+      if (!row || window.innerWidth < 1100 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault();
+      const r = rows.find((x) => x.u.Id === row.dataset.uid);
+      if (r) { $$('.user-row.open', list).forEach((x) => x.classList.remove('open')); row.classList.add('open'); openDrawer(r); }
     });
     list.addEventListener('click', (e) => {
       if (!selecting) return;
