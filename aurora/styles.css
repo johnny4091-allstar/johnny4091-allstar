@@ -2800,3 +2800,52 @@ html.tv .remote-hints { display: flex; flex-wrap: wrap; justify-content: center;
 .remote-hints .rh b { min-width: 2.2rem; height: 1.9rem; padding: 0 .7rem; border-radius: 999px; background: rgba(255, 255, 255, .15); color: #fff; display: inline-grid; place-items: center; font: 800 .8rem var(--font-h, sans-serif); }
 html.tv .live-page { padding-bottom: 4.5rem; }
 html.tv .tm-grid.guide { height: calc(100vh - 290px); }
+
+/* ---- New look: Sports, built from the design preview (live cards, then rows) ---- */
+.sp3-h { display: flex; align-items: center; gap: .5rem; margin: 1.4rem 0 .7rem; font: 800 1.15rem var(--font-h, var(--font)); letter-spacing: -.01em; }
+.sp3-h .sp2-dot { margin: 0; box-shadow: 0 0 10px var(--live); }
+.sp3-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1rem; }
+.sp3-live { position: relative; display: flex; flex-direction: column; gap: .5rem; border-radius: 24px; padding: 1.1rem 1.3rem 1.2rem; cursor: pointer; border: 1px solid rgba(255, 255, 255, .14); background: linear-gradient(135deg, rgba(176, 48, 107, .55), rgba(74, 43, 176, .5)); transition: transform .2s, box-shadow .2s; }
+.sp3-live:nth-child(3n+2) { background: linear-gradient(135deg, rgba(27, 58, 140, .75), rgba(42, 212, 208, .5)); }
+.sp3-live:nth-child(3n+3) { background: linear-gradient(135deg, rgba(196, 86, 42, .65), rgba(176, 48, 107, .55)); }
+.sp3-live:hover, .sp3-live.sel { transform: translateY(-3px); box-shadow: 0 14px 38px rgba(0, 0, 0, .5), 0 0 30px rgba(79, 123, 255, .4); }
+.sp3-lg { display: flex; justify-content: space-between; font-size: .72rem; font-weight: 700; letter-spacing: .08em; color: #e3e8ff; }
+.sp3-teams { display: flex; justify-content: space-between; align-items: center; gap: .6rem; margin: .4rem 0 .1rem; }
+.sp3-teams strong { font: 800 1.5rem var(--font-h, var(--font)); color: #fff; white-space: nowrap; }
+.sp3-live .sp-logo-wrap, .sp3-live .sp-crest { width: 52px; height: 52px; border-radius: 14px; background: rgba(255, 255, 255, .16); }
+.sp3-tn { display: flex; justify-content: space-between; gap: .5rem; font-weight: 700; font-size: .92rem; } .sp3-tn span { flex: 1; } .sp3-tn span:last-child { text-align: right; }
+.sp3-ti { font-weight: 700; font-size: 1.05rem; line-height: 1.25; }
+.sp3-meta { font-size: .8rem; color: #e3e8ff; opacity: .9; }
+.sp3-watch { margin-top: .4rem; border: 0; border-radius: 999px; padding: .75rem 1rem; background: #fff; color: #070c1c; font: 800 .95rem var(--font-h, var(--font)); cursor: pointer; }
+.sp3-watch:hover { filter: brightness(.94); }
+.sp3-rows { display: flex; flex-direction: column; gap: .5rem; }
+.sp3-row { display: flex; align-items: center; gap: 1rem; padding: .8rem 1.1rem; border-radius: 18px; background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .09); cursor: pointer; }
+.sp3-row.sel, .sp3-row:hover { background: rgba(79, 123, 255, .16); border-color: rgba(122, 152, 255, .5); }
+.sp3-t { flex: none; width: 5.8rem; } .sp3-t b { display: block; font: 800 .95rem var(--font-h, var(--font)); } .sp3-t small { color: #8fa0d8; font-size: .75rem; font-weight: 600; }
+.sp3-n { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sp3-n i { font-style: normal; color: #6ff0c4; margin-left: .5rem; }
+.sp3-w { flex: none; max-width: 38%; color: #a9b6e8; font-size: .82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp3-bell { flex: none; border: 1px solid rgba(255, 255, 255, .2); background: rgba(255, 255, 255, .08); color: #fff; border-radius: 999px; padding: .45rem 1rem; font: 600 .82rem var(--font); cursor: pointer; }
+.sp3-bell.on { background: rgba(42, 212, 208, .2); color: #7ef0ec; border-color: rgba(42, 212, 208, .4); }
+.kbd-nav .sp3-live:focus, .kbd-nav .sp3-row:focus, .kbd-nav .sp3-watch:focus, .kbd-nav .sp3-bell:focus { outline: 3px solid #fff; outline-offset: 2px; }
+@media (max-width: 700px) { .sp3-w { display: none; } .sp3-grid { grid-template-columns: 1fr; } }
+/* League chips and the hero, in the same style */
+html.nl .sp2-lg { background: rgba(255, 255, 255, .07); border-color: var(--nl-edge); color: #c9d2f5; font-weight: 600; }
+html.nl .sp2-lg.on, html.nl .sp2-day.on { background: var(--accent-grad); color: #04101f; border-color: transparent; font-weight: 800; }
+html.nl .sp2-hero { border-radius: 28px; border: 1px solid var(--nl-edge); box-shadow: 0 20px 50px rgba(0, 0, 0, .4); }
+html.nl .sp2-watch { color: #04101f; background: var(--accent-grad); font-family: var(--font-h); font-weight: 800; box-shadow: 0 10px 26px rgba(79, 123, 255, .4); }
+html.nl .sp2-btn { border-radius: 999px; background: rgba(255, 255, 255, .1); border-color: var(--nl-edge); }
+html.nl .sp2-sec { color: #8fa0d8; }
+html.nl .sp2-rail { border-radius: 24px; background: var(--nl-glass); border: 1px solid var(--nl-edge); }
+.sp3-rows .sp2-fx, .sp3-grid .sp2-fx { flex: none; padding: .8rem 1.1rem; }
+.sp3-grid .sp3-live.sp2-fx { padding: 1.1rem 1.3rem 1.2rem; }
+.sp3-grid .sp2-fx.sel { border: 1px solid rgba(255, 255, 255, .5); box-shadow: 0 14px 38px rgba(0, 0, 0, .5), 0 0 30px rgba(79, 123, 255, .4); }
+.sp3-rows .sp2-fx.sel { border: 1px solid rgba(122, 152, 255, .6); box-shadow: none; }
+/* Sports, laid out like the design: one row of chips, then Live now cards and Later today rows */
+.sp4-chips { display: flex; flex-wrap: wrap; gap: .5rem; margin: .2rem 0 .4rem; }
+.sp4-c { border: 1px solid var(--nl-edge, rgba(255,255,255,.14)); background: rgba(255, 255, 255, .07); color: #c9d2f5; border-radius: 999px; padding: .5rem 1.05rem; font: 600 .88rem var(--font); cursor: pointer; white-space: nowrap; }
+.sp4-c:hover { background: rgba(255, 255, 255, .14); }
+.sp4-c.on { background: var(--accent-grad); color: #04101f; border-color: transparent; font-weight: 800; }
+.kbd-nav .sp4-c:focus { outline: 3px solid #fff; outline-offset: 2px; }
+.sp4-sub { margin-top: .2rem; opacity: .9; }
+.sp4-sub .sp2-lg, .sp4-sub .sp2-day { padding-top: .3rem; padding-bottom: .3rem; font-size: .8rem; }
+.sp4-c { text-transform: lowercase; } .sp4-c::first-letter { text-transform: uppercase; }
