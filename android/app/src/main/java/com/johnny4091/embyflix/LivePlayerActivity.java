@@ -577,6 +577,7 @@ public class LivePlayerActivity extends Activity {
         frameShown = false;
         playingSince = 0;
         noPictureNoted = false;
+        frozenRestarted = false;
         lastRendered = -1;
         loadStartedAt = System.currentTimeMillis();
         tunedAt = android.os.SystemClock.elapsedRealtime();
@@ -667,6 +668,7 @@ public class LivePlayerActivity extends Activity {
     /** The picture stopped for this long while the sound carries on: the device's decoder is stuck, so the software one gets a go. */
     private static final long FROZEN_VIDEO_MS = 4000;
     private long lastRendered = -1, renderedChangedAt = 0;
+    private boolean frozenRestarted = false; // once per channel tune
     /** A picture that showed once and then stands still (seen on Fire OS 7 sticks): the frames the screen got stopped growing. */
     private void checkVideoMoving() {
         if (player == null || !player.isPlaying() || !frameShown) { lastRendered = -1; return; }
@@ -692,6 +694,18 @@ public class LivePlayerActivity extends Activity {
     /** First the plain parser (the picture stays on the device's decoder); if that is not enough, the software decoder. */
     private void escalateVideo(String why) {
         if (player == null || channels.isEmpty()) return;
+        // A picture that showed and then froze while the sound carried on is usually the stick's decoder hiccuping (an ad break, a change of
+        // picture size). Starting the stream again gives it a fresh decoder on the hardware; the software decoder is much too slow for
+        // this on a stick, so it is only for a picture that freezes again.
+        if (why.startsWith("picture stopped") && !frozenRestarted) {
+            frozenRestarted = true;
+            noteVideo("restart the stream on the device decoder (" + why + ")");
+            frameShown = false; playingSince = 0; lastRendered = -1; loadStartedAt = System.currentTimeMillis();
+            setSource(itemFor(channels.get(index)));
+            player.prepare();
+            player.setPlayWhenReady(true);
+            return;
+        }
         if (!plainTs) {
             plainTs = true;
             noteVideo("retry with the plain TS parser (" + why + ")");
