@@ -7,6 +7,12 @@
   from = "/lite"
   to = "https://github.com/johnny4091-allstar/johnny4091-allstar/releases/download/aurora-lite/Aurora-Lite.apk"
   status = 302
+
+# Aurora Lite 5, for the original Fire TV Stick (2014, Android 5.1). Type aurora-streaming.org/lite5 in the Downloader app.
+[[redirects]]
+  from = "/lite5"
+  to = "https://github.com/johnny4091-allstar/johnny4091-allstar/releases/download/aurora-lite5/Aurora-Lite5.apk"
+  status = 302
   force = true
 
 # Aurora for Android TV, Google TV and Fire TV: the newest app file. Type aurora-streaming.org/tv in the Downloader app.

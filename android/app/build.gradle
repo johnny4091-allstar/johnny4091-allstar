@@ -4,11 +4,12 @@ plugins {
 
 // Aurora Lite (gradle -Plite=true): the same app for older devices (Android 7, e.g. Fire TV Stick 4K 1st gen). It bundles the web app
 // rewritten for older WebViews (android/lite/build-web.mjs writes it to android/lite/web) and installs on Android 7 and up.
-def isLite = (findProperty('lite') ?: 'false').toString() == 'true'
-if (isLite) layout.buildDirectory.set(file('build-lite')) // keeps the Lite build apart from the full one
+def isLite5 = (findProperty('lite5') ?: 'false').toString() == 'true' // Lite for the original Fire TV Stick (Android 5.1)
+def isLite = isLite5 || (findProperty('lite') ?: 'false').toString() == 'true'
+if (isLite) layout.buildDirectory.set(file(isLite5 ? 'build-lite5' : 'build-lite')) // keeps the Lite build apart from the full one
 
 // The web app in ../../aurora is bundled into the APK as assets.
-def webAppDir = isLite ? file('../lite/web') : file('../../aurora')
+def webAppDir = isLite5 ? file('../lite/web5') : isLite ? file('../lite/web') : file('../../aurora')
 def webAssetsDir = layout.buildDirectory.dir('generated/webassets').get().asFile
 
 def copyWebApp = tasks.register('copyWebApp', Sync) {
@@ -48,7 +49,7 @@ android {
     defaultConfig {
         // Kept from the EmbyFlix name so installed copies update in place.
         applicationId 'com.johnny4091.embyflix'
-        minSdk isLite ? 24 : 26
+        minSdk isLite5 ? 22 : isLite ? 24 : 26
         targetSdk 34
         versionCode appVersionCode
         versionName "2.${appVersionCode.intdiv(50)}.${appVersionCode % 50}"
@@ -62,7 +63,7 @@ android {
         abortOnError !isLite
         if (isLite) {
             textReport true
-            textOutput file('build-lite/lint-lite.txt')
+            textOutput file(isLite5 ? 'build-lite5/lint-lite.txt' : 'build-lite/lint-lite.txt')
         }
     }
 
@@ -71,7 +72,7 @@ android {
             release {
                 // Lite targets Android 7 (Fire OS 6), where phones and sticks from some makers only trust the older JAR signature.
                 // Android turns it off by default when the minimum is 24 or more, so switch it on for Lite (the full app needs Android 8).
-                if (isLite) enableV1Signing = true
+                if (isLite) enableV1Signing = true // (Android 5 only reads the JAR signature too)
                 storeFile rootProject.file(releaseStoreFile)
                 storePassword releaseStorePassword
                 keyAlias releaseKeyAlias

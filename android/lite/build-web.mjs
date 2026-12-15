@@ -8,8 +8,10 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const src = join(here, '..', '..', 'aurora');
-const out = join(here, 'web');
-const target = 'chrome60';
+// LITE5=1: the build for the original Fire TV Stick (Android 5.1, an engine about Chrome 51), written to web5.
+const lite5 = process.env.LITE5 === '1';
+const out = join(here, lite5 ? 'web5' : 'web');
+const target = lite5 ? 'chrome51' : 'chrome60';
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
@@ -95,7 +97,7 @@ writeFileSync(join(out, 'styles.css'), (await transform(css, { loader: 'css', ta
 
 // The page: polyfills first, then everything else as before.
 copyPolyfill();
-function copyPolyfill() { writeFileSync(join(out, 'lite.js'), readFileSync(join(here, 'lite.js'), 'utf8')); }
+function copyPolyfill() { writeFileSync(join(out, 'lite.js'), (lite5 ? readFileSync(join(here, 'lite5.js'), 'utf8') + '\n' : '') + readFileSync(join(here, 'lite.js'), 'utf8')); }
 let html = readFileSync(join(src, 'index.html'), 'utf8');
 const before = html;
 html = html.replace('<script src="splash.js"></script>', '<script src="lite.js"></script>\n  <script src="splash.js"></script>');

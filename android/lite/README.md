@@ -16,3 +16,11 @@ CI builds it with every full release (same version number and signing key) and p
 A failed Lite build never stops the full app's release.
 
 Build it on your own computer: `cd android/lite && npm install && node build-web.mjs`, then `cd .. && gradle assembleRelease -Plite=true`.
+
+## Lite 5 (the original 2014 Fire TV Stick, Android 5.1)
+
+Built the same way with `LITE5=1 node build-web.mjs` (writes `android/lite/web5`, rewritten for an engine about Chrome 51, with extra
+fill-ins from `lite5.js`) and `gradle assembleRelease -Plite5=true` (minimum Android 5.1). Published as `Aurora-Lite5.apk` on releases
+tagged `aurora-lite5-v...` and `aurora-lite5`; `aurora-streaming.org/lite5` points to it, and the app follows only those tags.
+It is best effort: that stick's browser has no CSS grid and little else modern, so some screens may look rough. CI builds it
+without ever stopping the other releases.
