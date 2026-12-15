@@ -110,6 +110,37 @@ jobs:
           grep -h -B1 -A4 "NewApi\|InlinedApi\|Error:" app/build-lite/lint-lite.txt | head -120 || true
           ls -la app/build-lite/lint-lite.txt || echo "no lint report was written"
 
+      # Aurora Lite 5: the same app for the original Fire TV Stick (Android 5.1, 2014). Best effort: a failure here never stops the other releases.
+      - name: Build the Lite 5 web app
+        id: lite5_web
+        continue-on-error: true
+        working-directory: android/lite
+        env:
+          LITE5: '1'
+        run: node build-web.mjs
+
+      - name: Build Lite 5 APK
+        id: lite5_apk
+        if: steps.lite5_web.outcome == 'success'
+        continue-on-error: true
+        working-directory: android
+        env:
+          AURORA_KEYSTORE_FILE: ${{ runner.temp }}/aurora-release.keystore
+          AURORA_KEYSTORE_PASSWORD: ${{ secrets.AURORA_KEYSTORE_PASSWORD }}
+          AURORA_KEY_ALIAS: aurora
+        run: |
+          gradle assembleRelease -PversionCode=${{ env.VERSION_CODE }} -Plite5=true --stacktrace
+          cp app/build-lite5/outputs/apk/release/app-release.apk ../Aurora-Lite5.apk
+
+      - name: Check Lite 5 for calls too new for Android 5
+        if: steps.lite5_apk.outcome == 'success'
+        continue-on-error: true
+        working-directory: android
+        run: |
+          gradle lintRelease -Plite5=true --continue || true
+          echo "--- Android's checker for Android 5.1 (lines below are problems; nothing below means none found) ---"
+          grep -h -B1 -A4 "NewApi\|InlinedApi\|Error:" app/build-lite5/lint-lite.txt | head -150 || true
+
       - name: Remove signing key from the runner
         if: always()
         run: rm -f "$RUNNER_TEMP/aurora-release.keystore"
@@ -128,6 +159,7 @@ jobs:
           path: |
             Aurora.apk
             Aurora-Lite.apk
+            Aurora-Lite5.apk
 
       # The app shows the lines between the notes markers in its update prompt.
       - name: Write release notes
@@ -247,3 +279,38 @@ jobs:
           make_latest: false
           files: Aurora-Lite.apk
           body_path: lite-notes.md
+
+      - name: Write Lite 5 release notes
+        if: hashFiles('Aurora-Lite5.apk') != ''
+        run: |
+          {
+            echo "## Aurora Lite 5"
+            echo "For the original Fire TV Stick (2014, Android 5.1). Best effort: its browser is very old."
+            echo
+            echo "Download **Aurora-Lite5.apk** below and open it to install."
+            echo "Version ${{ env.VERSION_NAME }}, build ${{ env.VERSION_CODE }}."
+          } > lite5-notes.md
+
+      - name: Publish Lite 5 release
+        if: hashFiles('Aurora-Lite5.apk') != ''
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: aurora-lite5-v${{ env.VERSION_NAME }}-b${{ env.VERSION_CODE }}
+          name: Aurora Lite 5 V${{ env.VERSION_NAME }}
+          target_commitish: ${{ github.sha }}
+          make_latest: false
+          files: Aurora-Lite5.apk
+          body_path: lite5-notes.md
+
+      - name: Publish the newest Lite 5 file at a fixed address
+        if: hashFiles('Aurora-Lite5.apk') != ''
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: aurora-lite5
+          name: Aurora Lite 5 (newest)
+          target_commitish: ${{ github.sha }}
+          make_latest: false
+          files: Aurora-Lite5.apk
+          body_path: lite5-notes.md

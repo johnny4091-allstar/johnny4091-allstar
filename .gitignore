@@ -8,6 +8,7 @@ server/data/
 *.jks
 keystore.properties
 android/lite/web/
+android/lite/web5/
 roku/dist/
 roku/build/
 roku/node_modules/
