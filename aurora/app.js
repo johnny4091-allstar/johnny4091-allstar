@@ -1913,10 +1913,10 @@
 
   // Matching people (if any) followed by matching titles.
   function renderSearchResults(container, q, isCurrent) {
-    container.innerHTML = '<div class="people-row hidden"></div><div class="grid"></div><div class="sentinel"></div>';
+    container.innerHTML = '<div class="people-row hidden"></div><div class="live-hits hidden"></div><div class="grid"></div><div class="sentinel"></div>';
     const grid = $('.grid', container);
     if (!q) {
-      grid.innerHTML = '<p class="empty-msg" style="grid-column:1/-1">Type the name of a movie, show or actor.</p>';
+      grid.innerHTML = '<p class="empty-msg" style="grid-column:1/-1">Type the name of a movie, show, actor or channel.</p>';
       return;
     }
     api('/Persons', { params: { UserId: state.userId, SearchTerm: q, Limit: 12, EnableImageTypes: 'Primary', ImageTypeLimit: 1 } })
@@ -1938,6 +1938,21 @@
         }
         row.classList.remove('hidden');
       }).catch(() => { /* titles still show */ });
+    // Live TV channels with the name too (a customer asked for it): a row of channel tiles above the titles, when this account has Live TV.
+    if (showLiveLink() && iptv.config) {
+      iptvAllChannels().then((all) => {
+        if (!isCurrent() || !container.isConnected) return;
+        const ql = q.toLowerCase(), has = (c, v) => String(c.name || '').toLowerCase().includes(v);
+        const hits = all.filter((c) => has(c, ql) || String(c.num) === q.trim())
+          .sort((a, b) => (has(b, ql) && String(b.name).toLowerCase().startsWith(ql)) - (has(a, ql) && String(a.name).toLowerCase().startsWith(ql))).slice(0, 24);
+        if (!hits.length) return;
+        const box = $('.live-hits', container);
+        box.innerHTML = '<h2 class="row-title flush">Live TV channels</h2><div class="grid iptv-grid"></div>';
+        const holder = $('.iptv-grid', box);
+        hits.forEach((c, i) => holder.appendChild(createIptvTile(c, () => playIptv(hits, i, 'Search results'))));
+        box.classList.remove('hidden');
+      }).catch(() => { /* titles still show */ });
+    }
     makePager(grid, $('.sentinel', container), isCurrent, (start, limit) =>
       getItems({ SearchTerm: q, IncludeItemTypes: 'Movie,Series,Episode', StartIndex: start, Limit: limit })).reset();
   }
@@ -1967,7 +1982,7 @@
     const show = () => {
       qEl.textContent = query;
       qEl.classList.toggle('placeholder', !query);
-      if (!query) qEl.textContent = 'Search movies, shows, actors';
+      if (!query) qEl.textContent = 'Search movies, shows, actors, channels';
       clearTimeout(timer);
       timer = setTimeout(() => {
         if (!isCurrent() || shown === query) return;
