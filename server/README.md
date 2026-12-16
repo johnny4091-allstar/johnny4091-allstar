@@ -402,6 +402,10 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.86.1
+
+Safety fixes for the TV guide kept by the Guard (1.86.0): an error while the provider's guide is being downloaded can no longer reach the process as an unhandled error, a person can ask for it at most 40 times an hour, and no more than two different guides are fetched at the same time (a third asker is told to try again in a minute).
+
 ## 1.86.0
 
 **The TV guide is kept once for everyone.** The Android apps used to each download the provider's whole guide file (tens of megabytes) and read it themselves, which is slow on a TV stick and a lot of load on the provider.

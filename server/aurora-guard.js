@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.86.0';
+const VERSION = '1.86.1';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -1305,8 +1305,12 @@ async function guideDownload(address, allowPrivate) {
   if (first.length) up.unshift(first);
   const gz = (first[0] === 0x1f && first[1] === 0x8b) || /gzip/i.test(String(up.headers['content-encoding'] || ''));
   const deadline = setTimeout(() => up.destroy(new Error('The provider took more than 10 minutes to send its guide')), 10 * 60000);
-  try { return await guideParse(gz ? up.pipe(zlib.createGunzip()) : up, address, Date.now()); }
-  finally { clearTimeout(deadline); }
+  const gun = gz ? zlib.createGunzip() : null;
+  // An error on either stream must end this download, never reach the process as an unhandled error (that would stop the whole guard).
+  up.on('error', (e) => { if (gun) gun.destroy(e); });
+  if (gun) up.pipe(gun);
+  try { return await guideParse(gun || up, address, Date.now()); }
+  finally { clearTimeout(deadline); up.destroy(); }
 }
 function guideStart(address, allowPrivate) {
   let e = guideKeep.get(address);
@@ -1334,6 +1338,8 @@ async function guideRoute(req, res, url, token) {
   if (!/^https?:\/\//i.test(target)) return send(res, 400, { error: 'No address given.' });
   const key = relayHostKey(target), shared = (await relayAllowedHosts()).has(key);
   if (!shared && key !== await relayUserHost(me, token)) return send(res, 403, { error: 'That address does not belong to one of your TV providers.' });
+  if (overLimit('guide', me.Id, 40, 3600000)) return send(res, 429, { error: 'Slow down.' });
+  if (!guideKeep.has(target) && [...guideKeep.values()].filter((g) => g.building).length >= 2) return send(res, 503, { error: 'The guard is busy getting another guide. Try again in a minute.' });
   const e = guideStart(target, shared);
   const have = () => e.gz && Date.now() - e.at < 6 * 3600000;
   if (e.gz && Date.now() - e.at > GUIDE_FRESH && !e.building) guideStart(target, shared); // older than three hours: ask the provider again, keep serving this one meanwhile
