@@ -3144,3 +3144,10 @@ html.tv .tm-guide .tm-grid, html.tv .tm-guide .tm-groups { height: calc(100vh - 
 /* TV guide: the page starts below the floating menu bar (an earlier change removed that space, so the guide's header drew under the menu). */
 html.tv .live-page.guide-tab { padding-top: calc(86px + var(--ann-h, 0px)); }
 html.tv .tm-guide .tm-grid, html.tv .tm-guide .tm-groups { height: calc(100vh - 342px - var(--ann-h, 0px)); min-height: 180px; }
+
+/* TV sticks (onn, Fire TV) have weak graphics chips. Big blurred shadows and glows on every tile, pill and tab made Live TV crawl there, so a TV gets none of them; whatever is focused keeps its own look. */
+html.tv .card:not(:focus), html.tv .poster-img, html.tv .iptv-tile:not(:focus), html.tv .iptv-tile .iptv-live, html.tv .sp-card:not(:focus), html.tv .sim-card:not(:focus),
+html.tv .nav-pill, html.tv .nav-links a.active:not(:focus), html.tv .tab.active:not(:focus), html.tv .iptv-cat.active:not(:focus), html.tv .btn-red:not(:focus),
+html.tv .avatar-btn:not(:focus), html.tv .sp-live, html.tv .live-badge, html.tv .guide-now, html.tv .spinner, html.tv .rd-go, html.tv .card-play, html.tv .sp2-hero,
+html.tv .sp2-watch, html.tv .rd-mini, html.tv .tm-pill, html.tv .tm-badge { box-shadow: none !important; }
+html.tv .iptv-tile, html.tv .iptv-tile * { text-shadow: none !important; }
