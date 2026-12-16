@@ -3892,7 +3892,7 @@
     // (a menu or sheet, the groups list) or the box has scrolled partly off the screen.
     const pvShouldShow = () => {
       if (!previewCh || !root.isConnected) return true;
-      if (groupsEl.classList.contains('open') || !$('#modal')?.classList.contains('hidden') || $('.ctx-menu, .item-menu, .menu-pop, [role="menu"]')) return false;
+      if ((groupsEl.classList.contains('open') && !nav.tv) || !$('#modal')?.classList.contains('hidden') || $('.ctx-menu, .item-menu, .menu-pop, [role="menu"]')) return false;
       const r = pvBox.getBoundingClientRect();
       return r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth;
     };
@@ -4126,7 +4126,12 @@
       if (nav.on) requestAnimationFrame(() => focusEl($('.tm-group.active', groupsEl) || $('.tm-group', groupsEl)));
     }
     function closeGroups(refocus = true) {
-      if (!groupsEl.classList.contains('open')) return false;
+      if (!groupsEl.classList.contains('open')) {
+        // On a TV the group list is always showing (never "open"): Right or Back from it takes the remote to the guide, instead of doing nothing
+        // (which left it stuck there, and a second Back closed the app).
+        if (nav.tv && refocus && groupsEl.contains(document.activeElement)) { focusEl($('.guide-prog.now', rows) || $('.guide-empty', rows) || $('.guide-ch', rows)); return true; }
+        return false;
+      }
       groupsEl.classList.remove('open');
       root.classList.remove('groups-open');
       syncPreview();
