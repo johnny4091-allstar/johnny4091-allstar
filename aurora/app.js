@@ -3787,23 +3787,34 @@
     const dayLabel = (d) => (new Date().toDateString() === d.toDateString() ? 'Today' : d.toLocaleDateString([], { weekday: 'short' }));
     body.innerHTML = `
       <div class="tm-guide${previewOn ? ' has-preview' : ''}" style="--tm-ch:${CH_W}px">
-        <section class="tm-info">
-          ${previewOn ? '<div class="tm-preview" aria-label="Live preview"><span class="tm-pv-hint">Press OK on a channel to watch it here. Press Play/Pause for full screen.</span><span class="tm-pv-name"></span></div>' : ''}
-          <div class="tm-info-logo"></div>
-          <div class="tm-info-text">
-            <div class="tm-info-ch"></div>
-            <h2 class="tm-info-title"></h2>
-            <div class="tm-info-time"><span></span><div class="tm-info-bar"><i></i></div></div>
-            <p class="tm-info-desc"></p>
+        <div class="tm-top">
+          <div class="tm-top-main">
+            <header class="tm-head">
+              <div class="tm-head-t"><span class="tm-head-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26"><path fill="none" stroke="currentColor" stroke-width="2" d="M4 7h16v11H4zM9 3l3 4 3-4"/></svg></span><div><h2>TV guide</h2><p>Live TV \u00b7 Now and in the next hours</p></div></div>
+              <div class="tm-pills">
+                <span class="tm-pill tm-datepill"><b class="tm-dp-d"></b><i></i><b class="tm-dp-t"></b></span>
+                <button type="button" class="tm-pill tm-now-btn"><u></u>Now</button>
+                <button type="button" class="tm-pill tm-gear" aria-label="Channel groups" title="Channel groups"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M3 6h18v2H3V6Zm0 5h18v2H3v-2Zm0 5h18v2H3v-2Z"/></svg></button>
+              </div>
+            </header>
+            <section class="tm-info">
+              <div class="tm-info-logo"></div>
+              <div class="tm-info-text">
+                <div class="tm-info-meta"><span class="tm-badge"></span><span class="tm-info-ch"></span></div>
+                <h2 class="tm-info-title"></h2>
+                <div class="tm-info-time"><div class="tm-info-bar"><i></i></div><span class="tm-left"></span></div>
+                <p class="tm-info-desc"></p>
+              </div>
+              <div class="tm-clock"><strong></strong><span></span></div>
+              <button type="button" class="btn btn-red tm-watch">Watch</button>
+            </section>
           </div>
-          <div class="tm-clock"><strong></strong><span></span></div>
-          <button type="button" class="btn btn-red tm-watch">Watch</button>
-        </section>
+          ${previewOn ? '<div class="tm-preview" aria-label="Live preview"><span class="tm-pv-hint">Press OK on a channel to watch it here. Press Play/Pause for full screen.</span><span class="tm-pv-name"></span></div>' : ''}
+        </div>
         <p class="guide-status hidden"></p>
         <div class="tm-bar">
           <label class="tm-search"><input type="search" placeholder="Search channels and shows" autocomplete="off" aria-label="Search channels and shows"></label>
           <div class="tm-cats" role="group" aria-label="Category">${cats.filter((c) => c.id !== '__adult').map((c) => `<button class="tm-cat${c.id === current ? ' active' : ''}" data-cat="${esc(c.id)}" aria-pressed="${c.id === current}">${esc(c.name)}</button>`).join('')}</div>
-          <button type="button" class="tm-now-btn">Jump to now</button>
         </div>
         <div class="tm-results hidden" aria-live="polite"></div>
         <div class="guide tm-grid" tabindex="-1">
@@ -3911,7 +3922,7 @@
     // ----- Details panel -----
     const info = {
       logo: $('.tm-info-logo', root), ch: $('.tm-info-ch', root), title: $('.tm-info-title', root),
-      time: $('.tm-info-time span', root), bar: $('.tm-info-bar', root), fill: $('.tm-info-bar i', root), desc: $('.tm-info-desc', root),
+      time: $('.tm-left', root), badge: $('.tm-badge', root), bar: $('.tm-info-bar', root), fill: $('.tm-info-bar i', root), desc: $('.tm-info-desc', root),
     };
     let shownInfo = null;
     const showInfo = (ch, p) => {
@@ -3924,20 +3935,26 @@
         const img = $('img', info.logo);
         if (img) setLogo(img, logo, (ok) => { if (!ok) info.logo.innerHTML = `<span>${esc(ch.name)}</span>`; });
       }
-      info.ch.textContent = [ch.num, ch.name].filter(Boolean).join('  ');
+      const dur = p ? Math.round((p.end - p.start) / 60000) : 0;
       info.title.textContent = p?.title || ch.name;
       const now = Date.now();
+      let range = '';
       if (p) {
         const airing = p.start <= now && p.end > now;
         const left = Math.max(0, Math.round((p.end - now) / 60000));
-        const day = new Date(p.start).toDateString() === new Date().toDateString() ? '' : new Date(p.start).toLocaleDateString([], { weekday: 'long' }) + ' · ';
-        info.time.textContent = `${day}${clock(new Date(p.start))} – ${clock(new Date(p.end))}` + (airing ? ` · ${left} min left` : '');
+        const day = new Date(p.start).toDateString() === new Date().toDateString() ? '' : new Date(p.start).toLocaleDateString([], { weekday: 'short' });
+        range = `${clock(new Date(p.start))} - ${clock(new Date(p.end))}`;
+        info.badge.textContent = airing ? 'NOW' : (p.start > now ? (day ? day.toUpperCase() : 'NEXT') : 'ENDED');
+        info.badge.className = 'tm-badge' + (airing ? ' on' : '');
+        info.time.textContent = airing ? `${left} min left` : '';
         info.bar.classList.toggle('hidden', !airing);
         info.fill.style.width = airing ? `${Math.min(100, ((now - p.start) / (p.end - p.start)) * 100)}%` : '0';
       } else {
-        info.time.textContent = guidePending ? 'Loading the TV guide…' : 'No listings for this channel';
+        info.badge.textContent = ''; info.badge.className = 'tm-badge';
+        info.time.textContent = guidePending ? 'Loading the TV guide\u2026' : 'No listings for this channel';
         info.bar.classList.add('hidden');
       }
+      info.ch.textContent = [[ch.num, ch.name].filter(Boolean).join('  '), range, dur ? `${dur} min` : ''].filter(Boolean).join('  \u00b7  ');
       info.desc.textContent = p?.desc || '';
     };
     $('.tm-watch', root).addEventListener('click', () => {
@@ -3993,6 +4010,8 @@
       const d = new Date();
       $('strong', clockEl).textContent = clock(d);
       $('span', clockEl).textContent = d.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+      $('.tm-dp-d', root).textContent = d.toLocaleDateString([], { weekday: 'short', month: 'numeric', day: 'numeric' });
+      $('.tm-dp-t', root).textContent = clock(d);
       const x = xOf(Date.now());
       nowLine.style.left = `${CH_W + x}px`;
       nowLine.classList.toggle('hidden', x < 0 || x > width);
@@ -4117,10 +4136,12 @@
     }
     window.addEventListener('resize', fit);
     requestAnimationFrame(fit);
-    groupBtn.addEventListener('click', () => (groupsEl.classList.contains('open') ? closeGroups() : openGroups()));
+    const toggleGroups = () => (groupsEl.classList.contains('open') ? closeGroups() : openGroups());
+    groupBtn.addEventListener('click', toggleGroups);
+    $('.tm-gear', root).addEventListener('click', toggleGroups);
     // Right from the groups goes back to the channels.
     $$('.tm-group', groupsEl).forEach((b) => { b.__onRightEdge = () => closeGroups(); });
-    root.addEventListener('click', (e) => { if (groupsEl.classList.contains('open') && !e.target.closest('.tm-groups, .tm-group-btn')) closeGroups(false); });
+    root.addEventListener('click', (e) => { if (groupsEl.classList.contains('open') && !e.target.closest('.tm-groups, .tm-group-btn, .tm-gear')) closeGroups(false); });
 
     // ----- Category bar and search (they sit above the guide, so changing category never means going back) -----
     const catsEl = $('.tm-cats', root), searchEl = $('.tm-search input', root), resultsEl = $('.tm-results', root);
@@ -4196,7 +4217,7 @@
       $$('.tm-group', groupsEl).forEach((b) => b.classList.toggle('active', b.dataset.cat === id));
       setActiveChip(id);
       const cat = cats.find((c) => c.id === id);
-      $('span', groupBtn).textContent = cat?.name || '';
+      $('span', groupBtn).textContent = 'Current list'; groupBtn.title = cat?.name ? 'Channel groups: ' + cat.name : 'Channel groups';
       rows.innerHTML = '<div class="spinner"></div>';
       try {
         const chans = id === '__fav' ? iptvFavChannels() : id === '__recent' ? iptvRecent() : await iptvChannels(id);
@@ -4284,7 +4305,7 @@
     const body = $('[data-live-body]', page);
     if (nav.tv) {
       const hint = (k, t) => `<span class="rh"><b>${k}</b>${t}</span>`;
-      const hints = tab === 'guide' ? [hint('OK', 'Watch'), hint('Up / Down', 'Change channel'), hint('Left / Right', 'Move in time'), hint('Play/Pause', 'Full screen'), hint('Back', 'Go back')]
+      const hints = tab === 'guide' ? [hint('\u2039 \u203a', 'Programs'), hint('\u2303 \u2304', 'Channels'), hint('OK', 'Watch'), hint('Play/Pause', 'Full screen'), hint('Back', 'Close')]
         : tab === 'channels' ? [hint('OK', 'Watch'), hint('Arrows', 'Move'), hint('Left', 'Categories'), hint('Hold OK', 'Favorite'), hint('Back', 'Go back')] : [];
       if (hints.length) page.querySelector('.live-page')?.insertAdjacentHTML('beforeend', `<div class="remote-hints" aria-hidden="true">${hints.join('')}</div>`);
     }
