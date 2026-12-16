@@ -2955,7 +2955,9 @@
       const data = await new Promise((resolve) => {
         const id = 'e' + (++epgSeq);
         epgPending.set(id, resolve);
-        nativeApp.loadEpg(id, url, cfg.userAgent || '');
+        // The Guard keeps the guide once for everyone (guard 1.86.0); an app or Guard without that downloads it from the provider as before.
+        if (nativeApp.loadEpgVia && guardEnabled && guardUrl && state.apiKey) nativeApp.loadEpgVia(id, url, cfg.userAgent || '', guardUrl.replace(/\/+$/, ''), state.apiKey, state.userId || '');
+        else nativeApp.loadEpg(id, url, cfg.userAgent || '');
       });
       if (data?.error) throw new Error(data.error);
       if (!data?.channels) throw new Error("The guide link didn't return a TV guide (XMLTV).");
@@ -4240,6 +4242,15 @@
 
     if (guidePending) {
       setStatus('<span class="spinner"></span> Getting the full TV guide… The first time can take a few minutes.');
+      // Say where the wait is going (the provider sending the file, or this device reading it) and for how long, so a slow guide is not a silent one.
+      const waitFrom = Date.now();
+      const waitTimer = setInterval(() => {
+        if (!guidePending || !root.isConnected) { clearInterval(waitTimer); return; }
+        let pr = null; try { pr = JSON.parse(nativeApp?.epgProgress?.() || 'null'); } catch { /* an older app */ }
+        const sec = Math.floor((Date.now() - waitFrom) / 1000), clockTxt = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+        const what = !pr ? '' : pr.phase === 'guard' ? `the server is getting it for you${pr.mb ? ' (' + pr.mb + ' MB received)' : ''}` : pr.phase === 'download' ? `the provider is sending it (${pr.mb} MB so far)` : pr.phase === 'read' ? `reading it on this device (${Number(pr.programmes).toLocaleString()} shows${pr.fileMb ? ' of a ' + pr.fileMb + ' MB file' : ''})` : pr.phase === 'save' ? 'saving it' : '';
+        setStatus(`<span class="spinner"></span> Getting the full TV guide… ${what ? esc(what) + ' · ' : ''}${clockTxt}`);
+      }, 2000);
       loadIptvGuide().then((g) => {
         if (!isCurrent()) return;
         guidePending = false;
