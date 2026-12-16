@@ -985,6 +985,12 @@ public class MainActivity extends Activity {
             return EpgLoader.lookup(url, requestJson);
         }
 
+        /** What the guide is doing while it loads (downloading or reading, how far): see EpgLoader.progress. */
+        @JavascriptInterface
+        public String epgProgress() {
+            return EpgLoader.progress();
+        }
+
         /** How many of the given channels the guide covers; see EpgLoader.count. */
         @JavascriptInterface
         public String epgCount(String url, String requestJson) {

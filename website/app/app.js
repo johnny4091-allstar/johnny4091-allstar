@@ -4240,6 +4240,15 @@
 
     if (guidePending) {
       setStatus('<span class="spinner"></span> Getting the full TV guide… The first time can take a few minutes.');
+      // Say where the wait is going (the provider sending the file, or this device reading it) and for how long, so a slow guide is not a silent one.
+      const waitFrom = Date.now();
+      const waitTimer = setInterval(() => {
+        if (!guidePending || !root.isConnected) { clearInterval(waitTimer); return; }
+        let pr = null; try { pr = JSON.parse(nativeApp?.epgProgress?.() || 'null'); } catch { /* an older app */ }
+        const sec = Math.floor((Date.now() - waitFrom) / 1000), clockTxt = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+        const what = !pr ? '' : pr.phase === 'download' ? `the provider is sending it (${pr.mb} MB so far)` : pr.phase === 'read' ? `reading it on this device (${Number(pr.programmes).toLocaleString()} shows${pr.fileMb ? ' of a ' + pr.fileMb + ' MB file' : ''})` : pr.phase === 'save' ? 'saving it' : '';
+        setStatus(`<span class="spinner"></span> Getting the full TV guide… ${what ? esc(what) + ' · ' : ''}${clockTxt}`);
+      }, 2000);
       loadIptvGuide().then((g) => {
         if (!isCurrent()) return;
         guidePending = false;

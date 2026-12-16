@@ -102,6 +102,18 @@ final class EpgLoader {
     private static final Object loadLock = new Object();
     private static final Set<String> refreshing = new HashSet<>();
 
+    /** What the guide is doing right now, for the page's "Getting the full TV guide" line: where the wait is going (the provider's download or this device reading it). */
+    private static volatile String phase = "";
+    private static volatile long doneBytes = 0, fileBytes = 0, parsedProgrammes = 0, phaseAt = 0;
+
+    static String progress() {
+        long secs = phaseAt == 0 ? 0 : (System.currentTimeMillis() - phaseAt) / 1000;
+        return "{\"phase\":" + JSONObject.quote(phase) + ",\"mb\":" + (doneBytes >> 20) + ",\"fileMb\":" + (fileBytes >> 20)
+                + ",\"programmes\":" + parsedProgrammes + ",\"secs\":" + secs + "}";
+    }
+
+    private static void setPhase(String next) { phase = next; phaseAt = System.currentTimeMillis(); }
+
     private EpgLoader() {}
 
     /**
@@ -189,7 +201,12 @@ final class EpgLoader {
     // ---------- Reading the guide ----------
 
     private static Guide build(Context context, String url, String userAgent) throws Exception {
+        try { return buildGuide(context, url, userAgent); } finally { phase = ""; }
+    }
+
+    private static Guide buildGuide(Context context, String url, String userAgent) throws Exception {
         File xml = download(context, url, userAgent);
+        fileBytes = xml.length(); parsedProgrammes = 0; setPhase("read");
         long now = System.currentTimeMillis();
         long from = now - BEFORE_MS, to = now + AHEAD_MS;
         Map<String, String[]> channels = new HashMap<>();          // key -> {name, icon}
@@ -244,6 +261,7 @@ final class EpgLoader {
                             if (list.size() >= MAX_PER_CHANNEL) { inProg = false; continue; }
                             list.add("[" + start + "," + stop + "," + JSONObject.quote(title) + "," + JSONObject.quote(desc == null ? "" : desc) + "]");
                             count++;
+                            if ((count & 1023) == 0) parsedProgrammes = count;
                         }
                         inProg = false;
                     }
@@ -251,6 +269,7 @@ final class EpgLoader {
             }
         }
 
+        parsedProgrammes = count; setPhase("save");
         // Write it straight to the saved file, one channel per line, then index that file.
         File file = savedFile(context, url);
         File tmp = new File(file.getPath() + "." + Thread.currentThread().getId() + ".part");
@@ -469,9 +488,10 @@ final class EpgLoader {
                 break;
             }
             long size = 0;
+            doneBytes = 0; setPhase("download");
             try (InputStream in = conn.getInputStream(); OutputStream out = new FileOutputStream(tmp)) {
                 byte[] buf = new byte[65536];
-                for (int n; (n = in.read(buf)) > 0; ) { out.write(buf, 0, n); size += n; }
+                for (int n; (n = in.read(buf)) > 0; ) { out.write(buf, 0, n); size += n; doneBytes = size; }
             }
             if (size < 20) throw new IOException("The guide address sent back an empty guide");
             // A web page instead of a guide (the provider's error, block or "too many connections" page, often sent with
