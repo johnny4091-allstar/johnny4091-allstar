@@ -3140,3 +3140,7 @@ html.tv .tm-guide .tm-grid, html.tv .tm-guide .tm-groups { height: calc(100vh - 
 html.tv .live-page.guide-tab { padding-top: .4rem; padding-bottom: 0; }
 html.tv .tm-guide.has-preview .tm-info { height: 92px; } html.tv .tm-guide .tm-info-title { line-height: 1.3; }
 html.tv .tm-guide .tm-grid, html.tv .tm-guide .tm-groups { height: calc(100vh - 235px); }
+
+/* TV guide: the page starts below the floating menu bar (an earlier change removed that space, so the guide's header drew under the menu). */
+html.tv .live-page.guide-tab { padding-top: calc(86px + var(--ann-h, 0px)); }
+html.tv .tm-guide .tm-grid, html.tv .tm-guide .tm-groups { height: calc(100vh - 342px - var(--ann-h, 0px)); min-height: 180px; }
