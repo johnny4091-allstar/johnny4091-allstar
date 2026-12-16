@@ -3776,7 +3776,7 @@
     if (current === '__adult' || !cats.some((c) => c.id === current)) current = cats[0].id;
     // A small live picture beside the details (Android app only): the channel you pick keeps playing while you browse the guide.
     const previewOn = !!nativeApp?.previewStart && getPref('guidePreview') !== 'off';
-    const CH_W = nav.tv ? 215 : (window.innerWidth < 600 ? 160 : 320);
+    const CH_W = nav.tv ? 170 : (window.innerWidth < 600 ? 160 : 320);
     const start = new Date();
     start.setMinutes(start.getMinutes() < 30 ? 0 : 30, 0, 0);
     const end = new Date(start.getTime() + GUIDE_HOURS * 3600000);
@@ -3924,7 +3924,7 @@
       logo: $('.tm-info-logo', root), ch: $('.tm-info-ch', root), title: $('.tm-info-title', root),
       time: $('.tm-left', root), badge: $('.tm-badge', root), bar: $('.tm-info-bar', root), fill: $('.tm-info-bar i', root), desc: $('.tm-info-desc', root),
     };
-    let shownInfo = null;
+    let shownInfo = null, autoPv = 0;
     const showInfo = (ch, p) => {
       if (!ch) return;
       shownInfo = { ch, p };
@@ -3972,6 +3972,8 @@
       if (el.__guide.idx >= drawn - 6 && drawn < list.length) drawMore();
       showInfo(el.__guide.ch, e.target.__prog || nowOf(el));
       markSelection(el, e.target.__prog);
+      // On a TV the small picture follows the remote: a channel that stays selected for a moment starts playing in it.
+      if (previewOn && nav.tv) { clearTimeout(autoPv); const c = el.__guide.ch; autoPv = setTimeout(() => { if (root.isConnected && c.url && previewCh?.id !== c.id) startPreview(c); }, 1200); }
     });
     // Show where the remote is: the whole row, and the stretch of the time bar the programme covers.
     let selRow = null;
