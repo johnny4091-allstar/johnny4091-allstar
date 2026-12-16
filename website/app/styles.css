@@ -3202,3 +3202,29 @@ html.tv .live-page.guide-tab { position: relative; }
 html.tv .live-page.guide-tab .page-head { position: absolute; top: calc(80px + var(--ann-h, 0px)); left: var(--gutter, 3rem); margin: 0; z-index: 2; width: auto; }
 html.tv .tm-guide .tm-head-t { display: none; }
 html.tv .tm-guide .tm-head { justify-content: flex-end; min-height: 36px; }
+
+/* ===== The guide in the app's own theme: panels, cards and accents come from whichever theme is on (Aurora blue and violet, Midnight, Ember, Emerald, brand), not a fixed green ===== */
+html .tm-guide { --gg: var(--accent); --gg-dk: #04101f; --gs: var(--bg-2); --gc: var(--bg-3); --gl: var(--line); --gtxt: #eef1ff; --gmuted: #aab4e0; --gtint: rgba(6, 10, 28, .62); }
+html .tm-head p, html .tm-guide .tm-info-ch, html .tm-guide .tm-info-desc, html .tm-guide .tm-grid .guide-times span, html .tm-guide .tm-group-btn, html.tv .tm-guide .tm-groups h3, html .tm-guide .tm-grid .guide-prog span { color: var(--gmuted); }
+html .tm-guide .tm-pill:hover { background: var(--line-2, var(--line)); }
+html .tm-badge { background: var(--bg-3); color: var(--gmuted); }
+html .tm-badge.on { background: var(--accent-grad); color: #04101f; }
+html .tm-guide .tm-info-bar { background: var(--line); }
+html .tm-guide .tm-info-bar i { background: var(--accent-grad); }
+html .tm-guide .tm-grid .guide-ch-name, html .tm-guide .tm-grid .guide-prog strong { color: var(--gtxt); }
+html .tm-guide .tm-grid .guide-row.sel .guide-ch::before { background: var(--bg-3); border-color: var(--accent); }
+html .tm-guide .tm-grid .guide-prog.now { background: linear-gradient(var(--gtint), var(--gtint)), linear-gradient(90deg, var(--accent) var(--done, 0%), var(--bg-3) var(--done, 0%)); border-color: var(--accent); }
+html .tm-guide .tm-grid .guide-prog.now:hover { background: linear-gradient(rgba(6, 10, 28, .45), rgba(6, 10, 28, .45)), linear-gradient(90deg, var(--accent) var(--done, 0%), var(--bg-3) var(--done, 0%)); }
+html .tm-guide .tm-grid .guide-prog:hover, html .tm-guide .tm-grid .guide-ch:hover { background: var(--line); }
+html .tm-guide .tm-grid .guide-ch:hover { background: var(--gs); }
+html .tm-guide .tm-now-line::before { box-shadow: none; }
+html .tm-guide .tm-cat.active, html .tm-guide .tm-group-btn:focus { background: var(--accent-grad); color: #04101f; }
+html.tv .tm-guide .tm-group.active { background: var(--bg-3); border-color: var(--accent); color: #fff; }
+/* where the remote is */
+html.kbd-nav .tm-guide .tm-grid .guide-prog:focus, html.kbd-nav .tm-guide .tm-grid .guide-empty:focus { background: var(--accent-grad) !important; color: #04101f !important; }
+html.kbd-nav .tm-guide .tm-grid .guide-prog:focus strong { color: #04101f !important; }
+html.kbd-nav .tm-guide .tm-grid .guide-prog:focus span { color: rgba(4, 16, 31, .78) !important; }
+html.kbd-nav .tm-guide .tm-grid .guide-ch:focus::before { background: var(--accent-grad) !important; border-color: #fff !important; }
+html.kbd-nav .tm-guide .tm-grid .guide-ch:focus .guide-ch-name { color: #04101f !important; }
+html.kbd-nav .tm-guide .tm-group:focus, html.kbd-nav .tm-guide .tm-pill:focus, html.kbd-nav .tm-guide .tm-group-btn:focus { background: var(--accent-grad) !important; color: #04101f !important; }
+html.kbd-nav .tm-guide .tm-group:focus small { color: rgba(4, 16, 31, .78) !important; }
