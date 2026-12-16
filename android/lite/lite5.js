@@ -4,10 +4,10 @@
   window.AURORA_LITE5 = true;
   // If the engine still can't run the app, say so on the screen instead of leaving it black (the reason is shown for support).
   window.addEventListener('error', function (e) {
-    if (window.__auroraLite5Shown || document.getElementById('app-ready')) return;
+    if (window.__auroraLite5Shown) return;
     window.__auroraLite5Shown = true;
     setTimeout(function () {
-      if (document.querySelector('[data-booted]') || document.getElementById('nav')) return;
+      if (typeof window.auroraEpgDone === 'function') return; // app.js got far enough to start: it is running
       var d = document.createElement('div');
       d.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#0b0d14;color:#fff;font:20px sans-serif;padding:8%;box-sizing:border-box';
       d.textContent = "Aurora can't start on this device's browser yet. " + (e && e.message ? '(' + e.message + ')' : '');
