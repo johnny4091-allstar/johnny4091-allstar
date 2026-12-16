@@ -114,6 +114,55 @@ final class EpgLoader {
 
     private static void setPhase(String next) { phase = next; phaseAt = System.currentTimeMillis(); }
 
+    /** Where the Guard is (set by the page), so the guide can come from its copy, made once for every device, instead of from the provider. */
+    private static volatile String viaBase = "", viaToken = "", viaUser = "";
+
+    static void useGuard(String base, String token, String userId) {
+        viaBase = base == null ? "" : base.trim().replaceAll("/+$", "");
+        viaToken = token == null ? "" : token;
+        viaUser = userId == null ? "" : userId;
+    }
+
+    /**
+     * Asks the Guard for its copy of the guide: it downloaded and trimmed it once, in the same format this app saves, so there is nothing
+     * to read here. Null when it can't (an older Guard, not signed in, the provider isn't one of its own): the caller downloads from the provider.
+     */
+    private static Guide fromGuard(Context context, String url) {
+        if (viaBase.isEmpty() || viaToken.isEmpty()) return null;
+        long giveUp = System.currentTimeMillis() + 8 * 60_000L;
+        setPhase("guard"); doneBytes = 0;
+        File tmp = null;
+        try {
+            File file = savedFile(context, url);
+            tmp = new File(file.getPath() + "." + Thread.currentThread().getId() + ".gpart");
+            while (System.currentTimeMillis() < giveUp) {
+                HttpURLConnection conn = (HttpURLConnection) new URL(viaBase + "/guide?u=" + java.net.URLEncoder.encode(url, "UTF-8") + "&userId=" + java.net.URLEncoder.encode(viaUser, "UTF-8")).openConnection();
+                try {
+                    conn.setConnectTimeout(10000);
+                    conn.setReadTimeout(60000);
+                    conn.setRequestProperty("X-Emby-Token", viaToken);
+                    int status = conn.getResponseCode();
+                    if (status == 202) { conn.disconnect(); Thread.sleep(3000); continue; } // the Guard is still getting it from the provider
+                    if (status != 200) return null;
+                    long size = 0;
+                    try (InputStream in = conn.getInputStream(); OutputStream out = new FileOutputStream(tmp)) {
+                        byte[] buf = new byte[65536];
+                        for (int n; (n = in.read(buf)) > 0; ) { out.write(buf, 0, n); size += n; doneBytes = size; }
+                    }
+                    if (size < 20 || !tmp.renameTo(file)) return null;
+                    return readSaved(context, url); // null if it isn't this guide
+                } finally {
+                    conn.disconnect();
+                }
+            }
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (tmp != null && tmp.exists()) tmp.delete();
+        }
+        return null;
+    }
+
     private EpgLoader() {}
 
     /**
@@ -201,7 +250,10 @@ final class EpgLoader {
     // ---------- Reading the guide ----------
 
     private static Guide build(Context context, String url, String userAgent) throws Exception {
-        try { return buildGuide(context, url, userAgent); } finally { phase = ""; }
+        try {
+            Guide fromServer = fromGuard(context, url);
+            return fromServer != null ? fromServer : buildGuide(context, url, userAgent);
+        } finally { phase = ""; }
     }
 
     private static Guide buildGuide(Context context, String url, String userAgent) throws Exception {

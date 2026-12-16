@@ -402,6 +402,16 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.86.0
+
+**The TV guide is kept once for everyone.** The Android apps used to each download the provider's whole guide file (tens of megabytes) and read it themselves, which is slow on a TV stick and a lot of load on the provider.
+
+- New `GET /guide?u=<guide address>`: the Guard downloads the guide once (gzip, redirects followed), keeps the next 14 hours of every channel in the same compact format the app saves, compresses it and hands it to every device that asks. Signed-in accounts only, and only for an address that belongs to one of the TV providers (the same rule as Live TV through the server).
+- A copy younger than three hours is served as it is; an older one is served while the Guard asks the provider again in the background. The first request after a restart waits for the download: the app is told "still working" and asks again, for up to eight minutes.
+- If the Guard cannot get it, the app falls back to downloading from the provider, as before. Older apps are not affected.
+- Admin → Server health shows a "TV guide (kept for the apps)" line with how many channels and when it was fetched.
+- Switch it off with `"guideKeep": false` in `config.json`.
+
 ## 1.85.0
 
 **Live TV trouble notice.** When the TV provider is having problems, everyone now sees a notice by itself, and it names the channels when the Guard knows them.

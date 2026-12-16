@@ -985,6 +985,13 @@ public class MainActivity extends Activity {
             return EpgLoader.lookup(url, requestJson);
         }
 
+        /** Like loadEpg, but first asks the Guard for its copy of the guide (made once for every device). */
+        @JavascriptInterface
+        public void loadEpgVia(String id, String url, String userAgent, String guardUrl, String token, String userId) {
+            EpgLoader.useGuard(guardUrl, token, userId);
+            loadEpg(id, url, userAgent);
+        }
+
         /** What the guide is doing while it loads (downloading or reading, how far): see EpgLoader.progress. */
         @JavascriptInterface
         public String epgProgress() {

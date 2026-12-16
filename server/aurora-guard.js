@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.85.0';
+const VERSION = '1.86.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -1238,6 +1238,110 @@ function relaySendList(req, res, cors, body, ctype) {
   res.writeHead(200, { ...cors, 'Content-Type': ctype || 'text/plain; charset=utf-8', 'Content-Length': out.length, ...(gz ? { 'Content-Encoding': 'gzip' } : {}) });
   return res.end(out);
 }
+// ---------- The TV guide, kept once for everyone (guard 1.86.0) ----------
+// Each Android device used to download the provider's whole guide file (tens of megabytes) and read it itself, which is slow on a TV stick
+// and a lot of load on the provider. Now the guard downloads it once, keeps the next few hours of every channel in the same compact
+// format the app saves, and hands that to the devices. A device that cannot reach this still downloads from the provider.
+const GUIDE_BEFORE = 3600000, GUIDE_AHEAD = 14 * 3600000, GUIDE_PER = 40, GUIDE_MAX = 450000, GUIDE_DESC = 180, GUIDE_FRESH = 3 * 3600000;
+const guideKeep = new Map(); // address -> { at, gz, channels, programmes, building, tried, error }
+const guideEntities = (t) => String(t).replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (m, e) => {
+  const l = e.toLowerCase();
+  if (l === 'amp') return '&'; if (l === 'lt') return '<'; if (l === 'gt') return '>'; if (l === 'quot') return '"'; if (l === 'apos') return "'";
+  const n = l[1] === 'x' ? parseInt(l.slice(2), 16) : parseInt(l.slice(1), 10);
+  try { return String.fromCodePoint(n); } catch { return ''; }
+});
+const guideAttr = (tag, name) => { const m = new RegExp('\\b' + name + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\')', 'i').exec(tag); return m ? guideEntities(m[1] !== undefined ? m[1] : m[2]) : null; };
+function guideTime(str) {
+  const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(?:\s*([+-])(\d{2}):?(\d{2}))?/.exec(String(str || '').trim());
+  if (!m) return 0;
+  let t = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+  if (m[7]) t -= (m[7] === '-' ? -1 : 1) * ((+m[8]) * 60 + (+m[9])) * 60000;
+  return t;
+}
+// Reads an XMLTV stream (plain text chunks) and keeps the window the app wants. Returns { text, channels, programmes } in the app's saved format.
+async function guideParse(source, address, now) {
+  const from = now - GUIDE_BEFORE, to = now + GUIDE_AHEAD, decoder = new (require('string_decoder').StringDecoder)('utf8');
+  const chans = new Map(), progs = new Map(); let count = 0, buf = '', seen = 0;
+  const re = /<(channel|programme)\b([^>]*?)(\/>|>([\s\S]*?)<\/\1>)/g;
+  const clean = (x) => String(x == null ? '' : x).replace(/[\t\r\n]/g, ' ');
+  const eat = () => {
+    re.lastIndex = 0; let m, end = 0;
+    while ((m = re.exec(buf))) {
+      end = re.lastIndex; seen++;
+      if (m[1] === 'channel') {
+        const id = guideAttr(m[2], 'id'); if (!id) continue;
+        const name = /<display-name\b[^>]*>([\s\S]*?)<\/display-name>/i.exec(m[4] || ''), icon = /<icon\b[^>]*\bsrc\s*=\s*["']([^"']*)["']/i.exec(m[4] || '');
+        chans.set(id.trim().toLowerCase(), [name ? guideEntities(name[1]).trim() : '', icon ? guideEntities(icon[1]) : '']);
+      } else {
+        const ch = guideAttr(m[2], 'channel'), st = guideTime(guideAttr(m[2], 'start')), en = guideTime(guideAttr(m[2], 'stop'));
+        if (!ch || !(en > from && st < to && en > st) || count >= GUIDE_MAX) continue;
+        const t = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(m[4] || ''); if (!t) continue;
+        const title = guideEntities(t[1]).trim(); if (!title) continue;
+        const d = /<desc\b[^>]*>([\s\S]*?)<\/desc>/i.exec(m[4] || ''); let desc = d ? guideEntities(d[1]).trim() : '';
+        if (desc.length > GUIDE_DESC) desc = desc.slice(0, GUIDE_DESC - 1) + '\u2026';
+        const k = ch.trim().toLowerCase(); let list = progs.get(k); if (!list) progs.set(k, list = []);
+        if (list.length >= GUIDE_PER) continue;
+        list.push([st, en, title, desc]); count++;
+      }
+    }
+    buf = buf.slice(end);
+    if (buf.length > 4 * 1024 * 1024) buf = buf.slice(-200000); // never an unbounded leftover
+  };
+  for await (const chunk of source) { buf += typeof chunk === 'string' ? chunk : decoder.write(chunk); eat(); if (seen % 2000 === 0) await new Promise((r) => setImmediate(r)); }
+  buf += decoder.end(); eat();
+  if (!chans.size && !progs.size) throw new Error("The address did not return a TV guide (XMLTV).");
+  const keys = new Set([...chans.keys(), ...progs.keys()]), lines = [clean(address) + '\t' + now + '\t' + count];
+  for (const k of keys) {
+    const ch = chans.get(k) || ['', ''], list = (progs.get(k) || []).sort((a, b) => a[0] - b[0]);
+    lines.push(clean(k) + '\t' + clean(ch[0]) + '\t' + clean(ch[1]) + '\t[' + list.map((x) => '[' + x[0] + ',' + x[1] + ',' + JSON.stringify(x[2]) + ',' + JSON.stringify(x[3]) + ']').join(',') + ']');
+  }
+  return { text: lines.join('\n') + '\n', channels: keys.size, programmes: count };
+}
+async function guideDownload(address, allowPrivate) {
+  const opened = await relayOpen(address, { 'User-Agent': 'VLC/3.0.20 LibVLC/3.0.20', Accept: '*/*', 'Accept-Encoding': 'gzip', Connection: 'close' }, allowPrivate);
+  const up = opened.up;
+  if ((up.statusCode || 0) >= 400) { up.resume(); throw new Error(`The provider answered ${up.statusCode}`); }
+  const first = await new Promise((resolve, reject) => { up.once('data', resolve); up.once('end', () => resolve(Buffer.alloc(0))); up.once('error', reject); });
+  if (first.length) up.unshift(first);
+  const gz = (first[0] === 0x1f && first[1] === 0x8b) || /gzip/i.test(String(up.headers['content-encoding'] || ''));
+  const deadline = setTimeout(() => up.destroy(new Error('The provider took more than 10 minutes to send its guide')), 10 * 60000);
+  try { return await guideParse(gz ? up.pipe(zlib.createGunzip()) : up, address, Date.now()); }
+  finally { clearTimeout(deadline); }
+}
+function guideStart(address, allowPrivate) {
+  let e = guideKeep.get(address);
+  if (!e) { e = { at: 0, gz: null, channels: 0, programmes: 0, building: null, tried: 0, error: '' }; guideKeep.set(address, e); }
+  if (e.building) return e;
+  if (Date.now() - e.tried < 60000) return e; // a failed try is not repeated for a minute
+  e.tried = Date.now();
+  e.building = (async () => {
+    try {
+      const r = await guideDownload(address, allowPrivate);
+      e.gz = await new Promise((res, rej) => zlib.gzip(Buffer.from(r.text, 'utf8'), (er, b) => (er ? rej(er) : res(b))));
+      e.at = Date.now(); e.channels = r.channels; e.programmes = r.programmes; e.error = '';
+    } catch (er) { e.error = String(er.message || er).slice(0, 120); hlNote('warn', 'TV guide could not be kept', e.error); }
+    finally { e.building = null; }
+    while (guideKeep.size > 4) { const old = [...guideKeep.entries()].sort((a, b) => a[1].at - b[1].at)[0]; if (old && old[0] !== address) guideKeep.delete(old[0]); else break; }
+  })();
+  return e;
+}
+async function guideRoute(req, res, url, token) {
+  const me = await userOfToken(token, url.searchParams.get('userId'));
+  if (!me) return send(res, 401, { error: 'Not signed in' });
+  if (cfg.guideKeep === false) return send(res, 404, { error: 'The guard is not keeping the TV guide.' });
+  if (!me.Policy?.IsAdministrator && (store.users[me.Id]?.noLive || store.users[me.Id]?.noLiveRes)) return send(res, 403, { error: 'Live TV is not switched on for this account.' });
+  const target = String(url.searchParams.get('u') || '').slice(0, 4000);
+  if (!/^https?:\/\//i.test(target)) return send(res, 400, { error: 'No address given.' });
+  const key = relayHostKey(target), shared = (await relayAllowedHosts()).has(key);
+  if (!shared && key !== await relayUserHost(me, token)) return send(res, 403, { error: 'That address does not belong to one of your TV providers.' });
+  const e = guideStart(target, shared);
+  const have = () => e.gz && Date.now() - e.at < 6 * 3600000;
+  if (e.gz && Date.now() - e.at > GUIDE_FRESH && !e.building) guideStart(target, shared); // older than three hours: ask the provider again, keep serving this one meanwhile
+  if (!have() && e.building) { await Promise.race([e.building, new Promise((r) => setTimeout(r, 35000))]); }
+  if (have()) { res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Encoding': 'gzip', 'Content-Length': e.gz.length, 'Cache-Control': 'no-store', 'X-Guide-Age': String(Math.round((Date.now() - e.at) / 1000)) }); return res.end(e.gz); }
+  if (e.building) return send(res, 202, { building: true });
+  return send(res, 502, { error: e.error || 'The guard could not get the guide from the provider.' });
+}
 async function relayRoute(req, res, url, token) {
   const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'X-Emby-Token, X-Aurora-User, Content-Type, Range', 'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Content-Type', 'Cache-Control': 'no-store' };
   if (url.pathname === '/relay/info') return send(res, 200, { enabled: cfg.liveRelay !== false, version: VERSION });
@@ -2102,6 +2206,7 @@ async function hlChecks() {
   const pt = hlStat.providerOk + hlStat.providerFail;
   if (!pt || Date.now() - hlStat.providerAt > 600000) add('ok', 'TV provider', 'No Live TV through the server in the last 10 minutes', 'Idle');
   else add(hlStat.providerFail > hlStat.providerOk ? 'bad' : hlStat.providerFail ? 'warn' : 'ok', 'TV provider', `${hlStat.providerOk} of ${pt} requests answered in the last 10 minutes`, hlStat.providerFail > hlStat.providerOk ? 'Trouble' : hlStat.providerFail ? 'Some failed' : 'Online');
+  for (const [, g] of guideKeep) if (g.at) { add('ok', 'TV guide (kept for the apps)', `${g.channels.toLocaleString()} channels, ${g.programmes.toLocaleString()} shows, got it ${Math.max(0, Math.round((Date.now() - g.at) / 60000))} minutes ago`, 'Kept'); break; }
   const ltn = liveTroubleNow();
   if (ltn) add('warn', 'Live TV channels', ltn.names.length ? `Reported down: ${ltn.names.slice(0, 6).join(', ')}${ltn.names.length > 6 ? ` and ${ltn.names.length - 6} more` : ''} (customers see a notice)` : 'The provider is failing many requests (customers see a notice)', 'Trouble');
   let open = 0; for (const set of relay.perUser.values()) open += set.size;
@@ -5789,6 +5894,7 @@ async function handle(req, res) {
     if (name) liveTroubleNote(me.Id, name);
     return send(res, 200, { ok: true });
   }
+  if (url.pathname === '/guide' && req.method === 'GET') return guideRoute(req, res, url, token);
   if (url.pathname === '/applog' && req.method === 'POST') {
     const me = await userOfToken(token, url.searchParams.get('userId'));
     if (!me) return send(res, 401, { error: 'Not signed in' });
