@@ -54,7 +54,13 @@
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
     X-Frame-Options = "DENY"
-    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
+    Strict-Transport-Security = "max-age=63072000; includeSubDomains"
+    # A narrow policy on purpose: the app plays streams and shows pictures from the TV provider and Emby, so the sources can't be listed.
+    # These three parts are safe everywhere: nobody may frame the site, no plugins, and the page's base address can't be changed.
+    Content-Security-Policy = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+    Cross-Origin-Opener-Policy = "same-origin-allow-popups"
+    X-Permitted-Cross-Domain-Policies = "none"
 
 [[headers]]
   for = "/reseller/*"
