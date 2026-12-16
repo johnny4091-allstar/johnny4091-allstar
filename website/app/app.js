@@ -3776,7 +3776,7 @@
     if (current === '__adult' || !cats.some((c) => c.id === current)) current = cats[0].id;
     // A small live picture beside the details (Android app only): the channel you pick keeps playing while you browse the guide.
     const previewOn = !!nativeApp?.previewStart && getPref('guidePreview') !== 'off';
-    const CH_W = nav.tv ? 380 : (window.innerWidth < 600 ? 160 : 320);
+    const CH_W = nav.tv ? 215 : (window.innerWidth < 600 ? 160 : 320);
     const start = new Date();
     start.setMinutes(start.getMinutes() < 30 ? 0 : 30, 0, 0);
     const end = new Date(start.getTime() + GUIDE_HOURS * 3600000);
@@ -4010,7 +4010,7 @@
       const d = new Date();
       $('strong', clockEl).textContent = clock(d);
       $('span', clockEl).textContent = d.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
-      $('.tm-dp-d', root).textContent = d.toLocaleDateString([], { weekday: 'short', month: 'numeric', day: 'numeric' });
+      $('.tm-dp-d', root).textContent = d.toLocaleDateString([], { weekday: 'short' }) + ' ' + d.toLocaleDateString([], { month: 'numeric', day: 'numeric' });
       $('.tm-dp-t', root).textContent = clock(d);
       const x = xOf(Date.now());
       nowLine.style.left = `${CH_W + x}px`;

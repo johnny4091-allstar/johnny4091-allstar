@@ -3083,3 +3083,28 @@ html .tm-guide .tm-now-line::before { background: var(--gg); box-shadow: 0 0 8px
 html .tm-guide .tm-cat.active { background: var(--gg); color: var(--gg-dk); }
 html.tv .tm-guide .tm-watch { display: none; }
 @media (max-width: 700px) { html .tm-head h2 { font-size: 1.3rem; } html .tm-guide .tm-pill { height: 36px; padding: 0 .8rem; font-size: .8rem; } html .tm-guide .tm-info { padding: .9rem 1rem; } html .tm-guide .tm-info-title { font-size: 1.2rem; } }
+
+/* TV: the whole guide on one screen like the reference picture: no search row, the group list as a fixed column at the left, a smaller info card, the picture top right. */
+html .tm-guide .tm-info-title { font-size: 1.3rem; }
+html.tv .tm-bar { display: none; }
+html.tv .live-page.guide-tab .page-head h1 { display: none; }
+html.tv .live-page.guide-tab .page-head { margin-bottom: .3rem; justify-content: flex-end; }
+html.tv .live-page.guide-tab .tab-bar .tab { padding: .3rem .9rem; font-size: .85rem; }
+html.tv .tm-guide { display: grid; grid-template-columns: 220px minmax(0, 1fr); column-gap: .9rem; row-gap: .7rem; }
+html.tv .tm-guide > .tm-top, html.tv .tm-guide > .guide-status, html.tv .tm-guide > .tm-results { grid-column: 1 / -1; }
+html.tv .tm-guide > .tm-grid { grid-column: 2; grid-row: 3; }
+html.tv .tm-guide .tm-top { gap: 1rem; }
+html.tv .tm-guide .tm-preview { width: 300px; }
+html.tv .tm-guide .tm-info { padding: .8rem 1.1rem; }
+html.tv .tm-guide .tm-info-desc { -webkit-line-clamp: 2; }
+html.tv .tm-guide .tm-gear { display: none; }
+html.tv .tm-guide .tm-groups { position: static; grid-column: 1; grid-row: 3; transform: none; opacity: 1; visibility: visible; width: auto; z-index: auto; box-shadow: none; background: var(--gs); border: 1px solid var(--gl); border-radius: 20px; padding: .9rem .5rem; overflow: hidden; }
+html.tv .tm-guide .tm-groups h3 { color: #aeb4c2; text-transform: none; letter-spacing: 0; font-size: .85rem; margin: 0 0 .5rem .7rem; }
+html.tv .tm-guide .tm-group { border-radius: 12px; }
+html.tv .tm-guide .tm-group.active { background: #17301f; box-shadow: none; border: 1px solid var(--gg); color: #fff; }
+html.tv .tm-guide .tm-grid, html.tv .tm-guide .tm-groups { height: calc(100vh - 300px); min-height: 220px; }
+html.tv .tm-guide .tm-groups-list { max-height: calc(100% - 2rem); }
+html.tv .tm-guide .tm-grid { --row: 50px; }
+html.tv .tm-guide .tm-info { padding: .6rem 1rem; } html.tv .tm-guide .tm-info-time { margin: .15rem 0; } html.tv .tm-guide .tm-info-title { font-size: 1.2rem; }
+html.tv .tm-guide .tm-grid .guide-ch { padding: 0 1rem 0 .8rem; gap: .5rem; } html.tv .tm-guide .tm-ch-logo { width: 32px; height: 32px; }
+html.tv .tm-guide .tm-grid .guide-ch-name { white-space: normal; line-height: 1.15; font-size: .78rem; }
