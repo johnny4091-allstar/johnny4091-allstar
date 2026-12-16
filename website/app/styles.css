@@ -3151,3 +3151,16 @@ html.tv .nav-pill, html.tv .nav-links a.active:not(:focus), html.tv .tab.active:
 html.tv .avatar-btn:not(:focus), html.tv .sp-live, html.tv .live-badge, html.tv .guide-now, html.tv .spinner, html.tv .rd-go, html.tv .card-play, html.tv .sp2-hero,
 html.tv .sp2-watch, html.tv .rd-mini, html.tv .tm-pill, html.tv .tm-badge { box-shadow: none !important; }
 html.tv .iptv-tile, html.tv .iptv-tile * { text-shadow: none !important; }
+
+/* TV guide: where the remote is must be obvious from the sofa. The selected programme, channel and group get a white frame and a brighter green fill (before, the focused programme looked almost the same as the one airing now). */
+html.kbd-nav .tm-guide .tm-grid .guide-prog:focus, html.kbd-nav .tm-guide .tm-grid .guide-empty:focus {
+  background: #2f9a62 !important; color: #fff !important; border: 0 !important; outline: 4px solid #fff !important; outline-offset: -4px !important; z-index: 3; }
+html.kbd-nav .tm-guide .tm-grid .guide-prog:focus strong, html.kbd-nav .tm-guide .tm-grid .guide-empty:focus { color: #fff !important; }
+html.kbd-nav .tm-guide .tm-grid .guide-prog:focus span { color: #e4fff0 !important; }
+html.kbd-nav .tm-guide .tm-grid .guide-ch:focus { outline: none !important; }
+html.kbd-nav .tm-guide .tm-grid .guide-ch:focus::before { background: #2f9a62 !important; border: 3px solid #fff !important; }
+html.kbd-nav .tm-guide .tm-grid .guide-ch:focus .guide-ch-name { color: #fff !important; }
+html.kbd-nav .tm-guide .tm-group:focus { background: #2f9a62 !important; color: #fff !important; outline: 3px solid #fff !important; outline-offset: -3px !important; box-shadow: none !important; }
+html.kbd-nav .tm-guide .tm-group:focus small { color: #e4fff0 !important; }
+html.kbd-nav .tm-guide .tm-pill:focus, html.kbd-nav .tm-guide .tm-group-btn:focus { background: #2f9a62 !important; color: #fff !important; outline: 3px solid #fff !important; outline-offset: 2px !important; }
+html.kbd-nav .live-page .tab-bar .tab:focus { outline: 3px solid #fff !important; outline-offset: 2px !important; }
