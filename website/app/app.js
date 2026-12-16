@@ -3992,7 +3992,7 @@
       showInfo(el.__guide.ch, e.target.__prog || nowOf(el));
       markSelection(el, e.target.__prog);
       // On a TV the small picture follows the remote: a channel that stays selected for a moment starts playing in it.
-      if (previewOn && nav.tv) { clearTimeout(autoPv); const c = el.__guide.ch; autoPv = setTimeout(() => { if (root.isConnected && c.url && previewCh?.id !== c.id) startPreview(c); }, 1200); }
+      if (previewOn && nav.tv) { clearTimeout(autoPv); const c = el.__guide.ch; autoPv = setTimeout(() => { if (root.isConnected && c.url && previewCh?.id !== c.id) startPreview(c); }, 1800); }
     });
     // Show where the remote is: the whole row, and the stretch of the time bar the programme covers.
     let selRow = null;
@@ -4158,7 +4158,11 @@
     function fit() {
       if (!root.isConnected) { window.removeEventListener('resize', fit); return; }
       const top = guideEl.getBoundingClientRect().top + window.scrollY;
-      guideEl.style.height = `${Math.max(260, window.innerHeight - top - (nav.tv ? 24 : (window.innerWidth <= 560 ? 76 : 16)))}px`;
+      // On a TV the whole guide must fit the screen (above the key hints at the bottom): a page taller than the screen scrolled by itself on
+      // every Up and Down, which looked like glitching. A phone or browser keeps its older minimum.
+      const h = Math.max(nav.tv ? 120 : 260, window.innerHeight - top - (nav.tv ? 46 : (window.innerWidth <= 560 ? 76 : 16)));
+      guideEl.style.height = `${h}px`;
+      if (nav.tv) { groupsEl.style.height = `${h}px`; if (window.scrollY) window.scrollTo(0, 0); }
     }
     window.addEventListener('resize', fit);
     requestAnimationFrame(fit);
@@ -15234,6 +15238,7 @@
     // Instant scrolling keeps positions settled for the next remote press.
     if (el.closest('#nav')) window.scrollTo({ top: 0 });
     else if (el.closest('[data-nav-zone]')) el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); // scroll the side list, not the page
+    else if (el.closest('.tm-grid')) el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); // the guide moves only when the row would leave the screen (centring every row made it jump)
     else if (!el.closest('#player') && !el.closest('#radio-mini')) el.scrollIntoView({ block: 'center', inline: 'nearest' });
   }
 
