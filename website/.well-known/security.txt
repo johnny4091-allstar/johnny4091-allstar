@@ -1,0 +1,4 @@
+Contact: https://aurora-streaming.org/about/
+Expires: 2027-12-16T00:00:00.000Z
+Preferred-Languages: en
+Canonical: https://aurora-streaming.org/.well-known/security.txt

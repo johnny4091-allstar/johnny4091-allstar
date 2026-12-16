@@ -1,0 +1,7 @@
+User-agent: *
+Disallow: /admin/
+Disallow: /reseller/
+Disallow: /account/
+Disallow: /channels/
+Disallow: /sabnzbd/
+Disallow: /requests/manage/
