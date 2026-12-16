@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.84.4';
+const VERSION = '1.85.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -1611,6 +1611,37 @@ const audienceOk = (a, userId) => {
   if (au.type === 'resellers') return !!resellerOfUser(userId); // every reseller
   return true;
 };
+// ---------- Live TV trouble notice (guard 1.85.0) ----------
+// The apps tell the guard which live channels would not play. When the same channel fails for two different people within ten minutes, or the TV
+// provider stops answering for many requests, everyone sees a notice ("ABC, CBS and FOX are having problems") until it clears by itself.
+const liveTrouble = { chans: new Map(), prov: [], since: 0 };
+const LT_WINDOW = 10 * 60000;
+function liveTroubleNote(userId, name) {
+  const key = String(name || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!key) return;
+  const e = liveTrouble.chans.get(key) || { name: String(name).replace(/\s+/g, ' ').trim(), users: new Map(), last: 0 };
+  e.users.set(userId, Date.now()); e.last = Date.now();
+  liveTrouble.chans.set(key, e);
+  if (liveTrouble.chans.size > 600) { const oldest = [...liveTrouble.chans.entries()].sort((a, b) => a[1].last - b[1].last)[0]; if (oldest) liveTrouble.chans.delete(oldest[0]); }
+}
+function liveTroubleNow() {
+  if (cfg.liveIssueNotice === false) return null;
+  const now = Date.now(), need = Math.max(1, Number(cfg.liveIssueUsers) || 2), down = [];
+  for (const [k, e] of liveTrouble.chans) {
+    for (const [u, t] of e.users) if (now - t > LT_WINDOW) e.users.delete(u);
+    if (!e.users.size) liveTrouble.chans.delete(k); else if (e.users.size >= need) down.push(e);
+  }
+  down.sort((a, b) => (b.users.size - a.users.size) || (b.last - a.last));
+  const recent = liveTrouble.prov.filter((x) => now - x.t < 300000), fails = recent.filter((x) => !x.ok).length;
+  const providerWide = fails >= 5 && fails / recent.length >= 0.3;
+  if (!down.length && !providerWide) { liveTrouble.since = 0; return null; }
+  if (!liveTrouble.since) liveTrouble.since = now;
+  const names = down.map((e) => e.name), shown = names.slice(0, 8).join(', ') + (names.length > 8 ? ` and ${names.length - 8} more` : '');
+  const text = providerWide
+    ? 'Live TV is having problems right now' + (names.length ? `. Channels affected: ${shown}.` : ': some channels may not play or may stop.') + " We're working on it."
+    : `Some Live TV channels are having problems right now: ${shown}. We're working on it.`;
+  return { id: String(liveTrouble.since), level: 'warn', text, names, providerWide, since: liveTrouble.since };
+}
 let newTitlesCache = { at: 0, text: '', n: 0 };
 async function newTitlesNote() {
   if (Date.now() - newTitlesCache.at < 10 * 60000) return newTitlesCache;
@@ -1632,6 +1663,8 @@ async function inboxFor(me) {
     if (!audienceOk(a, me.Id) && !(me.Policy?.IsAdministrator && !a.byReseller)) continue; // an administrator sees every announcement the provider sent, whoever it was for
     items.push({ id: 'ann:' + a.id, type: 'announcement', level: a.level, title: a.text, text: 'From your provider', at: a.at });
   }
+  const lt = liveTroubleNow();
+  if (lt && !(store.users[me.Id]?.noLive || store.users[me.Id]?.noLiveRes)) items.push({ id: 'ann:live-' + lt.id, type: 'announcement', level: lt.level, title: lt.text, text: 'Live TV', at: lt.since });
   for (const m of (store.directMsgs || []).filter((x) => x.userId === me.Id && now - x.at < 30 * 86400000).slice(0, 5)) items.push({ id: 'dm:' + m.id, type: 'message', level: 'info', title: m.text, text: 'From ' + (m.from || 'your provider'), at: m.at });
   const rec = store.users[me.Id];
   if (rec?.expires && !me.Policy?.IsAdministrator) {
@@ -2048,7 +2081,7 @@ function hlError(code, detail) {
   if (c.level === 'bad' && now - (e.alertedAt || 0) > 6 * 3600000) { e.alertedAt = now; try { sendAlert(`Aurora: ${c.what}`, `${c.cause}\n${c.fix}`, true); } catch { /* alerts are best effort */ } }
 }
 const hlStat = { providerOk: 0, providerFail: 0, providerAt: 0, embyOk: 0, embyMs: 0, embyFailAt: 0 };
-function hlProvider(ok) { const now = Date.now(); if (now - hlStat.providerAt > 600000) { hlStat.providerOk = 0; hlStat.providerFail = 0; } hlStat.providerAt = now; if (ok) hlStat.providerOk++; else hlStat.providerFail++; }
+function hlProvider(ok) { const now = Date.now(); liveTrouble.prov.push({ t: now, ok: !!ok }); if (liveTrouble.prov.length > 400) liveTrouble.prov.splice(0, 100); if (now - hlStat.providerAt > 600000) { hlStat.providerOk = 0; hlStat.providerFail = 0; } hlStat.providerAt = now; if (ok) hlStat.providerOk++; else hlStat.providerFail++; }
 function hlProviderStatus(status, kind) { hlProvider(false); hlError(status === 458 || status === 429 ? 'provider-limit' : status === 401 || status === 403 ? 'provider-refused' : 'provider-error', `answered ${status} when opening a ${kind === 'list' ? 'channel list' : kind === 'img' ? 'picture' : 'channel'}`); }
 const hlWord = (n) => `${n} time${n === 1 ? '' : 's'}`;
 function hlErrorList() {
@@ -2069,6 +2102,8 @@ async function hlChecks() {
   const pt = hlStat.providerOk + hlStat.providerFail;
   if (!pt || Date.now() - hlStat.providerAt > 600000) add('ok', 'TV provider', 'No Live TV through the server in the last 10 minutes', 'Idle');
   else add(hlStat.providerFail > hlStat.providerOk ? 'bad' : hlStat.providerFail ? 'warn' : 'ok', 'TV provider', `${hlStat.providerOk} of ${pt} requests answered in the last 10 minutes`, hlStat.providerFail > hlStat.providerOk ? 'Trouble' : hlStat.providerFail ? 'Some failed' : 'Online');
+  const ltn = liveTroubleNow();
+  if (ltn) add('warn', 'Live TV channels', ltn.names.length ? `Reported down: ${ltn.names.slice(0, 6).join(', ')}${ltn.names.length > 6 ? ` and ${ltn.names.length - 6} more` : ''} (customers see a notice)` : 'The provider is failing many requests (customers see a notice)', 'Trouble');
   let open = 0; for (const set of relay.perUser.values()) open += set.size;
   const max = Number(cfg.liveRelayMax) || 120;
   add(open >= max ? 'bad' : open >= max * 0.7 ? 'warn' : 'ok', 'Live TV through the server', `${open} streams open of ${max} allowed`, Math.round(100 * open / max) + '%');
@@ -5743,6 +5778,17 @@ async function handle(req, res) {
   }
 
   // A device sends its recent app log (guard 1.67.0).
+  // A channel that would not play (guard 1.85.0): the apps send its name so the guard can warn everyone when several people hit the same one.
+  if (url.pathname === '/live-fail' && req.method === 'POST') {
+    const me = await userOfToken(token, url.searchParams.get('userId'));
+    if (!me) return send(res, 401, { error: 'Not signed in' });
+    if (overLimit('live-fail', me.Id, 30, 3600000)) return send(res, 429, { error: 'Slow down.' });
+    let body;
+    try { body = await readBody(req, 4096); } catch (e) { return send(res, 400, { error: e.message }); }
+    const name = cleanText(body.name, 60);
+    if (name) liveTroubleNote(me.Id, name);
+    return send(res, 200, { ok: true });
+  }
   if (url.pathname === '/applog' && req.method === 'POST') {
     const me = await userOfToken(token, url.searchParams.get('userId'));
     if (!me) return send(res, 401, { error: 'Not signed in' });
