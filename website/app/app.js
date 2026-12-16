@@ -119,6 +119,8 @@
     add(e) {
       try {
         this.queue.push({ t: Date.now(), device: deviceLabel(), version: nativeApp?.getVersionName?.() || 'web', ...e });
+        // A channel that would not play is also told to the Guard, which warns everyone when several people hit the same one (guard 1.85.0).
+        if (e.kind === 'live-failed' && e.title && typeof guard === 'function' && guardEnabled) guard('/live-fail', { method: 'POST', body: { name: String(e.title).slice(0, 60) } }).catch(() => {});
         if (this.queue.length > 20) this.queue.splice(0, this.queue.length - 20);
         clearTimeout(this.timer);
         this.timer = setTimeout(() => this.flush(), 5000);

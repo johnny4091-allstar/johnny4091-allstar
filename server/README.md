@@ -402,6 +402,17 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.85.0
+
+**Live TV trouble notice.** When the TV provider is having problems, everyone now sees a notice by itself, and it names the channels when the Guard knows them.
+
+- The apps tell the Guard which live channel would not play (`POST /live-fail`, signed-in accounts only, at most 30 a hour each).
+- When the **same channel fails for two different people within ten minutes**, the notice reads: "Some Live TV channels are having problems right now: ABC, CBS and FOX. We're working on it."
+- When the provider fails **many requests in five minutes** (at least 5, and 30% or more of them), it reads: "Live TV is having problems right now…", with the channel names added when known. A few failed requests (like 3 out of 640) do nothing.
+- The notice goes away by itself after ten quiet minutes. It shows as the usual announcement banner and in the bell. It is not stored, so there is nothing to delete.
+- Admin → Server health shows a "Live TV channels" line while it is on.
+- Settings in `config.json`: `"liveIssueNotice": false` switches it off; `"liveIssueUsers": 3` asks for more people to hit the same channel first (default 2).
+
 ## 1.84.4
 
 Some Emby versions answer `GET /Users/Me` with a 500 for certain devices; the Guard already asks by id instead. That expected 500 no longer counts as "Emby answered with an error" in Guard activity (it made up most of the count).
