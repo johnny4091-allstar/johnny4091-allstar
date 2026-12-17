@@ -87,6 +87,7 @@ public class MainActivity extends Activity {
     private View customView;
     private WebChromeClient.CustomViewCallback customViewCallback;
     private boolean playerMode;
+    private boolean radioAwake; // the radio is playing: the screen stays lit even when no video player is open
     /**
      * HTTP for services that don't allow cross-site calls from a web page (Jellyseerr).
      * Result goes to window.auroraHttpDone(id, {status, body, setCookie}); status 0 means a network error.
@@ -1479,13 +1480,23 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** The radio is playing: keep the screen lit (and the TV's screensaver away), as while a video plays. Off again when it pauses or stops. */
+        @JavascriptInterface
+        public void keepScreenOn(boolean on) {
+            runOnUiThread(() -> {
+                radioAwake = on;
+                if (on || playerMode) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            });
+        }
+
         /** Video player open: keep the screen on, hide the system bars and turn to landscape. */
         @JavascriptInterface
         public void setPlayerMode(boolean on) {
             runOnUiThread(() -> {
                 playerMode = on;
                 if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else if (!radioAwake) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); // the radio may still be playing
                 if (customView == null) {
                     setSystemBarsHidden(on);
                     setRequestedOrientation(on
