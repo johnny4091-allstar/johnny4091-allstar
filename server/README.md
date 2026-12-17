@@ -415,6 +415,9 @@ Before, any device that had talked to the server in the last five minutes took a
 - Live TV is seen up to a minute late.
 - `"limitCountsIdle": true` in `config.json` brings back the old rule (every active device counts, extras are signed out).
 - `GET /status/users` also gives `playingDevices`; `over` now follows it.
+## 1.86.2
+
+**Your own "what's new" for an app update.** When you press Send in Admin → Updates you can now write what customers read on the update screen, one change per line (up to 12). The box starts with the build notes so you can cut them down to your own words. `GET /release` hands the lines to the app, and you can change them later without sending again. With update control on and no lines written, the app shows only the notes of the build on offer, not of every build in between (customers were seeing "30 changes" for one or two).
 
 ## 1.86.1
 

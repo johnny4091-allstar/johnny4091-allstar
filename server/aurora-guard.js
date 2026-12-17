@@ -1517,7 +1517,9 @@ async function releaseBuilds() {
   return list;
 }
 const releaseState = () => { const r = store.release || (store.release = {}); for (const k of ['full', 'lite']) if (!r[k]) r[k] = { on: false, code: 0, required: false, at: 0, by: '', log: [] }; if (typeof r.paused !== 'boolean') r.paused = false; return r; };
-const releasePublic = (app) => { const st = releaseState(), r = st[app === 'lite' ? 'lite' : 'full']; return { on: !!r.on, code: r.on ? r.code : 0, required: !!(r.on && r.required), paused: !!st.paused }; };
+const releasePublic = (app) => { const st = releaseState(), r = st[app === 'lite' ? 'lite' : 'full']; return { on: !!r.on, code: r.on ? r.code : 0, required: !!(r.on && r.required), paused: !!st.paused, notes: r.on && Array.isArray(r.notes) ? r.notes : [] }; };
+// The admin's own "what's new" for an update (guard 1.86.2): one change per line, shown to customers instead of the build notes from GitHub.
+const releaseNotesOf = (v) => (Array.isArray(v) ? v : String(v == null ? '' : v).split(/\r?\n/)).map((x) => cleanText(String(x).replace(/^\s*[-*\u2022]\s*/, ''), 200)).filter(Boolean).slice(0, 12);
 const lfState = () => store.libFix || (store.libFix = { on: false, hour: 3, sure: 'sure', tell: true, last: null, day: '', log: [], tried: {} });
 const LF_QUALITY = /\b(480|576|720|1080|2160|4320)p\b|\b(blu-?ray|bdrip|brrip|web-?dl|web-?rip|dvdrip|dvdscr|hdtv|hdrip|remux|x26[45]|h\.?26[45]|hevc|xvid|divx|dts|ac3|aac|10bit|proper|repack|unrated|imax|extended)\b|\bS\d{1,2}(E\d{1,3})?\b/i;
 const lfMessy = (name) => { const n = String(name || ''); return LF_QUALITY.test(n) || /[._]{2,}/.test(n) || /^[^ ]+(\.[^ .]+){3,}$/.test(n) || /^[^ ]+(_[^ _]+){2,}$/.test(n); };
@@ -6403,9 +6405,13 @@ async function handle(req, res) {
       const c = Math.floor(Number(b.code));
       if (!(c > 0 && c < 100000000)) return send(res, 400, { error: 'Pick a build.' });
       rec.code = c; rec.on = true; if (typeof b.required === 'boolean') rec.required = b.required; rec.at = Date.now(); rec.by = auditBy;
+      rec.notes = releaseNotesOf(b.notes); // what this update's prompt says; empty = the build's own notes
       rec.log = [{ code: c, name: String(b.name || '').slice(0, 40), required: !!rec.required, at: rec.at, by: auditBy }].concat(rec.log || []).slice(0, 20);
       recordAudit(auditBy, `Sent the ${app === 'lite' ? 'Lite ' : ''}app update ${String(b.name || c).slice(0, 40)} to customers${rec.required ? ' (required)' : ''}`);
-    } else if (typeof b.required === 'boolean') rec.required = b.required;
+    } else {
+      if (typeof b.required === 'boolean') rec.required = b.required;
+      if (b.notes !== undefined) { rec.notes = releaseNotesOf(b.notes); recordAudit(auditBy, `Changed what the ${app === 'lite' ? 'Lite ' : ''}app update prompt says (${rec.notes.length} ${rec.notes.length === 1 ? 'line' : 'lines'})`); }
+    }
     saveStore();
     return send(res, 200, releaseState());
   }
