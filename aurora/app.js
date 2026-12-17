@@ -9890,15 +9890,33 @@
       <div class="live-result" data-rh-out></div><div data-rh-live></div></section>`;
     const out = $('[data-rh-out]', host), liveBox = $('[data-rh-live]', host), codeEl = $('[data-rh-code]', host);
     const say = (t, cls = '') => { out.className = 'live-result' + (cls ? ' ' + cls : ''); out.textContent = t; };
-    let code = '', timer = 0, since = 0, started = 0;
+    let code = '', timer = 0, since = 0, started = 0, appsSince = 0, asked = {};
+    const gb = (n) => (n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : Math.max(1, Math.round(n / 1048576)) + ' MB');
+    const drawApps = (a) => {
+      const box = $('[data-rh-applist]', liveBox); if (!box) return;
+      if (a.error && !a.apps.length) { box.innerHTML = `<p class="live-result bad">${esc(a.error)}</p>`; return; }
+      const used = a.total - a.free, pct = a.total ? Math.round(100 * used / a.total) : 0;
+      for (const pkg of Object.keys(asked)) if (!a.apps.some((x) => x.pkg === pkg)) { asked[pkg] = 'gone'; }
+      const gone = Object.entries(asked).filter(([, v]) => v === 'gone').map(([p]) => p);
+      box.innerHTML = `${a.total ? `<div class="rh-store"><span>Storage: <strong>${gb(used)} of ${gb(a.total)} used</strong>${pct >= 88 ? ' <span class="pill warn">Almost full</span>' : ''}</span><div class="rh-meter"><i style="width:${pct}%"></i></div></div>` : ''}
+        ${gone.length ? `<p class="live-result good">Removed: ${gone.length} ${gone.length === 1 ? 'app' : 'apps'} since you asked.</p>` : ''}
+        <div class="admin-list">${a.apps.map((x) => `<div class="admin-row"><div class="admin-row-main"><strong>${esc(x.name || x.pkg)}</strong><div class="muted">${gb(x.size)} \u00b7 ${esc(x.pkg)}</div></div>${x.self ? '<span class="pill">This app</span>' : `<button class="btn btn-gray btn-small" data-rh-un="${esc(x.pkg)}">${asked[x.pkg] ? 'Asked: waiting for the customer' : 'Uninstall'}</button>`}</div>`).join('') || '<p class="muted">No apps were found (the device may not let Aurora see them).</p>'}</div>
+        <p class="muted">Sizes are the app itself, not its saved data. Apps that came with the device are not listed.</p>`;
+      $$('[data-rh-un]', box).forEach((b) => b.addEventListener('click', async () => {
+        try { await guard('/help/key', { method: 'POST', body: { code, key: 'uninstall', pkg: b.dataset.rhUn } }); asked[b.dataset.rhUn] = 'asked'; b.textContent = 'Asked: waiting for the customer'; }
+        catch (e) { say(e.message || 'Could not ask.', 'bad'); }
+      }));
+    };
     const end = (msg, cls = '') => { clearInterval(timer); timer = 0; code = ''; liveBox.innerHTML = ''; $('.rh-connect', host).classList.remove('hidden'); if (msg) say(msg, cls); };
     const send = (key, text) => guard('/help/key', { method: 'POST', body: { code, key, text } }).catch((e) => { if (e.status === 404) end('The session has ended.'); });
     const poll = async () => {
       if (!isCurrent() || !host.isConnected) { clearInterval(timer); if (code) guard('/help/end', { method: 'POST', body: { code } }).catch(() => {}); return; }
       let v;
-      try { v = await guard('/help/view', { params: { code, since } }); } catch (e) { if (e.status === 404) end('The session has ended.'); return; }
+      try { v = await guard('/help/view', { params: { code, since, appsSince } }); } catch (e) { if (e.status === 404) end('The session has ended.'); return; }
       if (!code) return;
       if (v.ended) return end(v.why === 'the customer stopped it' ? 'The customer stopped the session.' : v.why === 'timed out' ? "The session ended: the customer's app stopped answering." : 'The session has ended.');
+      if (v.apps) { appsSince = v.appsAt; drawApps(v.apps); }
+      if (v.events && v.events.length) $('[data-rh-events]', liveBox).textContent = 'Latest: ' + v.events[0].text;
       if (v.jpeg) { since = v.at; const img = $('[data-rh-img]', liveBox); img.src = 'data:image/jpeg;base64,' + v.jpeg; img.classList.remove('wait'); }
       const sec = Math.floor((Date.now() - started) / 1000);
       $('[data-rh-state]', liveBox).textContent = (v.quiet > 6 ? `No picture for ${v.quiet} s (the app may be playing a video full screen, or lost its connection)` : `Live \u00b7 ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`) + (v.page ? ' \u00b7 ' + v.page : '');
@@ -9917,8 +9935,18 @@
             <button class="w" data-k="back">Back</button></div></div>
         <div class="m-actions"><button class="btn btn-gray" data-k="home">Home</button><button class="btn btn-gray" data-k="livetv">Open Live TV</button><button class="btn btn-gray" data-k="settings">Open Settings</button><button class="btn btn-red" data-rh-end>End session</button></div>
         <div class="rh-connect"><input type="text" maxlength="160" placeholder="Message to show on their screen" data-rh-say><button class="btn btn-gray" data-rh-saygo>Send</button></div>
+        <div class="rh-apps"><div class="rh-who"><strong>Apps on this device</strong><button class="btn btn-gray btn-small" data-rh-apps>Show the apps</button><span class="muted" data-rh-appnote></span></div><div data-rh-applist></div>
+          <div class="rh-who"><strong>Install on this device</strong>${[['aurora', 'Aurora (newest)'], ['lite', 'Aurora Lite'], ['lite5', 'Aurora Lite 5']].map(([id, n]) => `<button class="btn btn-gray btn-small" data-rh-install="${id}">${n}</button>`).join('')}</div>
+          <div class="muted" data-rh-events></div></div>
         <p class="muted">Click the picture area, then your keyboard works too: arrows, Enter for OK, Esc or Backspace for Back. The picture updates about once a second and stops while a video plays full screen.</p>`;
       $$('[data-k]', liveBox).forEach((b) => b.addEventListener('click', () => send(b.dataset.k)));
+      asked = {}; appsSince = 0;
+      $('[data-rh-apps]', liveBox).addEventListener('click', (e) => { e.target.textContent = 'Refresh'; $('[data-rh-appnote]', liveBox).textContent = 'Asking the device\u2026'; send('apps'); setTimeout(() => { const n = $('[data-rh-appnote]', liveBox); if (n) n.textContent = ''; }, 4000); });
+      $$('[data-rh-install]', liveBox).forEach((b) => b.addEventListener('click', async () => {
+        if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.dataset.label = b.textContent; b.textContent = 'Press again to send ' + b.textContent; setTimeout(() => { b.dataset.sure = ''; b.textContent = b.dataset.label; }, 5000); return; }
+        b.dataset.sure = ''; b.textContent = b.dataset.label;
+        try { await guard('/help/key', { method: 'POST', body: { code, key: 'install', id: b.dataset.rhInstall } }); say('Sent. The customer chooses Install on their device.', 'good'); } catch (e) { say(e.message || 'Could not send it.', 'bad'); }
+      }));
       $('[data-rh-end]', liveBox).addEventListener('click', () => { guard('/help/end', { method: 'POST', body: { code } }).catch(() => {}); end('You ended the session.', 'good'); });
       const sayEl = $('[data-rh-say]', liveBox), sayGo = () => { const t = sayEl.value.trim(); if (t) { send('say', t); sayEl.value = ''; } };
       $('[data-rh-saygo]', liveBox).addEventListener('click', sayGo);
@@ -15698,6 +15726,22 @@
   }
   function helpKey(k) {
     if (k && k.say) { toast('Support: ' + String(k.say), 9000); return; }
+    // Apps (guard 1.90.0): the list of installed apps, the device's own uninstall screen, and installing one of Aurora's own apps.
+    if (k && k.apps) { help.sendApps = true; return; }
+    if (k && k.uninstall) {
+      const okd = !!nativeApp?.uninstallApp?.(String(k.uninstall));
+      help.event = okd ? `The uninstall screen for ${k.name || k.uninstall} is open on the device` : `Couldn't open the uninstall screen for ${k.name || k.uninstall}`;
+      if (okd) { toast(`Support asked to remove ${k.name || 'an app'}. Choose OK to remove it, or Cancel to keep it.`, 9000); help.relist = Date.now(); }
+      return;
+    }
+    if (k && k.install && k.install.url) {
+      if (!nativeApp?.installUpdate) { help.event = "This device can't install from here"; return; }
+      toast(`Support is sending ${k.install.name || 'an app'}. Choose Install when the screen appears.`, 9000);
+      window.auroraUpdate = (u) => { if (u.state === 'installing') help.event = 'The install screen is open on the device'; else if (u.state === 'error') help.event = "Couldn't download it: " + (u.message || 'error'); else if (u.state === 'permission') help.event = 'The device is asking the customer to allow Aurora to install apps'; else if (u.state === 'cancelled') help.event = 'The customer cancelled the install'; };
+      help.event = `Downloading ${k.install.name || 'the app'} on the device`;
+      nativeApp.installUpdate(String(k.install.url));
+      return;
+    }
     if (k === 'home') { closeModal(); location.hash = '#/home'; return; }
     if (k === 'livetv') { closeModal(); location.hash = '#/livetv'; return; }
     if (k === 'settings') { closeModal(); location.hash = '#/settings'; return; }
@@ -15712,7 +15756,12 @@
     try {
       const jpeg = help.connected ? await helpShot() : '';
       if (!help.on) return;
-      const r = await guard('/help/beat', { method: 'POST', params: { userId: state.userId }, body: { code: help.code, jpeg, page: (location.hash || '').slice(0, 60) } });
+      const body = { code: help.code, jpeg, page: (location.hash || '').slice(0, 60) };
+      // After an uninstall screen was opened, the list is sent again a few times so support sees whether the app went.
+      if (help.relist && Date.now() - help.relist > 4000) { help.sendApps = true; help.relist = Date.now() - help.relist > 60000 ? 0 : help.relist + 8000; }
+      if (help.connected && help.sendApps) { help.sendApps = false; try { body.apps = JSON.parse(nativeApp?.listApps?.() || 'null') || { error: 'This version of the app cannot list apps.' }; } catch { body.apps = { error: 'Could not read the list of apps.' }; } }
+      if (help.event) { body.event = help.event; help.event = ''; }
+      const r = await guard('/help/beat', { method: 'POST', params: { userId: state.userId }, body });
       help.fails = 0;
       if (!help.on) return;
       if (r.ended) return helpStop(false, r.why);

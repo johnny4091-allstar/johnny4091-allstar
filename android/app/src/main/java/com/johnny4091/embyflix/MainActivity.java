@@ -720,6 +720,16 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** The size of an app's own files on disk (its APK and split APKs). Its data and cache are not counted: Android only tells those to an app the viewer gave special access. */
+    private static long appSize(android.content.pm.ApplicationInfo ai) {
+        long n = 0;
+        try {
+            if (ai.sourceDir != null) n += new File(ai.sourceDir).length();
+            if (ai.splitSourceDirs != null) for (String s : ai.splitSourceDirs) n += new File(s).length();
+        } catch (Throwable ignored) { /* unknown size */ }
+        return n;
+    }
+
     private void downloadUpdate(String url) {
         HttpURLConnection conn = null;
         try {
@@ -1022,6 +1032,45 @@ public class MainActivity extends Activity {
                     runOnUiThread(() -> webView.evaluateJavascript(js, null));
                 }, "aurora-shot").start();
             });
+        }
+
+        /**
+         * Remote Help, Apps: the apps the viewer installed (not the ones that came with the device), biggest first, and how full the
+         * storage is: {"total": bytes, "free": bytes, "apps": [{"pkg", "name", "size", "self"}]}. Only asked for during a help session.
+         */
+        @JavascriptInterface
+        public String listApps() {
+            try {
+                android.content.pm.PackageManager pm = getPackageManager();
+                org.json.JSONArray arr = new org.json.JSONArray();
+                java.util.List<android.content.pm.ApplicationInfo> all = pm.getInstalledApplications(0);
+                java.util.Collections.sort(all, (a, b) -> Long.compare(appSize(b), appSize(a)));
+                for (android.content.pm.ApplicationInfo ai : all) {
+                    if ((ai.flags & (android.content.pm.ApplicationInfo.FLAG_SYSTEM | android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0) continue;
+                    if (arr.length() >= 150) break;
+                    arr.put(new JSONObject().put("pkg", ai.packageName).put("name", String.valueOf(pm.getApplicationLabel(ai)))
+                            .put("size", appSize(ai)).put("self", ai.packageName.equals(getPackageName())));
+                }
+                android.os.StatFs fs = new android.os.StatFs(android.os.Environment.getDataDirectory().getPath());
+                return new JSONObject().put("total", fs.getTotalBytes()).put("free", fs.getAvailableBytes()).put("apps", arr).toString();
+            } catch (Throwable e) {
+                return "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
+            }
+        }
+
+        /** Remote Help, Apps: opens the system's own "Do you want to uninstall this app?" screen. The viewer decides. Never this app. */
+        @JavascriptInterface
+        public boolean uninstallApp(String pkg) {
+            if (pkg == null || !pkg.matches("[A-Za-z0-9_.]{3,200}") || pkg.equals(getPackageName())) return false;
+            try {
+                getPackageManager().getApplicationInfo(pkg, 0); // it has to be installed
+                Intent i = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                runOnUiThread(() -> { try { startActivity(i); } catch (Throwable ignored) { /* no uninstaller on this device */ } });
+                return true;
+            } catch (Throwable e) {
+                return false;
+            }
         }
 
         /** Leaves the app: the page calls it when the viewer answers Exit to "Do you really want to exit?". */

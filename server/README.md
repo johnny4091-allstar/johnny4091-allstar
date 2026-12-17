@@ -402,6 +402,15 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.90.0
+
+**Remote Help: Apps.** During a help session the administrator can open an Apps tab:
+
+- **See** the apps the customer installed (not the ones that came with the device), biggest first, and how full the storage is.
+- **Uninstall:** opens the device's own "Do you want to uninstall this app?" screen. The customer presses OK or Cancel. Aurora itself can't be picked.
+- **Install:** Aurora (newest), Aurora Lite or Aurora Lite 5. The app downloads it and opens the device's Install screen; the customer confirms. Only files from this project's releases can be sent: the app refuses any other address.
+- Every request is written in the audit log. Nothing is installed or removed without the customer pressing the button on their own device.
+
 ## 1.89.0
 
 **Remote Help.** A customer who is stuck opens Settings → Get help from support in the Aurora app (Android, Android TV, Fire TV) and reads you a six-digit code. In Admin → Support you type it, see who it is, and then see their Aurora screen (a picture about once a second) and press their remote for them.

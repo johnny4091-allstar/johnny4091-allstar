@@ -4,6 +4,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- In-app updates: the app downloads the new APK and opens the system installer. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Remote Help, Apps: with the viewer's help code, support can see which apps are installed and open the system's own
+         "uninstall this app?" screen for one. Nothing is removed unless the viewer confirms on the device. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <!-- Keeps Wi-Fi awake while live TV plays (ExoPlayer wake mode). -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Game reminders: a notification before a game starts, and again after a restart. -->
