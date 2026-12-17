@@ -12384,9 +12384,17 @@
             <span class="pill ${cur ? 'good' : sent ? '' : 'warn'}">${cur ? 'Customers are offered this' : sent ? 'Sent' : 'Not sent'}</span>
             <div class="muted">${esc(when(b.date))}</div></div>
             ${sent ? '' : `<button class="btn btn-red" data-uc-ask="${app}:${b.code}"${st.paused ? ' disabled title="Untick Pause all update prompts first"' : ''}>Send to customers</button>`}</div>
-          ${b.notes.length ? `<ul class="uc-notes">${b.notes.slice(0, 6).map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
+          ${cur ? `<div class="uc-say"><strong>The update screen says:</strong> ${(rec.notes || []).length ? '' : '<span class="muted">this build\'s own notes (you have not written any)</span>'}
+              <ul class="uc-notes">${((rec.notes || []).length ? rec.notes : b.notes.slice(0, 8)).map((n) => `<li>${esc(n)}</li>`).join('')}</ul>
+              <button class="btn btn-gray btn-small" data-uc-edit="${app}">Change the words</button>
+              <div class="uc-confirm hidden" data-uc-editbox="${app}"><textarea data-uc-editnotes rows="5" maxlength="2400">${esc(((rec.notes || []).length ? rec.notes : b.notes.slice(0, 8)).join('\n'))}</textarea>
+                <div class="m-actions"><button class="btn btn-red" data-uc-savenotes="${app}">Save</button><button class="btn btn-gray" data-uc-cancel>Cancel</button></div></div></div>`
+            : b.notes.length ? `<ul class="uc-notes">${b.notes.slice(0, 6).map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
           <div class="uc-confirm hidden" data-uc-box="${app}:${b.code}"><strong>Send ${esc(b.name)}?</strong>
-            <p class="muted">Customers are asked to update the next time they open the app${(() => { const n = builds.filter((x) => x.code < b.code && x.code > rec.code).length; return n ? `, and they get the notes of the ${n} earlier ${n === 1 ? 'build' : 'builds'} too` : ''; })()}.</p>
+            <p class="muted">Customers are asked to update the next time they open the app.</p>
+            <label class="uc-wn"><span><strong>What's new</strong> (what customers read on the update screen, one change per line)</span>
+              <textarea data-uc-notes rows="5" maxlength="2400" placeholder="New: ...&#10;Fixed: ...">${esc([...new Set(builds.filter((x) => x.code <= b.code && x.code > rec.code).flatMap((x) => x.notes))].slice(0, 12).join('\n'))}</textarea>
+              <span class="muted">Filled in from the build notes: change it to your own words, or delete lines. Start a line with New:, Fixed: or Improved: for a coloured label. Up to 12 lines.</span></label>
             <label class="uc-req"><input type="checkbox" data-uc-req> Make it required (older versions stop until updated)</label>
             <div class="m-actions"><button class="btn btn-red" data-uc-send="${app}:${b.code}:${esc(b.name)}">Yes, send it</button><button class="btn btn-gray" data-uc-cancel>Not yet</button></div></div></div>`;
       }).join('') : '';
@@ -12417,7 +12425,9 @@
       else if (b.hasAttribute('data-uc-cancel')) b.closest('.uc-confirm').classList.add('hidden');
       else if (g('data-uc-on')) { const [app, code] = g('data-uc-on').split(':'); put({ app, on: true, code: Number(code) }, 'Control is on. Customers stay on this build until you send another.'); }
       else if (g('data-uc-off')) put({ app: g('data-uc-off'), on: false, required: false }, 'Control is off. Every new build goes straight to customers.');
-      else if (g('data-uc-send')) { const [app, code, ...nm] = g('data-uc-send').split(':'); put({ app, code: Number(code), name: nm.join(':'), required: !!$('[data-uc-req]', b.closest('.uc-confirm')).checked }, 'Sent. Customers are asked the next time they open the app.'); }
+      else if (g('data-uc-send')) { const [app, code, ...nm] = g('data-uc-send').split(':'); put({ app, code: Number(code), name: nm.join(':'), required: !!$('[data-uc-req]', b.closest('.uc-confirm')).checked, notes: $('[data-uc-notes]', b.closest('.uc-confirm'))?.value || '' }, 'Sent. Customers are asked the next time they open the app.'); }
+      else if (g('data-uc-edit')) $(`[data-uc-editbox="${g('data-uc-edit')}"]`, host).classList.remove('hidden');
+      else if (g('data-uc-savenotes')) put({ app: g('data-uc-savenotes'), notes: $('[data-uc-editnotes]', b.closest('.uc-confirm')).value }, 'Saved. The update screen now says this.');
  };
     $('[data-uc-pause]', host).addEventListener('change', (ev) => put({ paused: ev.target.checked }, ev.target.checked ? 'Update prompts are paused.' : 'Update prompts are back on.'));
   }
@@ -13737,7 +13747,7 @@
       const r = await fetch(`${guardUrl.replace(/\/+$/, '')}/release?app=${window.AURORA_LITE ? 'lite' : 'full'}`, { cache: 'no-store', signal: timeoutSignal(4000) });
       if (!r.ok) return last;
       const d = await r.json();
-      last = { on: !!d.on, code: Number(d.code) || 0, required: !!d.required, paused: !!d.paused };
+      last = { on: !!d.on, code: Number(d.code) || 0, required: !!d.required, paused: !!d.paused, notes: Array.isArray(d.notes) ? d.notes.slice(0, 12).map((x) => String(x).slice(0, 200)) : [] };
       store.set('ef.releaseCtl', JSON.stringify(last));
     } catch { /* keep the last answer */ }
     return last;
@@ -13768,7 +13778,10 @@
       const latest = withApk[0];
       const apk = latest.rel.assets.find((a) => /\.apk$/i.test(a.name));
       // Newest first, without repeating a line that appears in more than one version.
-      const notes = [...new Set(newer.flatMap((r) => releaseNotes(r.rel.body)))].slice(0, 30);
+      // What the prompt says: the admin's own lines when they wrote some for the build on offer (Admin → Updates), else, with update control on,
+      // only that build's own notes (not every build in between: people saw "30 changes" for one or two), else as before.
+      const own = ctl.on && latest.code === ctl.code && ctl.notes?.length ? ctl.notes : null;
+      const notes = own || (ctl.on ? releaseNotes(latest.rel.body).slice(0, 8) : [...new Set(newer.flatMap((r) => releaseNotes(r.rel.body)))].slice(0, 30));
       return { status: 'available', code: latest.code, version: latest.rel.name || latest.rel.tag_name, url: apk.browser_download_url, size: apk.size || 0, notes, behind: newer.length, mustUpdate: !!(ctl.on && ctl.required) };
     } catch {
       return { status: 'error' };
