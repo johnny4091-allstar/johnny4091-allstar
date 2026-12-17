@@ -16008,8 +16008,9 @@
       if (!document.hidden) takeLaunchHash();
       if (!document.hidden && Date.now() - updates.lastCheck > RECHECK_AFTER) autoCheckForUpdate();
       // A TV left on the home screen for hours shows lists from when it was opened. Coming back after a long
-      // time, load them again (the titles may have been removed or replaced meanwhile).
-      if (!document.hidden && state.userId && Date.now() - lastRouteAt > 20 * 60000 && !isPlayerOpen()
+      // time, load them again (the titles may have been removed or replaced meanwhile). Four hours, not 20 minutes: a customer
+      // found the page reloading under them (and the remote losing its place) after a short break annoying.
+      if (!document.hidden && state.userId && Date.now() - lastRouteAt > 4 * 3600000 && !isPlayerOpen()
         && $('#modal').classList.contains('hidden') && /^#\/(home|movies|tv|tvshows|series|)?$/.test(location.hash || '#/home')) {
         rowCache.clear();
         route();
