@@ -9908,8 +9908,9 @@
       }));
     };
     const end = (msg, cls = '') => { clearInterval(timer); timer = 0; code = ''; liveBox.innerHTML = ''; $('.rh-connect', host).classList.remove('hidden'); if (msg) say(msg, cls); };
-    const send = (key, text) => guard('/help/key', { method: 'POST', body: { code, key, text } }).catch((e) => { if (e.status === 404) end('The session has ended.'); });
+    const send = (key, text) => guard('/help/key', { method: 'POST', body: { code, key, text } }).then(() => { setTimeout(poll, 450); setTimeout(poll, 1100); }).catch((e) => { if (e.status === 404) end('The session has ended.'); });
     const poll = async () => {
+      if (!code) return;
       if (!isCurrent() || !host.isConnected) { clearInterval(timer); if (code) guard('/help/end', { method: 'POST', body: { code } }).catch(() => {}); return; }
       let v;
       try { v = await guard('/help/view', { params: { code, since, appsSince } }); } catch (e) { if (e.status === 404) end('The session has ended.'); return; }
@@ -15722,7 +15723,7 @@
     helpBar(false);
     if (helpCodeShowing()) closeModal();
     if (tell) guard('/help/stop', { method: 'POST', params: { userId: state.userId }, body: { code } }).catch(() => {});
-    toast(why === 'support ended it' ? 'Support ended the help session' : why === 'the 30 minutes are up' ? 'The help session ended (30 minutes)' : 'Remote Help has stopped', 4000);
+    toast(why === 'support ended it' ? 'Support ended the help session' : why === 'the hour is up' || why === 'the 30 minutes are up' ? 'The help session reached its time limit' : 'Remote Help has stopped', 4000);
   }
   function helpKey(k) {
     if (k && k.say) { toast('Support: ' + String(k.say), 9000); return; }
@@ -15748,6 +15749,24 @@
     help.remote = true;
     try { enableNav(); handleKey(k, true); } catch (e) { console.warn('Remote Help key', e); } finally { help.remote = false; }
   }
+  // Button presses come through their own open request, so they act at once instead of waiting for the next picture to be made and sent.
+  async function helpKeysLoop() {
+    const mine = help.code;
+    let fails = 0;
+    while (help.on && help.connected && help.code === mine) {
+      try {
+        const r = await guard('/help/keys', { method: 'POST', params: { userId: state.userId }, body: { code: mine } });
+        fails = 0;
+        if (!help.on || help.code !== mine) return;
+        if (r.ended) return helpStop(false, r.why);
+        for (const k of r.keys || []) helpKey(k);
+        if ((r.keys || []).length) setTimeout(helpBeat, 250); // show support the result straight away
+      } catch (e) {
+        if (e.status === 404 || ++fails > 30) return; // an older Guard: presses come with the pictures, as before
+        await new Promise((res) => setTimeout(res, 1500));
+      }
+    }
+  }
   async function helpBeat() {
     if (!help.on || help.busy) return;
     // Waiting for support to connect: ask every other second, and stop if the code was closed.
@@ -15756,7 +15775,10 @@
     try {
       const jpeg = help.connected ? await helpShot() : '';
       if (!help.on) return;
-      const body = { code: help.code, jpeg, page: (location.hash || '').slice(0, 60) };
+      // A picture that hasn't changed isn't sent again (the upload is the slow part on a TV stick).
+      const same = jpeg && jpeg === help.lastJpeg && Date.now() - (help.lastSent || 0) < 15000;
+      if (jpeg && !same) { help.lastJpeg = jpeg; help.lastSent = Date.now(); }
+      const body = { code: help.code, jpeg: same ? '' : jpeg, page: (location.hash || '').slice(0, 60) };
       // After an uninstall screen was opened, the list is sent again a few times so support sees whether the app went.
       if (help.relist && Date.now() - help.relist > 4000) { help.sendApps = true; help.relist = Date.now() - help.relist > 60000 ? 0 : help.relist + 8000; }
       if (help.connected && help.sendApps) { help.sendApps = false; try { body.apps = JSON.parse(nativeApp?.listApps?.() || 'null') || { error: 'This version of the app cannot list apps.' }; } catch { body.apps = { error: 'Could not read the list of apps.' }; } }
@@ -15765,7 +15787,7 @@
       help.fails = 0;
       if (!help.on) return;
       if (r.ended) return helpStop(false, r.why);
-      if (r.connected && !help.connected) { help.connected = true; closeModal(); helpBar(true); toast('Support is connected and can see Aurora', 4000); }
+      if (r.connected && !help.connected) { help.connected = true; closeModal(); helpBar(true); toast('Support is connected and can see Aurora', 4000); helpKeysLoop(); }
       for (const k of r.keys || []) helpKey(k);
     } catch (e) { if (++help.fails > 25) helpStop(false); }
     finally { help.busy = false; }

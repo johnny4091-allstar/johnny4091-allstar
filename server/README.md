@@ -402,6 +402,10 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.90.1
+
+Remote Help is quicker and lasts longer. Button presses no longer wait for the device's next picture (that took 5 to 6 seconds on a TV stick): the app keeps a request open (`POST /help/keys`) that is answered the moment support presses something. A help code now works for 30 minutes (was 10) and a session can last an hour (was 30 minutes).
+
 ## 1.90.0
 
 **Remote Help: Apps.** During a help session the administrator can open an Apps tab:

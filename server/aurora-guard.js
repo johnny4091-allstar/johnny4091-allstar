@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.90.0';
+const VERSION = '1.90.1';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -1713,7 +1713,7 @@ async function syncRequestsUsers(opts = {}) {
 // asks for them. Only the Aurora app is seen and steered, never the rest of the device. Nothing is kept: sessions live in memory, a code works for
 // ten minutes until someone connects, a session ends after 30 minutes or 45 seconds of silence from the app, and either side can end it at once.
 const helpSessions = new Map(); // code -> session
-const HELP_CODE_MS = 10 * 60000, HELP_MAX_MS = 30 * 60000, HELP_QUIET_MS = 45000;
+const HELP_CODE_MS = 30 * 60000, HELP_MAX_MS = 60 * 60000, HELP_QUIET_MS = 45000;
 const HELP_KEYS = new Set(['up', 'down', 'left', 'right', 'select', 'back', 'home', 'livetv', 'settings']);
 // Remote Help, Apps (guard 1.90.0): what support may install during a session. Only Aurora's own apps, from this project's releases:
 // the app refuses any other address, so a help session can never be used to put something else on a customer's device.
@@ -1727,6 +1727,19 @@ async function helpInstallTarget(id) {
     if (apk && /^[\w.-]+$/.test(rel.tag_name) && /^[\w.() -]+\.apk$/i.test(apk.name)) return { name: rel.name || 'Aurora', url: HELP_REPO_DL() + rel.tag_name + '/' + encodeURIComponent(apk.name) };
   }
   return null;
+}
+// Button presses must not wait for the next picture (a TV stick takes seconds to make and send one): the app keeps one request open
+// here, and it is answered the moment support presses something (guard 1.90.1).
+function helpWake(x) { const w = x.waiter; if (w) { x.waiter = null; w(); } }
+async function helpKeysWait(me, body) {
+  const x = helpSessions.get(String(body.code || ''));
+  if (!x || x.userId !== me.Id) return { ended: true, why: 'gone' };
+  if (x.ended) return { ended: true, why: x.why };
+  x.seen = Date.now();
+  if (!x.keys.length) { helpWake(x); await new Promise((resolve) => { x.waiter = resolve; setTimeout(resolve, 9000).unref(); }); if (x.waiter) x.waiter = null; }
+  if (x.ended) return { ended: true, why: x.why };
+  x.seen = Date.now();
+  return { ended: false, keys: x.keys.splice(0) };
 }
 function helpAppsClean(a) {
   if (!a || typeof a !== 'object') return null;
@@ -1742,7 +1755,7 @@ function helpSweep() {
 }
 function helpEnd(x, why) {
   if (x.ended) return;
-  x.ended = true; x.endedAt = Date.now(); x.why = why; x.frame = null; x.keys = [];
+  x.ended = true; x.endedAt = Date.now(); x.why = why; x.frame = null; x.keys = []; helpWake(x);
   if (x.helper) recordAudit(x.helper, `Remote Help with ${x.name} ended after ${Math.max(1, Math.round((x.endedAt - x.joined) / 60000))} min (${why})`);
 }
 function helpStart(me, body) {
@@ -1760,7 +1773,7 @@ function helpBeat(me, body) {
   if (!x || x.userId !== me.Id) return { ended: true, why: 'gone' };
   if (x.ended) return { ended: true, why: x.why };
   x.seen = Date.now();
-  if (Date.now() - x.created > HELP_MAX_MS) { helpEnd(x, 'the 30 minutes are up'); return { ended: true, why: x.why }; }
+  if (Date.now() - x.created > HELP_MAX_MS) { helpEnd(x, 'the hour is up'); return { ended: true, why: x.why }; }
   if (x.helper && typeof body.jpeg === 'string' && body.jpeg.length < 500000 && /^[A-Za-z0-9+/=]+$/.test(body.jpeg)) { x.frame = body.jpeg; x.frameAt = Date.now(); x.page = cleanText(body.page, 60); }
   if (x.helper && body.apps) { const a = helpAppsClean(body.apps); if (a) { x.apps = a; x.appsAt = Date.now(); } }
   if (x.helper && body.event) { (x.events || (x.events = [])).unshift({ at: Date.now(), text: cleanText(body.event, 140) }); x.events.length = Math.min(x.events.length, 12); }
@@ -6069,7 +6082,7 @@ async function handle(req, res) {
   // A device sends its recent app log (guard 1.67.0).
   // A channel that would not play (guard 1.85.0): the apps send its name so the guard can warn everyone when several people hit the same one.
   // Remote Help, the customer's side (guard 1.89.0): start (get a code), beat (send a picture, take key presses), stop.
-  if (/^\/help\/(start|beat|stop)$/.test(url.pathname) && req.method === 'POST') {
+  if (/^\/help\/(start|beat|stop|keys)$/.test(url.pathname) && req.method === 'POST') {
     const me = await userOfToken(token, url.searchParams.get('userId'));
     if (!me) return send(res, 401, { error: 'Not signed in' });
     if (cfg.remoteHelp === false) return send(res, 404, { error: 'Remote Help is switched off on this server.' });
@@ -6082,6 +6095,7 @@ async function handle(req, res) {
       return send(res, 200, { code: x.code, minutes: HELP_CODE_MS / 60000 });
     }
     if (url.pathname === '/help/stop') { const x = helpSessions.get(String(body.code || '')); if (x && x.userId === me.Id) helpEnd(x, 'the customer stopped it'); return send(res, 200, { ok: true }); }
+    if (url.pathname === '/help/keys') return send(res, 200, await helpKeysWait(me, body));
     return send(res, 200, helpBeat(me, body));
   }
   if (url.pathname === '/live-fail' && req.method === 'POST') {
@@ -6574,6 +6588,7 @@ async function handle(req, res) {
       }
       else if (HELP_KEYS.has(key)) { if (x.keys.length < 40) x.keys.push(key); }
       else return send(res, 400, { error: 'Unknown button.' });
+      helpWake(x);
       return send(res, 200, { ok: true });
     }
     if (url.pathname === '/help/end' && req.method === 'POST') { helpEnd(x, 'support ended it'); return send(res, 200, { ok: true }); }
