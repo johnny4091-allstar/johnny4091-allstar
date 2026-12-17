@@ -985,6 +985,45 @@ public class MainActivity extends Activity {
             return EpgLoader.lookup(url, requestJson);
         }
 
+        /**
+         * Remote Help: a small picture of what the Aurora page is showing, for the support person the viewer gave their code to.
+         * Only this app's own page is drawn (never another app or the device's screens). Answers window.auroraShot(id, base64 JPEG or "").
+         */
+        @JavascriptInterface
+        public void captureScreen(String id, int maxWidth, int quality) {
+            runOnUiThread(() -> {
+                android.graphics.Bitmap bm = null;
+                try {
+                    int w = webView.getWidth(), h = webView.getHeight();
+                    if (w > 0 && h > 0) {
+                        float sc = Math.min(1f, Math.max(160, Math.min(1280, maxWidth)) / (float) w);
+                        bm = android.graphics.Bitmap.createBitmap(Math.max(1, Math.round(w * sc)), Math.max(1, Math.round(h * sc)), android.graphics.Bitmap.Config.RGB_565);
+                        android.graphics.Canvas c = new android.graphics.Canvas(bm);
+                        c.scale(sc, sc);
+                        webView.draw(c);
+                    }
+                } catch (Throwable e) {
+                    bm = null; // out of memory or a view that can't be drawn: no picture this time
+                }
+                final android.graphics.Bitmap shot = bm;
+                new Thread(() -> {
+                    String b64 = "";
+                    try {
+                        if (shot != null) {
+                            ByteArrayOutputStream out = new ByteArrayOutputStream(60000);
+                            shot.compress(android.graphics.Bitmap.CompressFormat.JPEG, Math.max(20, Math.min(80, quality)), out);
+                            shot.recycle();
+                            b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+                        }
+                    } catch (Throwable ignored) {
+                        b64 = "";
+                    }
+                    final String js = "window.auroraShot && window.auroraShot(" + JSONObject.quote(id) + ",\"" + b64 + "\")";
+                    runOnUiThread(() -> webView.evaluateJavascript(js, null));
+                }, "aurora-shot").start();
+            });
+        }
+
         /** Leaves the app: the page calls it when the viewer answers Exit to "Do you really want to exit?". */
         @JavascriptInterface
         public void exitApp() {

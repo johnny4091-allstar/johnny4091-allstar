@@ -402,6 +402,17 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.89.0
+
+**Remote Help.** A customer who is stuck opens Settings → Get help from support in the Aurora app (Android, Android TV, Fire TV) and reads you a six-digit code. In Admin → Support you type it, see who it is, and then see their Aurora screen (a picture about once a second) and press their remote for them.
+
+- Only the Aurora app is seen and steered, never the rest of the device or other apps.
+- Nothing is sent before you connect. The customer sees a red bar the whole time, and their Back button ends it at once.
+- A code works for 10 minutes. A session lasts 30 minutes at most and ends after 45 seconds without an answer from the app. Nothing is stored; the start and end go in the audit log.
+- Administrators only (not moderators). At most 12 codes an hour per customer and 30 tries in ten minutes per administrator.
+- The picture stops while a film or channel is playing full screen.
+- `"remoteHelp": false` in `config.json` switches it off.
+
 ## 1.88.0
 
 **Customers hear where their requests stand.** Every ten minutes the Guard reads the newest requests from Seerr (it needs `requestsApiKey`, the same key the customer import uses) and, when one changes, puts a note in the asker's bell in the app:
