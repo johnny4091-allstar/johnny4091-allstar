@@ -402,6 +402,18 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.88.0
+
+**Customers hear where their requests stand.** Every ten minutes the Guard reads the newest requests from Seerr (it needs `requestsApiKey`, the same key the customer import uses) and, when one changes, puts a note in the asker's bell in the app:
+
+- **Approved:** "Your request was approved: Title. We are getting it now."
+- **Ready:** "Ready to watch: Title."
+- **Partly ready** (a show with only some episodes so far).
+- **Declined:** "We can't add this one: Title." Decline a request in Admin → Requests and the customer is told.
+- **Taking longer:** approved for 7 days and still not there. The customer is told once that it is taking longer, and you get an alert so you can chase it or decline it. `"requestsSlowDays": 10` changes the 7.
+
+Requests that already existed when this version first runs are not announced. Notes stay in the bell for 14 days. `"requestUpdates": false` switches it off.
+
 ## 1.87.0
 
 **The device limit no longer signs anyone out. It counts only devices that are playing, and the extra one is told "Access denied".**
