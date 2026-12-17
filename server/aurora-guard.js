@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.86.1';
+const VERSION = '1.87.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -2915,6 +2915,23 @@ function activeByUser(sessions) {
   return byUser;
 }
 
+// Which of an account's active devices count toward its limit (guard 1.87.0): only the ones playing something. A TV left on the home
+// screen no longer takes a slot. Playing means: Emby says so (a film or show), Aurora's live player noted a channel on that device in the
+// last three minutes, or the account has Live TV open through the server (a browser: counted on its most recently used idle devices).
+// "limitCountsIdle": true in config.json brings back the old rule (every device active in the last few minutes counts).
+function countedDevices(userId, devices) {
+  const all = [...(devices ? devices.values() : [])];
+  if (cfg.limitCountsIdle === true) return all;
+  const live = new Set();
+  for (const x of (connections.streams || [])) if (x.source === 'aurora' && x.userId === userId && x.deviceId) live.add(x.deviceId);
+  const out = all.filter((d) => d.playing || live.has(d.deviceId));
+  let viaServer = (relay.perUser.get(userId) || new Set()).size;
+  if (viaServer > 0) {
+    for (const d of all.filter((x) => !out.includes(x)).sort((a, b) => b.at - a.at)) { if (viaServer-- <= 0) break; out.push(d); }
+  }
+  return out;
+}
+
 async function signOutDevice(user, device, reason) {
   if (cfg.dryRun) { log('[dry run] would sign out', device.name, `(${device.client})`, 'from', user.Name, '-', reason); return; }
   for (const id of device.sessions) {
@@ -3019,10 +3036,11 @@ async function enforce(onlyUserId) {
     if (!devices) continue;
     for (const d of devices.values()) if (!seen[d.deviceId]) { seen[d.deviceId] = Date.now(); changed = true; }
     const limit = limitOf(user.Id);
-    if (devices.size <= limit) continue;
-    const ordered = [...devices.values()].sort((a, b) => (seen[a.deviceId] - seen[b.deviceId]) || (a.at - b.at));
+    const counted = countedDevices(user.Id, devices);
+    if (counted.length <= limit) continue;
+    const ordered = counted.sort((a, b) => (seen[a.deviceId] - seen[b.deviceId]) || (a.at - b.at));
     for (const d of ordered.slice(limit)) {
-      const reason = `This account is in use on more than ${limit} ${limit === 1 ? 'device' : 'devices'}. Sign out on another device to use this one.`;
+      const reason = cfg.limitCountsIdle === true ? `This account is in use on more than ${limit} ${limit === 1 ? 'device' : 'devices'}. Sign out on another device to use this one.` : `This account is playing on more than ${limit} ${limit === 1 ? 'device' : 'devices'} at once. Stop on another device to use this one.`;
       try {
         await signOutDevice(user, d, reason);
         if (!cfg.dryRun) {
@@ -3409,8 +3427,8 @@ async function countConnections({ users, sessions }) {
         const raw = prefs && prefs.CustomPrefs && prefs.CustomPrefs.config;
         data = raw ? JSON.parse(raw) : null;
       } catch { continue; }
-      for (const e of Object.values((data && data.devices) || {})) {
-        if (Date.now() - (e.at || 0) < LIVE_FRESH_MS) streams.push({ source: 'aurora', userId: id, user: names.get(id), device: e.device || '', channel: [e.num, e.name].filter(Boolean).join(' '), since: e.started || 0 });
+      for (const [devId, e] of Object.entries((data && data.devices) || {})) {
+        if (Date.now() - (e.at || 0) < LIVE_FRESH_MS) streams.push({ source: 'aurora', deviceId: devId, userId: id, user: names.get(id), device: e.device || '', channel: [e.num, e.name].filter(Boolean).join(' '), since: e.started || 0 });
       }
     }
   };
@@ -4059,6 +4077,7 @@ async function handle(req, res) {
     const devices = activeByUser(phase === 'play' ? await sessionsShared() : await emby('GET', '/Sessions')).get(me.Id) || new Map();
     let others = [...devices.values()].filter((d) => d.deviceId !== deviceId);
     if (phase === 'play') others = others.filter((d) => d.playing);
+    else { const c = countedDevices(me.Id, devices); others = others.filter((d) => c.includes(d)); } // an idle device no longer blocks a sign-in (1.87.0)
     const limit = limitOf(me.Id);
     if (others.length >= limit) {
       const n = others.length;
@@ -6832,7 +6851,7 @@ async function handle(req, res) {
       if (!rec && !devs) continue;
       const limit = limitOf(u.Id), devices = devs ? [...devs.values()].sort((a, b) => b.at - a.at) : [];
       list.push({
-        userId: u.Id, name: u.Name, managed: !!rec, limit, activeDevices: devices.length, over: devices.length > limit,
+        userId: u.Id, name: u.Name, managed: !!rec, limit, activeDevices: devices.length, playingDevices: countedDevices(u.Id, devs).length, over: countedDevices(u.Id, devs).length > limit,
         disabled: !!u.Policy?.IsDisabled, expires: rec?.expires || null, expired: isExpired(rec),
         devices: devices.map((d) => ({ name: d.name, client: d.client, playing: d.playing, lastActive: new Date(d.at).toISOString() })),
       });

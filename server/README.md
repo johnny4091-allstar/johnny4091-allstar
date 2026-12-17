@@ -402,6 +402,16 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.87.0
+
+**The device limit counts only devices that are playing.** Before, any device that had talked to the server in the last five minutes took a slot, so a TV left on the home screen could get a third TV signed out while only two were being watched.
+
+- A device counts when Emby says it is playing a film or show, when Aurora's live player noted a channel on it in the last three minutes, or when the account has Live TV open through the server (a browser).
+- Over the limit, the newest playing device is signed out, as before. An idle device is left alone, and no longer blocks a sign-in.
+- Live TV is seen up to a minute late (it is counted once a minute), so a third stream can run for about a minute before it is stopped.
+- `"limitCountsIdle": true` in `config.json` brings back the old rule.
+- `GET /status/users` also gives `playingDevices`; `over` now follows it.
+
 ## 1.86.1
 
 Safety fixes for the TV guide kept by the Guard (1.86.0): an error while the provider's guide is being downloaded can no longer reach the process as an unhandled error, a person can ask for it at most 40 times an hour, and no more than two different guides are fetched at the same time (a third asker is told to try again in a minute).
