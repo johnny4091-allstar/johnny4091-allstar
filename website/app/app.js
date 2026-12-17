@@ -9919,7 +9919,7 @@
       if (v.events && v.events.length) $('[data-rh-events]', liveBox).textContent = 'Latest: ' + v.events[0].text;
       if (v.jpeg) { since = v.at; const img = $('[data-rh-img]', liveBox); img.src = 'data:image/jpeg;base64,' + v.jpeg; img.classList.remove('wait'); }
       const sec = Math.floor((Date.now() - started) / 1000);
-      $('[data-rh-state]', liveBox).textContent = (v.quiet > 6 ? `No picture for ${v.quiet} s (the app may be playing a video full screen, or lost its connection)` : `Live \u00b7 ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`) + (v.page ? ' \u00b7 ' + v.page : '');
+      $('[data-rh-state]', liveBox).textContent = (!since && sec > 6 && v.quiet <= 6 ? 'Connected, but the device has not sent a picture yet (the remote buttons still work)' : v.quiet > 6 ? `No picture for ${v.quiet} s (the app may be playing a video full screen, or lost its connection)` : `Live \u00b7 ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`) + (v.page ? ' \u00b7 ' + v.page : '');
     };
     $('[data-rh-go]', host).addEventListener('click', async () => {
       const c = codeEl.value.replace(/\D/g, '');
