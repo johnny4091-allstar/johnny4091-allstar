@@ -5,3 +5,4 @@ Disallow: /account/
 Disallow: /channels/
 Disallow: /sabnzbd/
 Disallow: /requests/manage/
+Disallow: /gift/

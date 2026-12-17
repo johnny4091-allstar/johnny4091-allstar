@@ -8965,6 +8965,58 @@
   // ----- Admin → Resellers (Aurora Guard 1.10.0) -----
   // A reseller is an Emby account that has credits. They sign in to Aurora as usual and get a Reseller panel (profile menu) where credits
   // pay for creating and renewing their own customers. Here the admin adds resellers, sets what they can sell and adds or removes credits.
+  // Admin → Resellers: Send a gift. A link the reseller opens (an envelope with a note) and claims with their reseller username.
+  // Behind the Admin PIN on the Guard, so only the owner can make one.
+  async function adminGifts(host, isCurrent, resellers) {
+    let d;
+    try { d = await guard('/gifts'); } catch (e) {
+      if (!isCurrent()) return;
+      host.innerHTML = e.status === 404 ? '' : `<section class="admin-card"><h2>Send a gift</h2><p class="${e.status === 409 ? 'muted' : 'live-result bad'}">${e.status === 409 ? 'Set the Admin PIN (above) first. Gifts are locked behind it, so only you can send them.' : esc(e.message || 'Could not load the gifts.')}</p></section>`;
+      return;
+    }
+    if (!isCurrent()) return;
+    const LOOKS = { christmas: 'Christmas', halloween: 'Halloween', birthday: 'Birthday', aurora: 'Aurora' };
+    const linkOf = (g) => `https://aurora-streaming.org/gift#${g.code}`;
+    const pill = (g) => ({ ready: '<span class="pill warn">Waiting</span>', claimed: '<span class="pill good">Claimed</span>', expired: '<span class="pill">Expired</span>', cancelled: '<span class="pill">Cancelled</span>' })[g.state] || '';
+    host.innerHTML = `<section class="admin-card gift-card"><h2>Send a gift <small>Credits in an envelope a reseller opens</small></h2>
+      <p class="muted">You get a link to send. They tap the envelope, read your note and type their reseller username to claim the credits. Each link works once. Only you can make gifts: this is behind the Admin PIN.</p>
+      <div class="gift-form">
+        <label class="admin-field"><span>To (shown on the letter)</span><input type="text" data-g="to" maxlength="40" placeholder="Mike"></label>
+        <label class="admin-field"><span>From</span><input type="text" data-g="from" maxlength="40" value="${esc(state.user?.Name || '')}"></label>
+        <label class="admin-field gift-wide"><span>Note</span><textarea data-g="note" rows="2" maxlength="240" placeholder="Merry Christmas! Thank you for a great year."></textarea></label>
+        <label class="admin-field"><span>Credits</span><input type="number" data-g="credits" min="1" max="1000" value="20"></label>
+        <label class="admin-field"><span>Look</span><select data-g="look">${Object.entries(LOOKS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+        <label class="admin-field"><span>Who can claim it</span><select data-g="lockTo"><option value="">Pick a reseller…</option>${resellers.map((r) => `<option value="${esc(r.id)}">Only ${esc(r.name)} (${esc(r.userName || '')})</option>`).join('')}<option value="*">Any reseller who has the link</option></select></label>
+        <label class="admin-field"><span>Link stops working after</span><select data-g="days"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select></label>
+      </div>
+      <div class="m-actions"><button class="btn btn-red" data-g-make>Make the gift link</button></div>
+      <div class="live-result" data-g-out></div>
+      <div class="admin-list">${d.gifts.map((g) => `<div class="admin-row"><div class="admin-row-main"><strong>${g.credits} credits to ${esc(g.to)}</strong> ${pill(g)}
+          <div class="muted">${esc(LOOKS[g.look] || g.look)} \u00b7 ${g.lockName ? 'only ' + esc(g.lockName) : 'any reseller'} \u00b7 ${g.state === 'claimed' ? `claimed by ${esc(g.claimedBy)} ${esc(timeAgo(new Date(g.claimedAt)))}` : g.state === 'ready' ? `works until ${esc(new Date(g.expires).toLocaleDateString())}` : `made ${esc(new Date(g.created).toLocaleDateString())}`}${g.tries ? ` \u00b7 ${g.tries} wrong ${g.tries === 1 ? 'try' : 'tries'}` : ''}</div>
+          ${g.state === 'ready' ? `<div class="gift-link">${esc(linkOf(g))}</div>` : ''}</div>
+          ${g.state === 'ready' ? `<div class="plan-actions"><button class="btn btn-gray" data-g-copy="${esc(linkOf(g))}">Copy link</button><button class="btn btn-gray" data-g-cancel="${esc(g.id)}">Cancel</button></div>` : ''}</div>`).join('') || '<p class="muted">No gifts yet.</p>'}</div></section>`;
+    const out = $('[data-g-out]', host), val = (k) => $(`[data-g="${k}"]`, host).value;
+    const say = (t, cls = '') => { out.className = 'live-result' + (cls ? ' ' + cls : ''); out.textContent = t; };
+    const copy = async (text) => { try { await navigator.clipboard.writeText(text); toast('Link copied', 2000); } catch { say('Copy this link: ' + text); } };
+    $('[data-g-make]', host).addEventListener('click', async () => {
+      const lock = val('lockTo');
+      if (!val('to').trim() || !val('from').trim()) return say('Fill in To and From.', 'bad');
+      if (!lock) return say('Choose who can claim it: one reseller, or any reseller who has the link.', 'bad');
+      say('Making the link\u2026');
+      try {
+        const r = await guard('/gifts', { method: 'POST', body: { to: val('to'), from: val('from'), note: val('note'), credits: Number(val('credits')), look: val('look'), lockTo: lock === '*' ? '' : lock, days: Number(val('days')) } });
+        await adminGifts(host, isCurrent, resellers);
+        const o = $('[data-g-out]', host); if (o) { o.className = 'live-result good'; o.textContent = 'The gift is ready. Copy the link below and send it.'; }
+        copy(linkOf(r.gift));
+      } catch (e) { say(e.message || 'Could not make the gift.', 'bad'); }
+    });
+    $$('[data-g-copy]', host).forEach((b) => b.addEventListener('click', () => copy(b.dataset.gCopy)));
+    $$('[data-g-cancel]', host).forEach((b) => b.addEventListener('click', async () => {
+      if (!(await confirmAction('Cancel this gift?', 'The link stops working. Nothing was added to anyone.', 'Cancel the gift'))) return;
+      try { await guard(`/gifts/${b.dataset.gCancel}`, { method: 'DELETE' }); adminGifts(host, isCurrent, resellers); } catch (e) { say(e.message || 'Could not cancel it.', 'bad'); }
+    }));
+  }
+
   async function adminResellers(body, isCurrent) {
     if (!guardEnabled) return needGuard(body, 'Resellers');
     // The Admin PIN (guard 1.34.0): a 4-digit PIN in front of this tab, so another administrator can't open it.
@@ -9038,7 +9090,9 @@
           <label class="admin-field"><span>${pinState.set ? 'New PIN' : 'PIN'} (4 digits)</span><input type="password" class="st-note-input" data-pin-new inputmode="numeric" maxlength="4" autocomplete="off"></label></div>
         <div class="m-actions"><button class="btn btn-white" data-pin-save>${pinState.set ? 'Change PIN' : 'Set PIN'}</button>${pinState.set ? '<button class="btn btn-gray" data-pin-off>Remove PIN</button><button class="btn btn-gray" data-pin-lock>Lock now</button>' : ''}</div>
         <div class="live-result" data-pin-set-result></div></section>` : '';
+    setTimeout(() => { const h = $('[data-gifts]', body); if (h && isCurrent()) adminGifts(h, isCurrent, d.resellers); }, 0);
     body.innerHTML = `${pinCard}
+      <div data-gifts></div>
       <section class="admin-card" data-defaults><div class="spinner"></div></section>
       <div class="stat-grid">
         ${statTile('Resellers', d.resellers.length, `${d.resellers.filter((r) => r.status === 'active').length} active`)}

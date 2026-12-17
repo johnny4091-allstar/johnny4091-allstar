@@ -102,3 +102,10 @@
   [headers.values]
     X-Robots-Tag = "noindex, nofollow"
     Cache-Control = "no-store"
+
+# Gift links: one-time pages, never kept by a browser or shown in search.
+[[headers]]
+  for = "/gift/*"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"
+    Cache-Control = "no-store"

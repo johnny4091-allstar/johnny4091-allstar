@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.90.1';
+const VERSION = '1.91.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -343,7 +343,7 @@ function dangerIsUnlocked(token) {
   dangerUnlocked.set(k, Date.now() + DANGER_IDLE_MS);
   return true;
 }
-const PIN_LOCKED_PATH = /^\/(resellers(\/|$)|reseller-apps(\/|$)|credit-requests(\/|$)|limits(\/|$)|vod\/all$|remind-default$)/; // Resellers, credit requests, and the Users tab's data
+const PIN_LOCKED_PATH = /^\/(gifts(\/|$)|resellers(\/|$)|reseller-apps(\/|$)|credit-requests(\/|$)|limits(\/|$)|vod\/all$|remind-default$)/; // Resellers, credit requests, and the Users tab's data
 
 // ---------- Devices' app logs (guard 1.67.0) ----------
 // Each device sends its recent app log (errors, warnings and notable events) now and then, so an administrator can read any customer's log in
@@ -1706,6 +1706,33 @@ async function syncRequestsUsers(opts = {}) {
   } catch (e) {
     return finish({ ok: false, error: String((e && e.message) || e).slice(0, 160), imported: 0, already: 0, failed: 0, pending: 0 });
   } finally { requestsRunning = false; }
+}
+// ---------- Gift links (guard 1.91.0) ----------
+// The owner makes a gift of credits for a reseller in Admin, Resellers (behind the Admin PIN, so other administrators can't) and sends the link
+// (aurora-streaming.org/gift#CODE). The page shows an envelope with a note; the reseller types their reseller username and the credits are added.
+// One claim per link. Tries are limited per link and per internet address, so the page can't be used to guess usernames or codes.
+const GIFT_LOOKS = ['christmas', 'halloween', 'birthday', 'aurora'];
+const giftList = () => store.gifts || (store.gifts = []);
+const giftCode = () => { const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let c = ''; for (let i = 0; i < 12; i++) c += A[crypto.randomInt(A.length)]; return c.slice(0, 4) + '-' + c.slice(4, 8) + '-' + c.slice(8); };
+const giftFind = (code) => { const c = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); return c.length === 12 ? giftList().find((g) => g.code.replace(/-/g, '') === c) || null : null; };
+const giftState = (g) => (g.cancelled ? 'cancelled' : g.claimedAt ? 'claimed' : g.expires && g.expires < Date.now() ? 'expired' : 'ready');
+const giftAdmin = (g) => ({ id: g.id, code: g.code, to: g.to, from: g.from, note: g.note, credits: g.credits, look: g.look, lockTo: g.lockTo || '', lockName: g.lockTo ? ((resellerList()[g.lockTo] || {}).name || 'a removed reseller') : '', created: g.created, expires: g.expires, state: giftState(g), claimedBy: g.claimedName || '', claimedAt: g.claimedAt || 0, tries: g.tries || 0 });
+function giftClaim(g, username, ip) {
+  const st = giftState(g);
+  if (st !== 'ready') return { status: 410, error: st === 'claimed' ? 'This gift has already been claimed.' : st === 'expired' ? 'This gift has expired.' : 'This gift is no longer available.', state: st };
+  if ((g.tries || 0) >= 8 && Date.now() - (g.triedAt || 0) < 3600000) return { status: 429, error: 'Too many wrong tries on this gift. Try again in an hour.' };
+  const name = String(username || '').trim().toLowerCase();
+  const r = name ? Object.values(resellerList()).find((x) => String(x.userName || '').toLowerCase() === name) : null;
+  if (!r || (r.status && r.status !== 'active') || (g.lockTo && r.id !== g.lockTo)) {
+    g.tries = (Date.now() - (g.triedAt || 0) < 3600000 ? (g.tries || 0) : 0) + 1; g.triedAt = Date.now(); saveStore();
+    return { status: 400, error: "That username can't claim this gift. Check the spelling of your reseller username." }; // the same answer whatever the reason
+  }
+  creditEntry(r, g.credits, `Gift from ${g.from || 'Aurora'}`, g.by || 'gift', { gift: g.id });
+  g.claimedAt = Date.now(); g.claimedBy = r.id; g.claimedName = r.name || r.userName; g.claimedIp = String(ip || '').slice(0, 60);
+  recordAudit(g.claimedName, `Claimed a gift of ${g.credits} credits (${g.code})`);
+  queueAlert(`Gift claimed: ${g.claimedName} took ${g.credits} credits (gift to "${g.to}")`);
+  saveStore();
+  return { status: 200, ok: true, credits: g.credits, balance: r.credits };
 }
 // ---------- Remote Help (guard 1.89.0) ----------
 // A customer who is stuck opens Settings, Get help in the Aurora app and reads out a six-digit code. An administrator types it in Admin, Support
@@ -4649,6 +4676,23 @@ async function handle(req, res) {
     return send(res, 200, releasePublic(url.searchParams.get('app')));
   }
   // A reseller's free-trial link (guard 1.50.0). Public, so it is limited: the reseller's own daily trials, a few per internet address, one per email.
+  // Gift links, the public side (guard 1.91.0): what the envelope page shows, and claiming.
+  if (url.pathname === '/gift' && req.method === 'GET') {
+    if (overLimit('gift-info', ip, 60, 3600000)) return send(res, 429, { error: 'Too many tries. Please wait a while and try again.' });
+    const g = giftFind(url.searchParams.get('code'));
+    if (!g) return send(res, 200, { state: 'none' });
+    const st = giftState(g);
+    return send(res, 200, st === 'ready' ? { state: st, to: g.to, from: g.from, note: g.note, look: g.look, credits: g.credits } : { state: st, look: g.look });
+  }
+  if (url.pathname === '/gift/claim' && req.method === 'POST') {
+    if (overLimit('gift-claim', ip, 12, 3600000)) return send(res, 429, { error: 'Too many tries. Please wait an hour and try again.' });
+    let body;
+    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    const g = giftFind(body.code);
+    if (!g) return send(res, 404, { error: 'This gift link is not valid.' });
+    const out = giftClaim(g, body.username, ip);
+    return send(res, out.status, out.ok ? { ok: true, credits: out.credits } : { error: out.error, state: out.state });
+  }
   if (url.pathname === '/brand/info' && req.method === 'GET') {
     if (overLimit('brand-info', ip, 120, 3600000)) return send(res, 429, { error: 'Too many tries. Please wait a while and try again.' });
     const r = brandResellerByCode(url.searchParams.get('code'));
@@ -6770,6 +6814,37 @@ async function handle(req, res) {
   }
 
   // ----- Resellers (admin): add a reseller, change their details and plans, add or remove credits, see the ledger. -----
+  // Gift links (admin, behind the Admin PIN): list, make one, cancel one. Without a PIN set, nobody can make gifts.
+  if (url.pathname === '/gifts' || /^\/gifts\/[0-9a-f]{10}$/.test(url.pathname)) {
+    if (mod) return send(res, 403, { error: 'Gifts are for the owner.' });
+    if (!store.resellerPin) return send(res, 409, { error: 'Set the Admin PIN first (on this page), so only you can send gifts.', needPin: true });
+    if (url.pathname === '/gifts' && req.method === 'GET') return send(res, 200, { gifts: giftList().slice(0, 200).map(giftAdmin), looks: GIFT_LOOKS });
+    if (url.pathname === '/gifts' && req.method === 'POST') {
+      let b;
+      try { b = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+      const credits = Math.floor(Number(b.credits)), days = Math.floor(Number(b.days) || 30);
+      if (!(credits >= 1 && credits <= 1000)) return send(res, 400, { error: 'Credits must be between 1 and 1000.' });
+      if (!(days >= 1 && days <= 365)) return send(res, 400, { error: 'The link must last between 1 and 365 days.' });
+      const to = cleanText(b.to, 40), from = cleanText(b.from, 40), note = cleanText(b.note, 240);
+      if (!to || !from) return send(res, 400, { error: 'Fill in To and From.' });
+      const lockTo = String(b.lockTo || '');
+      if (lockTo && !resellerList()[lockTo]) return send(res, 400, { error: 'Pick a reseller that exists, or "Any reseller".' });
+      if (giftList().filter((g) => giftState(g) === 'ready').length >= 100) return send(res, 400, { error: 'There are already 100 gifts waiting. Cancel some first.' });
+      const g = { id: crypto.randomBytes(5).toString('hex'), code: giftCode(), to, from, note, credits, look: GIFT_LOOKS.includes(b.look) ? b.look : 'aurora', lockTo, created: Date.now(), expires: Date.now() + days * 86400000, by: auditBy };
+      store.gifts = [g, ...giftList()].slice(0, 500);
+      recordAudit(auditBy, `Made a gift of ${credits} credits for "${to}"${lockTo ? ` (only ${resellerList()[lockTo].name} can claim it)` : ' (any reseller can claim it)'}`);
+      saveStore();
+      return send(res, 200, { ok: true, gift: giftAdmin(g) });
+    }
+    const g = giftList().find((x) => x.id === url.pathname.slice(7));
+    if (!g) return send(res, 404, { error: 'No such gift' });
+    if (req.method === 'DELETE') {
+      if (g.claimedAt) return send(res, 400, { error: 'This gift was already claimed. Take the credits back on the reseller if you need to.' });
+      g.cancelled = true; recordAudit(auditBy, `Cancelled the gift for "${g.to}" (${g.credits} credits)`); saveStore();
+      return send(res, 200, { ok: true });
+    }
+    return send(res, 405, { error: 'Wrong method' });
+  }
   if (url.pathname === '/resellers' && req.method === 'GET') {
     for (const r of Object.values(resellerList())) if (!r.limited) { try { await limitResellerAccount(r.userId); r.limited = true; saveStore(); } catch { /* try again next time */ } }
     const list = Object.values(resellerList()).map(publicReseller);
