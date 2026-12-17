@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.89.0';
+const VERSION = '1.90.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -1715,6 +1715,24 @@ async function syncRequestsUsers(opts = {}) {
 const helpSessions = new Map(); // code -> session
 const HELP_CODE_MS = 10 * 60000, HELP_MAX_MS = 30 * 60000, HELP_QUIET_MS = 45000;
 const HELP_KEYS = new Set(['up', 'down', 'left', 'right', 'select', 'back', 'home', 'livetv', 'settings']);
+// Remote Help, Apps (guard 1.90.0): what support may install during a session. Only Aurora's own apps, from this project's releases:
+// the app refuses any other address, so a help session can never be used to put something else on a customer's device.
+const HELP_REPO_DL = () => `https://github.com/${cfg.updateRepo || 'johnny4091-allstar/johnny4091-allstar'}/releases/download/`;
+async function helpInstallTarget(id) {
+  if (id === 'lite') return { name: 'Aurora Lite', url: HELP_REPO_DL() + 'aurora-lite/Aurora-Lite.apk' };
+  if (id === 'lite5') return { name: 'Aurora Lite 5', url: HELP_REPO_DL() + 'aurora-lite5/Aurora-Lite5.apk' };
+  if (id === 'aurora') {
+    const rel = (await releaseBuilds()).find((r) => /^aurora-v/.test(r.tag_name) && (r.assets || []).some((a) => /\.apk$/i.test(a.name)));
+    const apk = rel && rel.assets.find((a) => /\.apk$/i.test(a.name));
+    if (apk && /^[\w.-]+$/.test(rel.tag_name) && /^[\w.() -]+\.apk$/i.test(apk.name)) return { name: rel.name || 'Aurora', url: HELP_REPO_DL() + rel.tag_name + '/' + encodeURIComponent(apk.name) };
+  }
+  return null;
+}
+function helpAppsClean(a) {
+  if (!a || typeof a !== 'object') return null;
+  const apps = (Array.isArray(a.apps) ? a.apps : []).slice(0, 150).map((x) => ({ pkg: String((x && x.pkg) || '').replace(/[^A-Za-z0-9_.]/g, '').slice(0, 200), name: cleanText(x && x.name, 60), size: Math.max(0, Number(x && x.size) || 0), self: !!(x && x.self) })).filter((x) => x.pkg);
+  return { total: Math.max(0, Number(a.total) || 0), free: Math.max(0, Number(a.free) || 0), apps, error: cleanText(a.error, 100) };
+}
 function helpSweep() {
   const now = Date.now();
   for (const [code, x] of helpSessions) {
@@ -1744,6 +1762,8 @@ function helpBeat(me, body) {
   x.seen = Date.now();
   if (Date.now() - x.created > HELP_MAX_MS) { helpEnd(x, 'the 30 minutes are up'); return { ended: true, why: x.why }; }
   if (x.helper && typeof body.jpeg === 'string' && body.jpeg.length < 500000 && /^[A-Za-z0-9+/=]+$/.test(body.jpeg)) { x.frame = body.jpeg; x.frameAt = Date.now(); x.page = cleanText(body.page, 60); }
+  if (x.helper && body.apps) { const a = helpAppsClean(body.apps); if (a) { x.apps = a; x.appsAt = Date.now(); } }
+  if (x.helper && body.event) { (x.events || (x.events = [])).unshift({ at: Date.now(), text: cleanText(body.event, 140) }); x.events.length = Math.min(x.events.length, 12); }
   const keys = x.keys.splice(0);
   return { ended: false, connected: !!x.helper, helper: x.helper ? 'Support' : '', keys, left: Math.max(0, Math.round((HELP_MAX_MS - (Date.now() - x.created)) / 1000)) };
 }
@@ -6534,11 +6554,24 @@ async function handle(req, res) {
     if (!x.helper) return send(res, 409, { error: 'Connect first.' });
     if (url.pathname === '/help/view' && req.method === 'GET') {
       const since = Number(url.searchParams.get('since')) || 0;
-      return send(res, 200, { ...who, ended: x.ended, why: x.why, at: x.frameAt, page: x.page || '', quiet: Math.round((Date.now() - x.seen) / 1000), jpeg: !x.ended && x.frame && x.frameAt > since ? x.frame : null });
+      return send(res, 200, { ...who, ended: x.ended, why: x.why, at: x.frameAt, page: x.page || '', quiet: Math.round((Date.now() - x.seen) / 1000), jpeg: !x.ended && x.frame && x.frameAt > since ? x.frame : null,
+        appsAt: x.appsAt || 0, apps: x.apps && (x.appsAt || 0) > (Number(url.searchParams.get('appsSince')) || 0) ? x.apps : null, events: x.events || [] });
     }
     if (url.pathname === '/help/key' && req.method === 'POST') {
       const key = String(b.key || '');
       if (key === 'say') { const text = cleanText(b.text, 160); if (text) x.keys.push({ say: text }); }
+      else if (key === 'apps') x.keys.push({ apps: true });
+      else if (key === 'uninstall') {
+        const pkg = String(b.pkg || ''), app = ((x.apps && x.apps.apps) || []).find((a) => a.pkg === pkg);
+        if (!app || app.self) return send(res, 400, { error: 'That app is not on the list. Press Refresh and try again.' });
+        x.keys.push({ uninstall: pkg, name: app.name });
+        recordAudit(x.helper, `Remote Help: asked ${x.name} to uninstall ${app.name || pkg}`);
+      } else if (key === 'install') {
+        let t = null; try { t = await helpInstallTarget(String(b.id || '')); } catch { /* GitHub did not answer */ }
+        if (!t) return send(res, 400, { error: "Couldn't find that app's download right now. Try again in a minute." });
+        x.keys.push({ install: t });
+        recordAudit(x.helper, `Remote Help: sent ${t.name} to ${x.name}'s device to install`);
+      }
       else if (HELP_KEYS.has(key)) { if (x.keys.length < 40) x.keys.push(key); }
       else return send(res, 400, { error: 'Unknown button.' });
       return send(res, 200, { ok: true });
