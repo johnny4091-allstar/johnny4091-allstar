@@ -720,6 +720,38 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Remote Help: the page drawn into a picture the old way (blank on devices that draw the page with the graphics chip, but all that older Android offers). */
+    private android.graphics.Bitmap drawnShot(int bw, int bh, float sc) {
+        try {
+            android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(bw, bh, android.graphics.Bitmap.Config.RGB_565);
+            android.graphics.Canvas c = new android.graphics.Canvas(bm);
+            c.scale(sc, sc);
+            webView.draw(c);
+            return bm;
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    /** Remote Help: turns the picture into a JPEG off the main thread and hands it to the page (window.auroraShot(id, base64 or "")). */
+    private void sendShot(String id, android.graphics.Bitmap shot, int quality) {
+        new Thread(() -> {
+            String b64 = "";
+            try {
+                if (shot != null) {
+                    ByteArrayOutputStream out = new ByteArrayOutputStream(60000);
+                    shot.compress(android.graphics.Bitmap.CompressFormat.JPEG, Math.max(20, Math.min(80, quality)), out);
+                    shot.recycle();
+                    b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+                }
+            } catch (Throwable ignored) {
+                b64 = "";
+            }
+            final String js = "window.auroraShot && window.auroraShot(" + JSONObject.quote(id) + ",\"" + b64 + "\")";
+            runOnUiThread(() -> webView.evaluateJavascript(js, null));
+        }, "aurora-shot").start();
+    }
+
     /** The size of an app's own files on disk (its APK and split APKs). Its data and cache are not counted: Android only tells those to an app the viewer gave special access. */
     private static long appSize(android.content.pm.ApplicationInfo ai) {
         long n = 0;
@@ -1002,35 +1034,28 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void captureScreen(String id, int maxWidth, int quality) {
             runOnUiThread(() -> {
-                android.graphics.Bitmap bm = null;
                 try {
                     int w = webView.getWidth(), h = webView.getHeight();
-                    if (w > 0 && h > 0) {
-                        float sc = Math.min(1f, Math.max(160, Math.min(1280, maxWidth)) / (float) w);
-                        bm = android.graphics.Bitmap.createBitmap(Math.max(1, Math.round(w * sc)), Math.max(1, Math.round(h * sc)), android.graphics.Bitmap.Config.RGB_565);
-                        android.graphics.Canvas c = new android.graphics.Canvas(bm);
-                        c.scale(sc, sc);
-                        webView.draw(c);
+                    if (w <= 0 || h <= 0) { sendShot(id, null, quality); return; }
+                    float sc = Math.min(1f, Math.max(160, Math.min(1280, maxWidth)) / (float) w);
+                    int bw = Math.max(1, Math.round(w * sc)), bh = Math.max(1, Math.round(h * sc));
+                    // The page is drawn by the graphics chip, and drawing such a view into a plain picture gives a blank one. Copying what
+                    // the window really shows (Android 8 and up) gives the true picture; older devices fall back to drawing the view.
+                    if (android.os.Build.VERSION.SDK_INT >= 26) {
+                        final android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(bw, bh, android.graphics.Bitmap.Config.ARGB_8888);
+                        int[] at = new int[2];
+                        webView.getLocationInWindow(at);
+                        android.graphics.Rect src = new android.graphics.Rect(at[0], at[1], at[0] + w, at[1] + h);
+                        android.view.PixelCopy.request(getWindow(), src, bm, result -> {
+                            if (result == android.view.PixelCopy.SUCCESS) sendShot(id, bm, quality);
+                            else { bm.recycle(); sendShot(id, drawnShot(bw, bh, sc), quality); }
+                        }, new android.os.Handler(android.os.Looper.getMainLooper()));
+                        return;
                     }
+                    sendShot(id, drawnShot(bw, bh, sc), quality);
                 } catch (Throwable e) {
-                    bm = null; // out of memory or a view that can't be drawn: no picture this time
+                    sendShot(id, null, quality); // out of memory or a window that can't be copied: no picture this time
                 }
-                final android.graphics.Bitmap shot = bm;
-                new Thread(() -> {
-                    String b64 = "";
-                    try {
-                        if (shot != null) {
-                            ByteArrayOutputStream out = new ByteArrayOutputStream(60000);
-                            shot.compress(android.graphics.Bitmap.CompressFormat.JPEG, Math.max(20, Math.min(80, quality)), out);
-                            shot.recycle();
-                            b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
-                        }
-                    } catch (Throwable ignored) {
-                        b64 = "";
-                    }
-                    final String js = "window.auroraShot && window.auroraShot(" + JSONObject.quote(id) + ",\"" + b64 + "\")";
-                    runOnUiThread(() -> webView.evaluateJavascript(js, null));
-                }, "aurora-shot").start();
             });
         }
 
