@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.86.2';
+const VERSION = '1.87.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -2917,6 +2917,25 @@ function activeByUser(sessions) {
   return byUser;
 }
 
+// Which of an account's active devices count toward its limit (guard 1.87.0): only the ones playing something. A TV left on the home
+// screen no longer takes a slot. Playing means: Emby says so (a film or show), Aurora's live player noted a channel on that device in the
+// last three minutes, or the account has Live TV open through the server (a browser: counted on its most recently used idle devices).
+// "limitCountsIdle": true in config.json brings back the old rule (every device active in the last few minutes counts).
+const stoppedAt = new Map(); // deviceId -> when it was last told it is over the limit
+const overLimitText = (limit) => `Access denied: this account can play on ${limit} ${limit === 1 ? 'device' : 'devices'} at once, and ${limit === 1 ? 'one is' : `${limit} are`} already playing. Stop on another device to watch here.`;
+function countedDevices(userId, devices) {
+  const all = [...(devices ? devices.values() : [])];
+  if (cfg.limitCountsIdle === true) return all;
+  const live = new Set();
+  for (const x of (connections.streams || [])) if (x.source === 'aurora' && x.userId === userId && x.deviceId) live.add(x.deviceId);
+  const out = all.filter((d) => d.playing || live.has(d.deviceId));
+  let viaServer = (relay.perUser.get(userId) || new Set()).size;
+  if (viaServer > 0) {
+    for (const d of all.filter((x) => !out.includes(x)).sort((a, b) => b.at - a.at)) { if (viaServer-- <= 0) break; out.push(d); }
+  }
+  return out;
+}
+
 async function signOutDevice(user, device, reason) {
   if (cfg.dryRun) { log('[dry run] would sign out', device.name, `(${device.client})`, 'from', user.Name, '-', reason); return; }
   for (const id of device.sessions) {
@@ -3021,20 +3040,40 @@ async function enforce(onlyUserId) {
     if (!devices) continue;
     for (const d of devices.values()) if (!seen[d.deviceId]) { seen[d.deviceId] = Date.now(); changed = true; }
     const limit = limitOf(user.Id);
-    if (devices.size <= limit) continue;
-    const ordered = [...devices.values()].sort((a, b) => (seen[a.deviceId] - seen[b.deviceId]) || (a.at - b.at));
+    const counted = countedDevices(user.Id, devices);
+    if (counted.length <= limit) continue;
+    const ordered = counted.sort((a, b) => (seen[a.deviceId] - seen[b.deviceId]) || (a.at - b.at));
     for (const d of ordered.slice(limit)) {
-      const reason = `This account is in use on more than ${limit} ${limit === 1 ? 'device' : 'devices'}. Sign out on another device to use this one.`;
-      try {
-        await signOutDevice(user, d, reason);
-        if (!cfg.dryRun) {
-          delete seen[d.deviceId];
-          recordAction({ type: 'signedOut', userId: user.Id, name: user.Name, device: d.name, client: d.client, why: `over the limit of ${limit}` });
-          queueAlert(`${user.Name}: signed out ${d.name}${d.client ? ` (${d.client})` : ''}, over the limit of ${limit}`);
-          changed = true;
-        }
-        actions++;
-      } catch (e) { log('Could not sign out', d.name, 'from', user.Name, '-', e.message); }
+      // Old rule (limitCountsIdle): sign the extra device out. New rule (1.87.0): nobody is signed out. The extra device's playback is
+      // stopped with the reason on screen (Emby's own apps obey that; Aurora's apps ask /check before they play and show "Access denied").
+      if (cfg.limitCountsIdle === true) {
+        const reason = `This account is in use on more than ${limit} ${limit === 1 ? 'device' : 'devices'}. Sign out on another device to use this one.`;
+        try {
+          await signOutDevice(user, d, reason);
+          if (!cfg.dryRun) {
+            delete seen[d.deviceId];
+            recordAction({ type: 'signedOut', userId: user.Id, name: user.Name, device: d.name, client: d.client, why: `over the limit of ${limit}` });
+            queueAlert(`${user.Name}: signed out ${d.name}${d.client ? ` (${d.client})` : ''}, over the limit of ${limit}`);
+            changed = true;
+          }
+          actions++;
+        } catch (e) { log('Could not sign out', d.name, 'from', user.Name, '-', e.message); }
+        continue;
+      }
+      const last = stoppedAt.get(d.deviceId) || 0;
+      if (Date.now() - last < 5 * 60000) continue; // told a moment ago: no message and alert every minute
+      stoppedAt.set(d.deviceId, Date.now());
+      if (stoppedAt.size > 5000) stoppedAt.delete(stoppedAt.keys().next().value);
+      const reason = overLimitText(limit);
+      if (cfg.dryRun) { log('[dry run] would stop playback on', d.name, 'for', user.Name); continue; }
+      for (const id of d.sessions) {
+        await emby('POST', `/Sessions/${encodeURIComponent(id)}/Message`, { body: { Header: 'Access denied', Text: reason, TimeoutMs: 15000 } }).catch(() => {});
+        if (d.playing) await emby('POST', `/Sessions/${encodeURIComponent(id)}/Playing/Stop`).catch(() => {});
+      }
+      recordAction({ type: 'stopped', userId: user.Id, name: user.Name, device: d.name, client: d.client, why: `playing on more than ${limit} devices` });
+      queueAlert(`${user.Name}: ${d.name}${d.client ? ` (${d.client})` : ''} is playing over the limit of ${limit} (not signed out)`);
+      log('Over the limit:', user.Name, '-', d.name, 'is playing beyond', limit);
+      actions++; changed = true;
     }
   }
   // Paused too long (guard 1.45.0): free the connection of a movie or TV show that has been paused for a long time.
@@ -3411,8 +3450,8 @@ async function countConnections({ users, sessions }) {
         const raw = prefs && prefs.CustomPrefs && prefs.CustomPrefs.config;
         data = raw ? JSON.parse(raw) : null;
       } catch { continue; }
-      for (const e of Object.values((data && data.devices) || {})) {
-        if (Date.now() - (e.at || 0) < LIVE_FRESH_MS) streams.push({ source: 'aurora', userId: id, user: names.get(id), device: e.device || '', channel: [e.num, e.name].filter(Boolean).join(' '), since: e.started || 0 });
+      for (const [devId, e] of Object.entries((data && data.devices) || {})) {
+        if (Date.now() - (e.at || 0) < LIVE_FRESH_MS) streams.push({ source: 'aurora', deviceId: devId, userId: id, user: names.get(id), device: e.device || '', channel: [e.num, e.name].filter(Boolean).join(' '), since: e.started || 0 });
       }
     }
   };
@@ -4059,14 +4098,22 @@ async function handle(req, res) {
     const deviceId = url.searchParams.get('deviceId') || '';
     const phase = url.searchParams.get('phase') === 'play' ? 'play' : 'signin';
     const devices = activeByUser(phase === 'play' ? await sessionsShared() : await emby('GET', '/Sessions')).get(me.Id) || new Map();
-    let others = [...devices.values()].filter((d) => d.deviceId !== deviceId);
-    if (phase === 'play') others = others.filter((d) => d.playing);
     const limit = limitOf(me.Id);
-    if (others.length >= limit) {
-      const n = others.length;
-      return send(res, 200, { allowed: false, reason: 'limit', message: phase === 'play'
-        ? `This account is already playing on ${n} other ${n === 1 ? 'device' : 'devices'}. Stop playback on another device to continue.`
-        : `This account is already in use on ${n} ${n === 1 ? 'device' : 'devices'}. Sign out on another device to continue.` });
+    if (cfg.limitCountsIdle === true) {
+      let others = [...devices.values()].filter((d) => d.deviceId !== deviceId);
+      if (phase === 'play') others = others.filter((d) => d.playing);
+      if (others.length >= limit) {
+        const n = others.length;
+        return send(res, 200, { allowed: false, reason: 'limit', message: phase === 'play'
+          ? `This account is already playing on ${n} other ${n === 1 ? 'device' : 'devices'}. Stop playback on another device to continue.`
+          : `This account is already in use on ${n} ${n === 1 ? 'device' : 'devices'}. Sign out on another device to continue.` });
+      }
+      return send(res, 200, { allowed: true });
+    }
+    // 1.87.0: signing in is never refused for the limit. Playing is, when the limit's worth of OTHER devices are already playing.
+    if (phase === 'play') {
+      const others = countedDevices(me.Id, devices).filter((d) => d.deviceId !== deviceId);
+      if (others.length >= limit) return send(res, 200, { allowed: false, reason: 'limit', limit, playing: others.map((d) => d.name), message: overLimitText(limit) + ` Playing now: ${others.map((d) => d.name).slice(0, 4).join(', ')}.` });
     }
     return send(res, 200, { allowed: true });
   }
@@ -6838,7 +6885,7 @@ async function handle(req, res) {
       if (!rec && !devs) continue;
       const limit = limitOf(u.Id), devices = devs ? [...devs.values()].sort((a, b) => b.at - a.at) : [];
       list.push({
-        userId: u.Id, name: u.Name, managed: !!rec, limit, activeDevices: devices.length, over: devices.length > limit,
+        userId: u.Id, name: u.Name, managed: !!rec, limit, activeDevices: devices.length, playingDevices: countedDevices(u.Id, devs).length, over: countedDevices(u.Id, devs).length > limit,
         disabled: !!u.Policy?.IsDisabled, expires: rec?.expires || null, expired: isExpired(rec),
         devices: devices.map((d) => ({ name: d.name, client: d.client, playing: d.playing, lastActive: new Date(d.at).toISOString() })),
       });
