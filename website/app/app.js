@@ -15649,8 +15649,23 @@
       location.hash = prev || '#/home';
       return true;
     }
+    // Nothing left to close: ask before leaving, so one Back too many doesn't throw you out of the app. The remote starts on
+    // "Stay", and Back again just closes the question. (An older app without exitApp leaves at once, as before.)
+    if (nativeApp?.exitApp && !$('#main').classList.contains('hidden')) { showExitQuestion(); return true; }
     return false;
   };
+  function showExitQuestion() {
+    const modal = $('#modal'), content = $('#modal-content');
+    modalToken++;
+    if (modal.classList.contains('hidden')) rememberFocus('modal');
+    content.innerHTML = `<div class="m-body notice-body"><h2>Exit Aurora?</h2><p class="overview">Do you really want to exit the app now?</p>
+      <div class="m-actions"><button class="btn btn-white" data-act="stay" data-autofocus>Stay</button>
+      <button class="btn btn-gray" data-act="exit">Exit</button></div></div>`;
+    modal.classList.remove('hidden');
+    $('[data-act="stay"]', content).addEventListener('click', closeModal);
+    $('[data-act="exit"]', content).addEventListener('click', () => { closeModal(); nativeApp.exitApp(); });
+    autoFocus($('[data-act="stay"]', content));
+  }
 
   // Called by the Android app for the remote's OK button and media keys.
   window.embyflixKey = (action) => handleKey(action, true);
