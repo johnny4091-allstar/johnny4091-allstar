@@ -404,12 +404,16 @@ The admin chooses which customers can browse and play the TV provider's movies a
 
 ## 1.87.0
 
-**The device limit counts only devices that are playing.** Before, any device that had talked to the server in the last five minutes took a slot, so a TV left on the home screen could get a third TV signed out while only two were being watched.
+**The device limit no longer signs anyone out. It counts only devices that are playing, and the extra one is told "Access denied".**
+
+Before, any device that had talked to the server in the last five minutes took a slot, and the newest one over the limit was signed out, so a TV left on the home screen could get a third TV signed out while only two were being watched.
 
 - A device counts when Emby says it is playing a film or show, when Aurora's live player noted a channel on it in the last three minutes, or when the account has Live TV open through the server (a browser).
-- Over the limit, the newest playing device is signed out, as before. An idle device is left alone, and no longer blocks a sign-in.
-- Live TV is seen up to a minute late (it is counted once a minute), so a third stream can run for about a minute before it is stopped.
-- `"limitCountsIdle": true` in `config.json` brings back the old rule.
+- Aurora's apps ask the Guard before anything plays (`GET /check?phase=play`). With the limit's worth of other devices already playing, the answer is no, and the app shows "Access denied" with the reason and which devices are playing.
+- Signing in is never refused for the limit.
+- Every minute, a device found playing beyond the limit gets the same message through Emby and its playback is stopped (Emby's own apps obey this; an Aurora app that slipped past the first check keeps playing until it starts something new). One alert per device per five minutes.
+- Live TV is seen up to a minute late.
+- `"limitCountsIdle": true` in `config.json` brings back the old rule (every active device counts, extras are signed out).
 - `GET /status/users` also gives `playingDevices`; `over` now follows it.
 
 ## 1.86.1

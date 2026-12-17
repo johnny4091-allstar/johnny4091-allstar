@@ -6448,12 +6448,13 @@
       return null;
     }
     if (r.allowed === false) {
-      return { message: r.reason === 'expired' && /\d{4}-\d{2}-\d{2}/.test(r.message)
+      return { limit: r.reason === 'limit', message: r.reason === 'expired' && /\d{4}-\d{2}-\d{2}/.test(r.message)
         ? r.message.replace(/\d{4}-\d{2}-\d{2}/, (d) => fmtDay(d)) : r.message };
     }
     // Channel surfing doesn't ask every time. Being allowed to sign in also means being allowed to play (playing
     // is only a part of what counts for signing in), so the first video after opening the app doesn't wait.
-    access.okUntil = Date.now() + (phase === 'play' ? 120000 : 30000);
+    // Signing in no longer says anything about playing (guard 1.87.0: the limit is on devices playing), so only a play answer is kept, briefly.
+    if (phase === 'play') access.okUntil = Date.now() + 20000;
     return null;
   }
 
@@ -6462,10 +6463,10 @@
     if (!guardEnabled) return start();
     // The message is a courtesy (the guard on the server enforces the limit), so it never holds a video up for
     // more than a moment: no answer in 1.5 s means "go ahead".
-    const blocked = await Promise.race([checkAccess(state.user, 'play'), new Promise((r) => setTimeout(() => r(null), 1500))]).catch(() => null);
+    const blocked = await Promise.race([checkAccess(state.user, 'play'), new Promise((r) => setTimeout(() => r(null), 3000))]).catch(() => null);
     if (!blocked) return start();
     appLog.add('info', 'Playback blocked: ' + blocked.message);
-    showNotice('Can\'t play right now', blocked.message);
+    showNotice(blocked.limit ? 'Access denied' : 'Can\'t play right now', blocked.message.replace(/^Access denied: /, '').replace(/^t/, 'T'));
   }
 
   // A plain message with an OK button.
