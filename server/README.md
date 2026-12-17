@@ -402,6 +402,10 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.86.2
+
+**Your own "what's new" for an app update.** When you press Send in Admin → Updates you can now write what customers read on the update screen, one change per line (up to 12). The box starts with the build notes so you can cut them down to your own words. `GET /release` hands the lines to the app, and you can change them later without sending again. With update control on and no lines written, the app shows only the notes of the build on offer, not of every build in between (customers were seeing "30 changes" for one or two).
+
 ## 1.86.1
 
 Safety fixes for the TV guide kept by the Guard (1.86.0): an error while the provider's guide is being downloaded can no longer reach the process as an unhandled error, a person can ask for it at most 40 times an hour, and no more than two different guides are fetched at the same time (a third asker is told to try again in a minute).
