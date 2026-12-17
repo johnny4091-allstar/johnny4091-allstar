@@ -3248,3 +3248,9 @@ html.kbd-nav .tm-guide .tm-group:focus small { color: rgba(4, 16, 31, .78) !impo
 
 .rh-apps { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); display: grid; gap: .6rem; }
 .rh-store { display: grid; gap: .35rem; margin: .4rem 0; } .rh-meter { height: .55rem; border-radius: 999px; background: var(--bg-3); overflow: hidden; } .rh-meter i { display: block; height: 100%; background: var(--accent-grad); }
+
+/* Admin → Resellers: Send a gift */
+.gift-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .2rem 1rem; margin-top: .6rem; } .gift-form .gift-wide { grid-column: 1 / -1; }
+.gift-form textarea { width: 100%; box-sizing: border-box; font: inherit; padding: .6rem .8rem; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .16); background: rgba(255, 255, 255, .06); color: #fff; resize: vertical; }
+.gift-form .admin-field input, .gift-form .admin-field select { max-width: none; width: 100%; }
+.gift-link { margin-top: .4rem; padding: .45rem .7rem; border-radius: 10px; border: 1px dashed var(--accent); font: 600 .82rem ui-monospace, monospace; word-break: break-all; user-select: all; }

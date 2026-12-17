@@ -402,6 +402,17 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.91.0
+
+**Gift links.** In Admin → Resellers, "Send a gift" makes a link (`aurora-streaming.org/gift#CODE`) to send to a reseller. They tap an animated envelope, read your note (To, From), press Continue to gift, and type their reseller username to claim the credits.
+
+- **Only the owner:** gifts are behind the Admin PIN, like the Resellers tab. With no PIN set, nobody can make gifts.
+- **One claim per link.** After that the page says it was already claimed. An unclaimed gift can be cancelled; a link expires after the days you choose (30 by default).
+- A gift can be locked to one reseller, or left open to any reseller account.
+- Wrong usernames get the same answer whatever the reason, with limits: 8 tries per gift an hour, 12 per internet address an hour.
+- The credits show in the reseller's credit history as "Gift from …". Making, cancelling and claiming go in the audit log, and a claim sends an alert.
+- Looks: Christmas, Halloween, Birthday, Aurora.
+
 ## 1.90.1
 
 Remote Help is quicker and lasts longer. Button presses no longer wait for the device's next picture (that took 5 to 6 seconds on a TV stick): the app keeps a request open (`POST /help/keys`) that is answered the moment support presses something. A help code now works for 30 minutes (was 10) and a session can last an hour (was 30 minutes).
