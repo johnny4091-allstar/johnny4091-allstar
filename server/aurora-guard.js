@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.87.0';
+const VERSION = '1.88.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -1707,6 +1707,70 @@ async function syncRequestsUsers(opts = {}) {
     return finish({ ok: false, error: String((e && e.message) || e).slice(0, 160), imported: 0, already: 0, failed: 0, pending: 0 });
   } finally { requestsRunning = false; }
 }
+// ---------- Telling customers where their requests stand (guard 1.88.0) ----------
+// Every ten minutes the guard reads the newest requests from Seerr and, when one changes, leaves a note in the asker's bell:
+// approved, ready to watch, partly ready, or can't be added. One that has been approved for a week and still isn't there gets a
+// "taking longer" note, and the admin gets an alert so they can decline it or chase it. Nothing is sent for what was already there the first time.
+const reqWatchState = () => store.reqWatch || (store.reqWatch = { started: 0, seen: {}, notes: [], titles: {} });
+const REQ_NOTE = {
+  approved: (t) => ({ level: 'info', title: `Your request was approved: ${t}`, text: 'We are getting it now. You will hear when it is ready.' }),
+  ready: (t) => ({ level: 'info', title: `Ready to watch: ${t}`, text: 'Your request has been added.' }),
+  partly: (t) => ({ level: 'info', title: `Partly ready: ${t}`, text: 'Some of it has been added. The rest is still on its way.' }),
+  declined: (t) => ({ level: 'warn', title: `We can't add this one: ${t}`, text: 'Sorry, we were not able to get your request.' }),
+  slow: (t) => ({ level: 'warn', title: `Still looking for: ${t}`, text: 'Your request is taking longer than usual. We have not forgotten it.' }),
+};
+// Pure: what to tell the asker when a request goes from prev to next ({r: request status, m: media status}). Null = nothing.
+function reqChange(prev, next) {
+  if (!prev) return null;
+  if (next.r === 3 && prev.r !== 3) return 'declined';
+  if (next.m === 5 && prev.m !== 5) return 'ready';
+  if (next.m === 4 && prev.m < 4) return 'partly';
+  if (next.r === 2 && prev.r === 1 && next.m < 4) return 'approved';
+  return null;
+}
+let reqWatchRunning = false;
+async function watchRequests() {
+  if (!cfg.requestsApiKey || cfg.requestUpdates === false || reqWatchRunning) return;
+  reqWatchRunning = true;
+  try {
+    const base = await requestsBaseUrl(); if (!base) return;
+    const st = reqWatchState(), first = !st.started, staleDays = Math.max(2, Number(cfg.requestsSlowDays) || 7);
+    const list = [];
+    for (let skip = 0; skip < (first ? 1000 : 200); skip += 100) {
+      const r = await seerrCall(base, 'GET', `/request?take=100&skip=${skip}&sort=modified`);
+      if (r.status < 200 || r.status >= 300) return;
+      let page = []; try { page = JSON.parse(r.text).results || []; } catch { /* none */ }
+      list.push(...page); if (page.length < 100) break;
+    }
+    const titleOf = async (q) => {
+      const tm = q.media && q.media.tmdbId, kind = q.type === 'tv' ? 'tv' : 'movie', key = kind + ':' + tm;
+      if (!tm) return 'your request';
+      if (st.titles[key]) return st.titles[key];
+      let name = '';
+      try { const r = await seerrCall(base, 'GET', `/${kind}/${tm}`); const j = JSON.parse(r.text); name = cleanText(j.title || j.name, 80); } catch { /* unnamed */ }
+      if (name) { st.titles[key] = name; const ks = Object.keys(st.titles); if (ks.length > 600) delete st.titles[ks[0]]; }
+      return name || 'your request';
+    };
+    let changed = false;
+    for (const q of list) {
+      const id = String(q.id), userId = String((q.requestedBy && q.requestedBy.jellyfinUserId) || '');
+      const next = { r: Number(q.status) || 0, m: Number(q.media && q.media.status) || 0 }, prev = st.seen[id];
+      let kind = first ? null : reqChange(prev || (Date.parse(q.createdAt || 0) > st.started ? { r: 1, m: 0 } : null), next);
+      const slow = !first && !kind && next.r === 2 && next.m < 4 && !(prev && prev.slow) && Date.now() - (Date.parse(q.createdAt || 0) || Date.now()) > staleDays * 86400000;
+      if (slow) kind = 'slow';
+      if (!prev || prev.r !== next.r || prev.m !== next.m || slow) { st.seen[id] = { ...next, slow: !!(slow || (prev && prev.slow)) }; changed = true; }
+      if (!kind || !userId) continue;
+      const title = await titleOf(q);
+      st.notes.unshift({ id: crypto.randomBytes(5).toString('hex'), req: id, userId, kind, title, at: Date.now() });
+      if (kind === 'slow') queueAlert(`Request waiting ${staleDays}+ days: "${title}" for ${cleanText(q.requestedBy && (q.requestedBy.displayName || q.requestedBy.jellyfinUsername), 40) || 'a customer'}. They were told it is taking longer. Decline it in Admin, Requests if it can't be found.`);
+    }
+    if (first) st.started = Date.now();
+    st.notes = st.notes.filter((n) => Date.now() - n.at < 30 * 86400000).slice(0, 400);
+    const ids = Object.keys(st.seen); if (ids.length > 3000) for (const k of ids.slice(0, ids.length - 3000)) delete st.seen[k];
+    if (changed || first) saveStore();
+  } catch (e) { log('Request updates:', String(e.message || e).slice(0, 120)); }
+  finally { reqWatchRunning = false; }
+}
 // A reseller account is for the panel only: nothing to watch, no Live TV, no downloads, even from other Emby apps.
 async function limitResellerAccount(userId) {
   const fresh = await emby('GET', `/Users/${userId}`);
@@ -1774,6 +1838,11 @@ async function inboxFor(me) {
     if (a.expires && a.expires < now) continue;
     if (!audienceOk(a, me.Id) && !(me.Policy?.IsAdministrator && !a.byReseller)) continue; // an administrator sees every announcement the provider sent, whoever it was for
     items.push({ id: 'ann:' + a.id, type: 'announcement', level: a.level, title: a.text, text: 'From your provider', at: a.at });
+  }
+  for (const n of ((store.reqWatch || {}).notes || [])) {
+    if (n.userId !== me.Id || now - n.at > 14 * 86400000 || !REQ_NOTE[n.kind]) continue;
+    const t = REQ_NOTE[n.kind](n.title);
+    items.push({ id: 'req:' + n.id, type: 'request', level: t.level, title: t.title, text: t.text, at: n.at, action: 'requests' });
   }
   const lt = liveTroubleNow();
   if (lt && !(store.users[me.Id]?.noLive || store.users[me.Id]?.noLiveRes)) items.push({ id: 'ann:live-' + lt.id, type: 'announcement', level: lt.level, title: lt.text, text: 'Live TV', at: lt.since });
@@ -7400,6 +7469,7 @@ function start() {
   setInterval(() => runSchedules().catch((e) => log('Scheduled changes failed:', e.message)), 60000).unref(); setTimeout(() => runSchedules().catch(() => {}), 20000).unref();
   try { noticeRulesChanged(); } catch (e) { log('Could not tell the resellers about the new rules:', e.message); }
   setTimeout(() => sweepIdleDevices().catch(() => {}), (Number(cfg.idleSweepStartSeconds) || 300) * 1000); setInterval(() => sweepIdleDevices().catch(() => {}), 6 * 3600000).unref();
+  setTimeout(() => watchRequests().catch(() => {}), 90000); setInterval(() => watchRequests().catch(() => {}), 10 * 60000).unref();
   setTimeout(() => syncAllImports().catch(() => {}), 120000); setInterval(() => syncAllImports().catch(() => {}), 6 * 3600000).unref();
   setTimeout(() => maybeSendSummary().catch(() => {}), 20000); setInterval(() => maybeSendSummary().catch(() => {}), 60000);
   setTimeout(() => syncRequestsUsers().catch(() => {}), 25000); setInterval(() => syncRequestsUsers().catch(() => {}), 2 * 60000).unref();

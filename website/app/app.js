@@ -9691,7 +9691,7 @@
     const now = Date.now();
     const local = (sportsPrefs.reminders || []).filter((r) => r.start > now && r.start < now + 36 * 3600000).map((r) => ({ id: 'rem:' + r.id, type: 'reminder', level: 'info', title: r.title, text: `Reminder · ${new Date(r.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${r.chan ? ' · ' + r.chan : ''}`, at: r.start, action: 'sports', unread: false }));
     const items = [...local, ...d.items].sort((a, b) => b.at - a.at);
-    const btn = (i) => ({ renew: '<button class="btn btn-white" data-act="renew">Ask for more time</button>', help: '<a class="btn btn-gray" href="#/help">Open</a>', browse: '<a class="btn btn-gray" href="#/movies">Browse</a>', sports: '<a class="btn btn-gray" href="#/livetv?tab=sports">Open Sports</a>' })[i.action] || '';
+    const btn = (i) => ({ renew: '<button class="btn btn-white" data-act="renew">Ask for more time</button>', help: '<a class="btn btn-gray" href="#/help">Open</a>', browse: '<a class="btn btn-gray" href="#/movies">Browse</a>', sports: '<a class="btn btn-gray" href="#/livetv?tab=sports">Open Sports</a>', requests: '<a class="btn btn-gray" href="#/requests">Open Requests</a>' })[i.action] || '';
     root.innerHTML = `${head}${items.length ? '' : '<p class="empty-msg">You are all caught up.</p>'}
       <div class="inbox-list">${items.map((i, k) => `<div class="inbox-item${i.unread ? ' unread' : ''}" data-i="${k}"><div class="inbox-ic">${inboxIcon(i)}</div>
         <div class="inbox-main"><strong>${esc(i.title)}</strong><div class="muted">${esc(i.text)}${i.type === 'plan' ? '' : ' · ' + esc(timeAgo(i.at))}</div>${i.action ? `<div class="m-actions">${btn(i)}</div>` : ''}</div>${i.unread ? '<span class="inbox-dot"></span>' : ''}</div>`).join('')}</div>
