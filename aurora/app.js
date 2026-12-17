@@ -4751,7 +4751,23 @@
     });
   }
   // The small player at the bottom of every page.
+  // While a station plays, the screen stays lit, like Live TV and films (it used to dim and switch off, or the TV's screensaver came on).
+  // The sleep timer and Pause let it go again. Android app: a window flag. Browsers: the screen wake lock, where there is one.
+  let radioAwake = false, radioLock = null;
+  function radioKeepAwake() {
+    const want = !!(radio.st && (radio.playing || radio.loading));
+    if (want === radioAwake) return;
+    radioAwake = want;
+    try {
+      if (nativeApp?.keepScreenOn) nativeApp.keepScreenOn(want);
+      else if (want && navigator.wakeLock?.request) navigator.wakeLock.request('screen').then((l) => { if (radioAwake) radioLock = l; else l.release().catch(() => {}); }).catch(() => {});
+      else if (!want && radioLock) { radioLock.release().catch(() => {}); radioLock = null; }
+    } catch { /* the screen just follows the device's own setting */ }
+  }
+  // A browser drops the wake lock when the tab is hidden: take it again when the tab is back and the radio is still on.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && radioAwake && !nativeApp?.keepScreenOn) { radioAwake = false; radioKeepAwake(); } });
   function paintRadio() {
+    radioKeepAwake();
     radioBeatSync();
     let mini = $('#radio-mini');
     if (!radio.st || kidsOn()) { mini?.remove(); $('#radio-full')?.remove(); radioMarkTiles(); paintRadioHero(); return; }
