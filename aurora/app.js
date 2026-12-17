@@ -7034,10 +7034,13 @@
       <div class="page-head"><h1>Settings</h1>
         <div class="service-status" data-service-status role="status"><span class="service-dot"></span><span>Aurora: Checking…</span></div></div>
       <section class="settings-section account-section" data-account><h2>My account</h2><div data-account-body><p class="setting-desc">Loading…</p></div></section>
+      ${(nativeApp?.captureScreen && guardEnabled) || inboxState.ok ? `<section class="settings-section"><h2>Support</h2>
+        ${nativeApp?.captureScreen && guardEnabled ? settingRow('Get help from support', 'Shows a code to read to the person helping you. They can then see Aurora on this device and press the buttons for you, until you press Back.', '<button class="btn btn-gray" data-remote-help>Get a help code</button>') : ''}
+        ${inboxState.ok ? settingRow('Send a message', 'Send a message to your provider with the details they need attached.', '<a class="btn btn-gray" href="#/help">Help &amp; support</a>') : ''}
+      </section>` : ''}
       ${state.isReseller ? `<section class="settings-section"><h2>Reseller</h2>${settingRow('Reseller panel', 'Your credits, your customers, and adding or renewing them.', '<a class="btn btn-gray" href="#/reseller">Open Reseller panel</a>')}</section>` : ''}
       ${dlSupported() && downloadsAllowed() ? `<section class="settings-section"><h2>Downloads</h2>${settingRow('Watch without internet', 'Movies and shows saved on this phone or tablet.', '<a class="btn btn-gray" href="#/downloads">Open Downloads</a>')}</section>` : ''}
-      ${inboxState.ok ? `<section class="settings-section"><h2>Help &amp; more</h2>
-        ${settingRow('Get help', 'Send a message to your provider with the details they need attached.', '<a class="btn btn-gray" href="#/help">Help &amp; support</a>')}
+      ${inboxState.ok ? `<section class="settings-section"><h2>More</h2>
         ${settingRow('Refer a friend', 'Share your code. You both get free days.', '<a class="btn btn-gray" href="#/refer">Refer a friend</a>')}
         ${settingRow('Your Aurora', 'What you watched this week.', '<a class="btn btn-gray" href="#/stats">See my week</a>')}
       </section>` : ''}
@@ -7112,7 +7115,6 @@
       <section class="settings-section">
         <h2>About</h2>
         ${settingRow('Clear cache', 'Removes temporary files (pictures, the TV guide, downloaded channel lists and update files). Your sign-in, settings, favorites and watch history stay.', '<div class="update-check"><span class="setting-value" data-cache-status></span><button class="btn btn-gray" data-clear-cache>Clear cache</button></div>')}
-        ${nativeApp?.captureScreen && guardEnabled ? settingRow('Get help from support', 'Shows a code to read to the person helping you. They can then see Aurora on this device and press the buttons for you, until you press Back.', '<button class="btn btn-gray" data-remote-help>Get a help code</button>') : ''}
         ${tourConfig() && tourSteps().length ? settingRow('Guided tour', 'A quick walk through the main screens of Aurora.', '<button class="btn btn-gray" data-replay-tour>Replay tour</button>') : ''}
         ${settingRow('Version', null, `<span class="setting-value">${esc(version)}</span>`)}
         ${settingRow('Signed in as', null, `<span class="setting-value">${esc(user?.Name || '')}</span>`)}
