@@ -3232,3 +3232,16 @@ html.kbd-nav .tm-guide .tm-group:focus small { color: rgba(4, 16, 31, .78) !impo
 /* Admin → Updates: your own "what's new" for an update */
 .uc-wn { display: grid; gap: .4rem; margin: .6rem 0; } .uc-wn textarea, .uc-say textarea { width: 100%; box-sizing: border-box; min-height: 7rem; font: inherit; font-size: .95rem; line-height: 1.45; padding: .7rem .8rem; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .16); background: rgba(255, 255, 255, .06); color: #fff; resize: vertical; }
 .uc-say { margin-top: .6rem; } .uc-say .uc-confirm { margin-top: .6rem; }
+
+/* Remote Help */
+#help-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 9000; display: flex; justify-content: space-between; gap: 1rem; padding: .35rem 1rem; background: #e5384f; color: #fff; font-weight: 700; font-size: .85rem; pointer-events: none; }
+.help-digits { display: flex; gap: .5rem; justify-content: center; margin: 1.2rem 0; } .help-digits b { width: 3.2rem; height: 4.2rem; display: grid; place-items: center; border-radius: 12px; background: var(--bg-3); border: 1px solid var(--line); font: 800 2.2rem var(--font-h, var(--font)); font-variant-numeric: tabular-nums; } .help-digits i { width: .8rem; }
+@media (max-width: 480px) { .help-digits b { width: 2.4rem; height: 3.2rem; font-size: 1.6rem; } }
+.rh-connect { display: flex; gap: .6rem; flex-wrap: wrap; margin: .8rem 0; } .rh-connect.hidden { display: none; }
+.rh-connect input { flex: 1 1 12rem; min-width: 0; max-width: 26rem; padding: .7rem .9rem; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .16); background: rgba(255, 255, 255, .06); color: #fff; font: inherit; font-size: 1.05rem; }
+.rh-who { margin: .6rem 0; display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+.rh-view { display: flex; gap: 1.2rem; flex-wrap: wrap; align-items: center; outline: none; border-radius: 14px; padding: .4rem; } .rh-view:focus { box-shadow: 0 0 0 2px var(--accent); }
+.rh-view img { flex: 1 1 320px; min-width: 0; max-width: 760px; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #05080f; border-radius: 12px; border: 1px solid var(--line); } .rh-view img.wait { opacity: .5; }
+.rh-pad { display: grid; grid-template-columns: repeat(3, 3.2rem); grid-auto-rows: 3.2rem; gap: .4rem; }
+.rh-pad button { border-radius: 12px; border: 1px solid var(--line); background: var(--bg-3); color: #fff; font-size: 1.1rem; font-weight: 700; cursor: pointer; } .rh-pad button:hover { background: var(--line-2, var(--line)); }
+.rh-pad .ok { border-radius: 50%; background: var(--accent-grad); color: #04101f; border-color: transparent; } .rh-pad .w { grid-column: span 3; font-size: .9rem; }

@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.88.0';
+const VERSION = '1.89.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -1706,6 +1706,46 @@ async function syncRequestsUsers(opts = {}) {
   } catch (e) {
     return finish({ ok: false, error: String((e && e.message) || e).slice(0, 160), imported: 0, already: 0, failed: 0, pending: 0 });
   } finally { requestsRunning = false; }
+}
+// ---------- Remote Help (guard 1.89.0) ----------
+// A customer who is stuck opens Settings, Get help in the Aurora app and reads out a six-digit code. An administrator types it in Admin, Support
+// and then sees pictures of that Aurora app (about one a second, sent by the app) and presses its remote: the key presses wait here until the app
+// asks for them. Only the Aurora app is seen and steered, never the rest of the device. Nothing is kept: sessions live in memory, a code works for
+// ten minutes until someone connects, a session ends after 30 minutes or 45 seconds of silence from the app, and either side can end it at once.
+const helpSessions = new Map(); // code -> session
+const HELP_CODE_MS = 10 * 60000, HELP_MAX_MS = 30 * 60000, HELP_QUIET_MS = 45000;
+const HELP_KEYS = new Set(['up', 'down', 'left', 'right', 'select', 'back', 'home', 'livetv', 'settings']);
+function helpSweep() {
+  const now = Date.now();
+  for (const [code, x] of helpSessions) {
+    const dead = x.ended || now - x.created > HELP_MAX_MS || (!x.helper && now - x.created > HELP_CODE_MS) || now - x.seen > HELP_QUIET_MS;
+    if (dead && (now - (x.endedAt || x.seen) > 20000 || !x.ended)) { if (!x.ended) helpEnd(x, 'timed out'); if (now - x.endedAt > 20000) helpSessions.delete(code); }
+  }
+}
+function helpEnd(x, why) {
+  if (x.ended) return;
+  x.ended = true; x.endedAt = Date.now(); x.why = why; x.frame = null; x.keys = [];
+  if (x.helper) recordAudit(x.helper, `Remote Help with ${x.name} ended after ${Math.max(1, Math.round((x.endedAt - x.joined) / 60000))} min (${why})`);
+}
+function helpStart(me, body) {
+  helpSweep();
+  for (const [code, x] of helpSessions) if (x.userId === me.Id && x.deviceId === String(body.deviceId || '')) { helpEnd(x, 'started again'); helpSessions.delete(code); }
+  if (helpSessions.size >= 200) return null;
+  let code; do { code = String(crypto.randomInt(100000, 1000000)); } while (helpSessions.has(code));
+  const now = Date.now();
+  helpSessions.set(code, { code, userId: me.Id, name: me.Name, deviceId: cleanText(body.deviceId, 80), device: cleanText(body.device, 60), app: cleanText(body.app, 24), created: now, seen: now, helper: '', joined: 0, frame: null, frameAt: 0, keys: [], ended: false, endedAt: 0, why: '' });
+  return helpSessions.get(code);
+}
+// The customer's app: one call a second while a session is on. It hands over the newest picture and takes the key presses that are waiting.
+function helpBeat(me, body) {
+  const x = helpSessions.get(String(body.code || ''));
+  if (!x || x.userId !== me.Id) return { ended: true, why: 'gone' };
+  if (x.ended) return { ended: true, why: x.why };
+  x.seen = Date.now();
+  if (Date.now() - x.created > HELP_MAX_MS) { helpEnd(x, 'the 30 minutes are up'); return { ended: true, why: x.why }; }
+  if (x.helper && typeof body.jpeg === 'string' && body.jpeg.length < 500000 && /^[A-Za-z0-9+/=]+$/.test(body.jpeg)) { x.frame = body.jpeg; x.frameAt = Date.now(); x.page = cleanText(body.page, 60); }
+  const keys = x.keys.splice(0);
+  return { ended: false, connected: !!x.helper, helper: x.helper ? 'Support' : '', keys, left: Math.max(0, Math.round((HELP_MAX_MS - (Date.now() - x.created)) / 1000)) };
 }
 // ---------- Telling customers where their requests stand (guard 1.88.0) ----------
 // Every ten minutes the guard reads the newest requests from Seerr and, when one changes, leaves a note in the asker's bell:
@@ -6008,6 +6048,22 @@ async function handle(req, res) {
 
   // A device sends its recent app log (guard 1.67.0).
   // A channel that would not play (guard 1.85.0): the apps send its name so the guard can warn everyone when several people hit the same one.
+  // Remote Help, the customer's side (guard 1.89.0): start (get a code), beat (send a picture, take key presses), stop.
+  if (/^\/help\/(start|beat|stop)$/.test(url.pathname) && req.method === 'POST') {
+    const me = await userOfToken(token, url.searchParams.get('userId'));
+    if (!me) return send(res, 401, { error: 'Not signed in' });
+    if (cfg.remoteHelp === false) return send(res, 404, { error: 'Remote Help is switched off on this server.' });
+    let body;
+    try { body = await readBody(req, 700 * 1024); } catch (e) { return send(res, 400, { error: e.message }); }
+    if (url.pathname === '/help/start') {
+      if (overLimit('help-start', me.Id, 12, 3600000)) return send(res, 429, { error: 'Too many help codes in an hour. Try again later.' });
+      const x = helpStart(me, body);
+      if (!x) return send(res, 503, { error: 'Support is busy right now. Try again in a few minutes.' });
+      return send(res, 200, { code: x.code, minutes: HELP_CODE_MS / 60000 });
+    }
+    if (url.pathname === '/help/stop') { const x = helpSessions.get(String(body.code || '')); if (x && x.userId === me.Id) helpEnd(x, 'the customer stopped it'); return send(res, 200, { ok: true }); }
+    return send(res, 200, helpBeat(me, body));
+  }
   if (url.pathname === '/live-fail' && req.method === 'POST') {
     const me = await userOfToken(token, url.searchParams.get('userId'));
     if (!me) return send(res, 401, { error: 'Not signed in' });
@@ -6457,6 +6513,38 @@ async function handle(req, res) {
   // Update control (guard 1.83.0): the admin picks the build customers are offered.
   if (url.pathname === '/release/builds' && req.method === 'GET') {
     try { return send(res, 200, { releases: await releaseBuilds() }); } catch (e) { return send(res, 502, { error: String(e.message || e).slice(0, 100) }); }
+  }
+  // Remote Help, the administrator's side (guard 1.89.0).
+  if (/^\/help\/(connect|view|key|end)$/.test(url.pathname)) {
+    if (mod) return send(res, 403, { error: 'Remote Help is for administrators.' });
+    if (cfg.remoteHelp === false) return send(res, 404, { error: 'Remote Help is switched off ("remoteHelp": false in config.json).' });
+    helpSweep();
+    let b = {};
+    if (req.method === 'POST') { try { b = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); } }
+    const code = String(b.code || url.searchParams.get('code') || '').replace(/\D/g, '');
+    if (url.pathname === '/help/connect' && req.method === 'POST' && overLimit('help-connect', auditBy || 'admin', 30, 600000)) return send(res, 429, { error: 'Too many tries. Wait a few minutes.' });
+    const x = helpSessions.get(code);
+    if (!x || (x.ended && url.pathname !== '/help/view')) return send(res, 404, { error: 'That code is not in use. Ask the customer to open Settings, Get help again and read the new code.' });
+    const who = { name: x.name, device: x.device, app: x.app };
+    if (url.pathname === '/help/connect' && req.method === 'POST') {
+      if (x.helper && x.helper !== (auditBy || 'Admin')) return send(res, 409, { error: `${x.helper} is already helping this customer.` });
+      if (!x.helper) { x.helper = auditBy || 'Admin'; x.joined = Date.now(); recordAudit(x.helper, `Started Remote Help with ${x.name} (${x.device || 'device'})`); }
+      return send(res, 200, { ok: true, ...who });
+    }
+    if (!x.helper) return send(res, 409, { error: 'Connect first.' });
+    if (url.pathname === '/help/view' && req.method === 'GET') {
+      const since = Number(url.searchParams.get('since')) || 0;
+      return send(res, 200, { ...who, ended: x.ended, why: x.why, at: x.frameAt, page: x.page || '', quiet: Math.round((Date.now() - x.seen) / 1000), jpeg: !x.ended && x.frame && x.frameAt > since ? x.frame : null });
+    }
+    if (url.pathname === '/help/key' && req.method === 'POST') {
+      const key = String(b.key || '');
+      if (key === 'say') { const text = cleanText(b.text, 160); if (text) x.keys.push({ say: text }); }
+      else if (HELP_KEYS.has(key)) { if (x.keys.length < 40) x.keys.push(key); }
+      else return send(res, 400, { error: 'Unknown button.' });
+      return send(res, 200, { ok: true });
+    }
+    if (url.pathname === '/help/end' && req.method === 'POST') { helpEnd(x, 'support ended it'); return send(res, 200, { ok: true }); }
+    return send(res, 405, { error: 'Wrong method' });
   }
   if (url.pathname === '/release/admin' && req.method === 'GET') return send(res, 200, releaseState());
   if (url.pathname === '/release' && req.method === 'PUT') {

@@ -7112,6 +7112,7 @@
       <section class="settings-section">
         <h2>About</h2>
         ${settingRow('Clear cache', 'Removes temporary files (pictures, the TV guide, downloaded channel lists and update files). Your sign-in, settings, favorites and watch history stay.', '<div class="update-check"><span class="setting-value" data-cache-status></span><button class="btn btn-gray" data-clear-cache>Clear cache</button></div>')}
+        ${nativeApp?.captureScreen && guardEnabled ? settingRow('Get help from support', 'Shows a code to read to the person helping you. They can then see Aurora on this device and press the buttons for you, until you press Back.', '<button class="btn btn-gray" data-remote-help>Get a help code</button>') : ''}
         ${tourConfig() && tourSteps().length ? settingRow('Guided tour', 'A quick walk through the main screens of Aurora.', '<button class="btn btn-gray" data-replay-tour>Replay tour</button>') : ''}
         ${settingRow('Version', null, `<span class="setting-value">${esc(version)}</span>`)}
         ${settingRow('Signed in as', null, `<span class="setting-value">${esc(user?.Name || '')}</span>`)}
@@ -7177,6 +7178,7 @@
       if (isCurrent()) renderSettings(page, isCurrent);
     });
     $('[data-replay-tour]', page)?.addEventListener('click', () => tourStart());
+    $('[data-remote-help]', page)?.addEventListener('click', () => helpStart());
     $('[data-clear-cache]', page)?.addEventListener('click', async (e) => {
       e.target.disabled = true;
       const freed = await clearAppCache();
@@ -9880,12 +9882,63 @@
     $$('[data-a]', body).forEach((el) => $('[data-rm]', el).addEventListener('click', async () => { try { await guard(`/announcements/${encodeURIComponent(el.dataset.a)}`, { method: 'DELETE' }); toast('Removed', 1500); refreshInbox(); if (isCurrent()) adminAnnounce(body, isCurrent); } catch (e) { toast(e.message, 4000); } }));
   }
 
+  // Admin → Support: Remote Help. Type the customer's code, see their Aurora screen, press their remote.
+  function adminRemoteHelp(host, isCurrent) {
+    host.innerHTML = `<section class="admin-card rh"><h2>Remote Help <small>See a customer's Aurora screen and press their remote</small></h2>
+      <p class="muted">The customer opens Settings in the Aurora app (Android, Android TV, Fire TV), chooses Get help from support and reads you the six-digit code.</p>
+      <div class="rh-connect"><input type="text" inputmode="numeric" maxlength="7" placeholder="Code, like 502 742" data-rh-code aria-label="Help code"><button class="btn btn-red" data-rh-go>Connect</button></div>
+      <div class="live-result" data-rh-out></div><div data-rh-live></div></section>`;
+    const out = $('[data-rh-out]', host), liveBox = $('[data-rh-live]', host), codeEl = $('[data-rh-code]', host);
+    const say = (t, cls = '') => { out.className = 'live-result' + (cls ? ' ' + cls : ''); out.textContent = t; };
+    let code = '', timer = 0, since = 0, started = 0;
+    const end = (msg, cls = '') => { clearInterval(timer); timer = 0; code = ''; liveBox.innerHTML = ''; $('.rh-connect', host).classList.remove('hidden'); if (msg) say(msg, cls); };
+    const send = (key, text) => guard('/help/key', { method: 'POST', body: { code, key, text } }).catch((e) => { if (e.status === 404) end('The session has ended.'); });
+    const poll = async () => {
+      if (!isCurrent() || !host.isConnected) { clearInterval(timer); if (code) guard('/help/end', { method: 'POST', body: { code } }).catch(() => {}); return; }
+      let v;
+      try { v = await guard('/help/view', { params: { code, since } }); } catch (e) { if (e.status === 404) end('The session has ended.'); return; }
+      if (!code) return;
+      if (v.ended) return end(v.why === 'the customer stopped it' ? 'The customer stopped the session.' : v.why === 'timed out' ? "The session ended: the customer's app stopped answering." : 'The session has ended.');
+      if (v.jpeg) { since = v.at; const img = $('[data-rh-img]', liveBox); img.src = 'data:image/jpeg;base64,' + v.jpeg; img.classList.remove('wait'); }
+      const sec = Math.floor((Date.now() - started) / 1000);
+      $('[data-rh-state]', liveBox).textContent = (v.quiet > 6 ? `No picture for ${v.quiet} s (the app may be playing a video full screen, or lost its connection)` : `Live \u00b7 ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`) + (v.page ? ' \u00b7 ' + v.page : '');
+    };
+    $('[data-rh-go]', host).addEventListener('click', async () => {
+      const c = codeEl.value.replace(/\D/g, '');
+      if (c.length !== 6) return say('Type the six digits the customer reads to you.', 'bad');
+      say('Connecting\u2026');
+      let r;
+      try { r = await guard('/help/connect', { method: 'POST', body: { code: c } }); } catch (e) { return say(e.status === 404 && !/code/i.test(e.message || '') ? 'Update Aurora Guard to 1.89.0 to use Remote Help.' : (e.message || 'Could not connect.'), 'bad'); }
+      code = c; since = 0; started = Date.now(); codeEl.value = '';
+      say(''); $('.rh-connect', host).classList.add('hidden');
+      liveBox.innerHTML = `<div class="rh-who"><strong>${esc(r.name || 'Customer')}</strong> <span class="muted">${esc([r.device, r.app ? 'app ' + r.app : ''].filter(Boolean).join(' \u00b7 '))}</span> <span class="pill live" data-rh-state>Connecting\u2026</span></div>
+        <div class="rh-view" tabindex="0" data-rh-keys><img class="wait" data-rh-img alt="The customer's Aurora screen">
+          <div class="rh-pad"><span></span><button data-k="up" aria-label="Up">\u25b2</button><span></span><button data-k="left" aria-label="Left">\u25c0</button><button class="ok" data-k="select">OK</button><button data-k="right" aria-label="Right">\u25b6</button><span></span><button data-k="down" aria-label="Down">\u25bc</button><span></span>
+            <button class="w" data-k="back">Back</button></div></div>
+        <div class="m-actions"><button class="btn btn-gray" data-k="home">Home</button><button class="btn btn-gray" data-k="livetv">Open Live TV</button><button class="btn btn-gray" data-k="settings">Open Settings</button><button class="btn btn-red" data-rh-end>End session</button></div>
+        <div class="rh-connect"><input type="text" maxlength="160" placeholder="Message to show on their screen" data-rh-say><button class="btn btn-gray" data-rh-saygo>Send</button></div>
+        <p class="muted">Click the picture area, then your keyboard works too: arrows, Enter for OK, Esc or Backspace for Back. The picture updates about once a second and stops while a video plays full screen.</p>`;
+      $$('[data-k]', liveBox).forEach((b) => b.addEventListener('click', () => send(b.dataset.k)));
+      $('[data-rh-end]', liveBox).addEventListener('click', () => { guard('/help/end', { method: 'POST', body: { code } }).catch(() => {}); end('You ended the session.', 'good'); });
+      const sayEl = $('[data-rh-say]', liveBox), sayGo = () => { const t = sayEl.value.trim(); if (t) { send('say', t); sayEl.value = ''; } };
+      $('[data-rh-saygo]', liveBox).addEventListener('click', sayGo);
+      sayEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); sayGo(); } });
+      $('[data-rh-keys]', liveBox).addEventListener('keydown', (e) => {
+        const k = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'select', Escape: 'back', Backspace: 'back' }[e.key];
+        if (k && e.target.tagName !== 'BUTTON') { e.preventDefault(); e.stopPropagation(); send(k); }
+      });
+      clearInterval(timer); timer = setInterval(poll, 1000); poll();
+    });
+    codeEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('[data-rh-go]', host).click(); });
+  }
+
   async function adminSupport(body, isCurrent) {
     if (!guardEnabled) return needGuard(body, 'Support');
     let d;
     try { d = await guard('/support'); } catch (e) { if (isCurrent()) body.innerHTML = `<section class="admin-card"><h2>Support</h2><p class="live-result bad">${guardTooOld(e, 'Support')}</p></section>`; return; }
     if (!isCurrent()) return;
     const tickets = [...d.tickets].sort((a, b) => (a.status === 'open' ? 0 : 1) - (b.status === 'open' ? 0 : 1) || b.updated - a.updated);
+    if (isAdmin()) setTimeout(() => { if (isCurrent() && !$('.rh', body)) { const h = document.createElement('div'); body.prepend(h); adminRemoteHelp(h, isCurrent); } }, 0);
     const diag = (g) => g ? Object.entries({ App: g.app, Device: g.device, Connection: g.connection, Playing: g.playing, 'Speed test': g.speed, 'Last status check': g.status, 'Recent problems': g.errors }).filter(([, v]) => v).map(([k, v]) => `<div><strong>${k}:</strong> ${esc(v)}</div>`).join('') : '';
     body.innerHTML = `<section class="admin-card"><h2>Support <small>Messages customers sent with Get help</small></h2><div class="admin-list">${tickets.map((t) => `<div class="admin-row support-row" data-t="${esc(t.id)}"><div class="admin-row-main">
         <strong>${esc(t.name)}</strong> <span class="pill${t.status === 'open' ? ' warn' : ''}">${t.status === 'open' ? 'Open' : 'Solved'}</span>${t.reseller ? ` <span class="muted">via ${esc(t.reseller)}</span>` : ''}
@@ -15614,10 +15667,87 @@
     }
   }
 
+  // ---------- Remote Help, the customer's side (guard 1.89.0) ----------
+  // Settings → Get help shows a six-digit code. When the support person types it in, this app sends them a small picture of its own screen
+  // about once a second and presses the buttons they press. A red bar stays on top the whole time, and Back ends it.
+  const help = { code: '', on: false, connected: false, timer: 0, busy: false, fails: 0, shots: new Map(), seq: 0, remote: false, tick: 0 };
+  window.auroraShot = (id, b64) => { const d = help.shots.get(id); if (d) { help.shots.delete(id); d(b64 || ''); } };
+  const helpShot = () => new Promise((res) => {
+    if (!nativeApp?.captureScreen) return res('');
+    const id = 's' + (++help.seq);
+    help.shots.set(id, res);
+    setTimeout(() => { if (help.shots.delete(id)) res(''); }, 2500);
+    try { nativeApp.captureScreen(id, nav.tv ? 640 : 420, 45); } catch { help.shots.delete(id); res(''); }
+  });
+  const helpCodeShowing = () => !$('#modal').classList.contains('hidden') && !!$('#modal .help-code'); // closing a pop-up only hides it
+  function helpBar(on) {
+    let bar = $('#help-bar');
+    if (!on) { bar?.remove(); return; }
+    if (!bar) { bar = document.createElement('div'); bar.id = 'help-bar'; bar.setAttribute('role', 'status'); document.body.appendChild(bar); }
+    bar.innerHTML = '<span>\u25cf Support is viewing and controlling Aurora</span><span>Press Back to stop</span>';
+  }
+  function helpStop(tell = true, why = '') {
+    if (!help.on) return;
+    const code = help.code;
+    clearInterval(help.timer);
+    help.on = false; help.connected = false; help.code = '';
+    helpBar(false);
+    if (helpCodeShowing()) closeModal();
+    if (tell) guard('/help/stop', { method: 'POST', params: { userId: state.userId }, body: { code } }).catch(() => {});
+    toast(why === 'support ended it' ? 'Support ended the help session' : why === 'the 30 minutes are up' ? 'The help session ended (30 minutes)' : 'Remote Help has stopped', 4000);
+  }
+  function helpKey(k) {
+    if (k && k.say) { toast('Support: ' + String(k.say), 9000); return; }
+    if (k === 'home') { closeModal(); location.hash = '#/home'; return; }
+    if (k === 'livetv') { closeModal(); location.hash = '#/livetv'; return; }
+    if (k === 'settings') { closeModal(); location.hash = '#/settings'; return; }
+    help.remote = true;
+    try { enableNav(); handleKey(k, true); } catch (e) { console.warn('Remote Help key', e); } finally { help.remote = false; }
+  }
+  async function helpBeat() {
+    if (!help.on || help.busy) return;
+    // Waiting for support to connect: ask every other second, and stop if the code was closed.
+    if (!help.connected) { if (!helpCodeShowing()) return helpStop(true); if (++help.tick % 2) return; }
+    help.busy = true;
+    try {
+      const jpeg = help.connected ? await helpShot() : '';
+      if (!help.on) return;
+      const r = await guard('/help/beat', { method: 'POST', params: { userId: state.userId }, body: { code: help.code, jpeg, page: (location.hash || '').slice(0, 60) } });
+      help.fails = 0;
+      if (!help.on) return;
+      if (r.ended) return helpStop(false, r.why);
+      if (r.connected && !help.connected) { help.connected = true; closeModal(); helpBar(true); toast('Support is connected and can see Aurora', 4000); }
+      for (const k of r.keys || []) helpKey(k);
+    } catch (e) { if (++help.fails > 25) helpStop(false); }
+    finally { help.busy = false; }
+  }
+  async function helpStart() {
+    if (help.on) return;
+    let r;
+    try { r = await guard('/help/start', { method: 'POST', params: { userId: state.userId }, body: { deviceId: state.deviceId, device: deviceLabel(), app: nativeApp?.getVersionName?.() || 'web' } }); }
+    catch (e) { showNotice('Remote Help', e.status === 404 ? "Remote Help isn't available on this server yet." : "Couldn't get a help code: " + (e.message || 'no answer') + '. Check your internet and try again.'); return; }
+    help.code = String(r.code); help.on = true; help.connected = false; help.fails = 0; help.tick = 0;
+    const modal = $('#modal'), content = $('#modal-content');
+    modalToken++;
+    if (modal.classList.contains('hidden')) rememberFocus('modal');
+    content.innerHTML = `<div class="m-body notice-body help-code"><h2>Get help from support</h2>
+      <p class="overview">Read this code to the person helping you. They will be able to see Aurora on this device and press the buttons for you. They can't see anything outside Aurora.</p>
+      <div class="help-digits" aria-label="Help code ${esc(help.code)}">${help.code.split('').map((d, i) => `<b>${esc(d)}</b>${i === 2 ? '<i></i>' : ''}`).join('')}</div>
+      <p class="muted">The code works for ${Number(r.minutes) || 10} minutes. Waiting for support to connect\u2026</p>
+      <div class="m-actions"><button class="btn btn-white" data-act="stop" data-autofocus>Stop sharing</button></div></div>`;
+    modal.classList.remove('hidden');
+    $('[data-act="stop"]', content).addEventListener('click', () => helpStop(true));
+    autoFocus($('[data-act="stop"]', content));
+    clearInterval(help.timer);
+    help.timer = setInterval(helpBeat, 1000);
+  }
+
   // ---------- Android app bridge ----------
   // Called by the Android back button. Returns true when the app handled it.
   const navTrail = []; let navLast = '', navBack = false;
   window.embyflixBack = () => {
+    // The viewer's own Back ends a Remote Help session at once (the support person's Back, sent through helpKey, goes on as a normal Back).
+    if (help.on && help.connected && !help.remote) { helpStop(true); return true; }
     if (ownKbOpen()) { closeOwnKb(true); return true; }
     if (tour) { tourEnd('skip'); return true; }
     // Leaving a text box that the remote can't otherwise get out of (Settings → Write a note on a TV).
