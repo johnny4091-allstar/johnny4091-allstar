@@ -7678,7 +7678,8 @@
     let users, events;
     try { users = await api('/Users'); events = await playProblems(users, days); } catch (e) { if (isCurrent()) body.innerHTML = `<p class="empty-msg">${esc(adminError(e))}</p>`; return; }
     // The button only shows for the owner, once a provider login or key is saved in Admin → Channel reports.
-    const canSend = isAdmin() && guardEnabled && !!(await guard('/provider', { quick: true }).catch(() => null))?.ready;
+    const provNow = isAdmin() && guardEnabled ? await guard('/provider', { quick: true }).catch(() => null) : null;
+    const canSend = !!provNow?.ready;
     if (!isCurrent()) return;
     const n = (...kinds) => events.filter((e) => kinds.includes(e.kind)).length;
     const titles = groupProblems(events, (e) => e.title).filter((g) => g.n >= 2);
@@ -7708,6 +7709,7 @@
         </div></section>` : ''}
       <section class="admin-card">
         <h2>Everything <small>Newest first</small></h2>
+        ${canSend ? `<p class="muted">${provNow.enabled ? 'Automatic sending is on. A live channel that will not play for 2 customers within 10 minutes is reported to the provider by itself, once. Problems from before it was switched on, and one customer\'s buffering, are not sent: use the button for those.' : 'Automatic sending is off. Nothing goes to the provider unless you press "Report to provider".'}</p>` : ''}
         ${events.length ? `<div class="admin-list">${events.slice(0, 200).map((e, i) => problemRow(e, canSend ? i : -1)).join('')}</div>
           <button class="btn btn-gray" data-clear-problems>Clear all</button>` : '<p class="muted">No playback problems in this period. Every device sends its problems here by itself, once it has this update.</p>'}
       </section>`;
@@ -12994,7 +12996,7 @@
         <h2>TV provider reporting</h2>
         <p class="muted">When a customer reports a channel (long-press it, or press Menu on the remote), or a channel keeps buffering, Aurora can pass the report to your TV provider's system. The API key is typed here once and kept only on the server PC (Aurora Guard): it is never sent to phones or TVs, and it is never shown again, only its last 4 characters.</p>
         <label class="admin-check"><input type="checkbox" data-pv="enabled"${prov.enabled ? ' checked' : ''}> Send customers' reports to the provider automatically</label>
-        <p class="muted">Leave this off to decide yourself: reports are kept here, and you send the ones you choose with the "Report to provider" button, here or in Admin → Playback problems.</p>
+        <p class="muted">On: from now on, each report a customer makes goes to the provider by itself, and so does a live channel that will not play for 2 customers within 10 minutes. Reports from before it was switched on are not sent: use their "Report to provider" button. Off: nothing is sent unless you press that button, here or in Admin → Playback problems.</p>
         ${sel('mode', 'How reports are sent', [['login', 'Report Center login (username and password)'], ['api', 'API key']], prov.mode || 'api')}
         <div data-mode-box="login"${(prov.mode || 'api') === 'login' ? '' : ' hidden'}>
           <p class="muted">For a provider that gives you a login to its Report Center website. Aurora Guard signs in with it and files each channel report there, the same way you would by hand. The password is typed here once and kept only on the Guard's PC.</p>

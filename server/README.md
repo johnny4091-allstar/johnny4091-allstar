@@ -404,6 +404,8 @@ The admin chooses which customers can browse and play the TV provider's movies a
 
 ## 1.92.0
 
+**Channels that fail, reported by themselves (1.93.0).** With automatic sending on, a live channel that would not play for two different customers within ten minutes is filed with the provider as 'Channel is down' without anyone pressing a button: once per channel in six hours, at most 25 a day. It is listed in Admin → Channel reports as an automatic report from 'Aurora'. Problems recorded before the switch was on are never sent on their own.
+
 **Sending reports by hand.** "Send customers' reports to the provider automatically" is off unless ticked. While it is off nothing goes to the provider on its own: reports are kept, and the owner presses "Report to provider" on a live channel in Admin → Playback problems, or on a kept report in Admin → Channel reports (`POST /provider/send`, owner only, 40 an hour). The channel, the reason and the note can be changed before sending.
 
 **Channel reports with the provider's Report Center login.** For a provider that gives a web login to its Report Center (reports.shadowstream.org) instead of an API key: in Admin → Channel reports choose "Report Center login" and type the username and password.
