@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.92.0';
+const VERSION = '1.93.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -1983,6 +1983,30 @@ function liveTroubleNote(userId, name) {
   e.users.set(userId, Date.now()); e.last = Date.now();
   liveTrouble.chans.set(key, e);
   if (liveTrouble.chans.size > 600) { const oldest = [...liveTrouble.chans.entries()].sort((a, b) => a[1].last - b[1].last)[0]; if (oldest) liveTrouble.chans.delete(oldest[0]); }
+}
+// With automatic sending on, a channel that would not play for two different people within ten minutes is reported to the TV provider
+// by itself (guard 1.93.0): once per channel in six hours, and at most 25 a day, so a bad evening cannot get the provider login paused.
+const autoDown = { sent: new Map(), day: '', n: 0 };
+function liveTroubleAutoReport(name) {
+  try {
+    if (!providerReady()) return;
+    const key = String(name || '').toLowerCase().replace(/\s+/g, ' ').trim(), e = liveTrouble.chans.get(key), now = Date.now();
+    if (!e) return;
+    const users = [...e.users.values()].filter((t) => now - t <= LT_WINDOW).length;
+    if (users < Math.max(2, Number(cfg.liveIssueUsers) || 2)) return;
+    if (now - (autoDown.sent.get(key) || 0) < 6 * 3600000) return;
+    const today = new Date().toDateString();
+    if (autoDown.day !== today) { autoDown.day = today; autoDown.n = 0; }
+    if (autoDown.n >= 25) return;
+    autoDown.n++; autoDown.sent.set(key, now);
+    if (autoDown.sent.size > 500) autoDown.sent.delete(autoDown.sent.keys().next().value);
+    const note = `Reported automatically: would not play for ${users} customers within 10 minutes.`;
+    sendToProvider({ channel: e.name, channelId: '', reason: 'Channel is down', note, device: '', user: 'Aurora', group: '', time: new Date().toISOString() }).then((r) => {
+      store.reports = [{ at: Date.now(), channel: e.name, channelId: '', reason: 'Channel is down', note, user: 'Aurora', device: `${users} customers`, group: '', auto: true, forwarded: r.ok ? 'sent' : 'failed', providerStatus: r.status }, ...(store.reports || [])].slice(0, 1000);
+      saveStore();
+      if (!r.ok) log('Automatic report to the provider failed:', e.name, r.status || '', String(r.text || '').slice(0, 120));
+    }).catch(() => {});
+  } catch { /* reporting must never get in the way of the app */ }
 }
 function liveTroubleNow() {
   if (cfg.liveIssueNotice === false) return null;
@@ -6234,7 +6258,7 @@ async function handle(req, res) {
     let body;
     try { body = await readBody(req, 4096); } catch (e) { return send(res, 400, { error: e.message }); }
     const name = cleanText(body.name, 60);
-    if (name) liveTroubleNote(me.Id, name);
+    if (name) { liveTroubleNote(me.Id, name); liveTroubleAutoReport(name); }
     return send(res, 200, { ok: true });
   }
   if (url.pathname === '/guide' && req.method === 'GET') return guideRoute(req, res, url, token);
