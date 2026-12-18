@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.91.2';
+const VERSION = '1.92.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -391,7 +391,7 @@ const appLogSummary = () => Object.entries(appLogs).map(([userId, u]) => {
 // ---------- Channel reports and the TV provider's API ----------
 // The provider's API key is set from Aurora's Admin screen and kept ONLY here (data/provider.json, readable by the
 // administrators of this PC). It is never sent back to any app: Admin sees whether a key is set and its last 4 characters.
-const PROVIDER_DEFAULTS = { enabled: false, url: '', method: 'POST', keyIn: 'header', keyName: 'X-API-Key', key: '', body: '', updated: 0 };
+const PROVIDER_DEFAULTS = { enabled: false, url: '', method: 'POST', keyIn: 'header', keyName: 'X-API-Key', key: '', body: '', updated: 0, mode: 'api', site: 'https://reports.shadowstream.org', loginUser: '', loginPass: '' };
 let provider = { ...PROVIDER_DEFAULTS };
 try { provider = { ...PROVIDER_DEFAULTS, ...JSON.parse(fs.readFileSync(PROVIDER_FILE, 'utf8')) }; } catch (e) {
   if (e.code !== 'ENOENT') log('Could not read', PROVIDER_FILE, '-', e.message);
@@ -405,6 +405,8 @@ const DEFAULT_REPORT_BODY = '{"channel":"{{channel}}","channelId":"{{channelId}}
 const publicProvider = () => ({
   enabled: !!provider.enabled, url: provider.url, method: provider.method, keyIn: provider.keyIn, keyName: provider.keyName,
   body: provider.body, keySet: !!provider.key, keyLast4: provider.key ? provider.key.slice(-4) : '', updated: provider.updated,
+  mode: provider.mode === 'login' ? 'login' : 'api', site: provider.site, loginUser: provider.loginUser, loginSet: !!provider.loginPass, // the password itself never leaves this PC
+  ready: providerSet(), // a key or a login is saved, so a report can be sent by hand even with automatic sending off
   defaultBody: DEFAULT_REPORT_BODY,
 });
 // Fills {{channel}}, {{reason}} … into a template; asJson escapes for a JSON string, asUrl for a web address.
@@ -414,8 +416,77 @@ function fillTemplate(tpl, values, mode) {
     return mode === 'url' ? encodeURIComponent(v) : JSON.stringify(v).slice(1, -1);
   });
 }
+// ---------- Reports through the provider's Report Center login (guard 1.92.0) ----------
+// For a provider that gives a web login to its Report Center instead of an API key. The guard signs in with that username and password
+// (kept only in data/provider.json), finds the channel there by name, and files the report the way the site's own page does:
+// POST /api/auth/login, GET /api/channels?search=, POST /api/fix-requests. The sign-in is reused for 20 hours.
+const RC_ISSUE = { Buffering: 'buffering', 'No picture': 'black_screen', 'No sound': 'audio_issue', 'Wrong channel': 'wrong_content', 'Channel is down': 'not_working', Other: 'other' };
+const rcNorm = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+let rcSession = { token: '', until: 0, site: '', user: '' };
+const rcSite = () => String(provider.site || '').trim().replace(/\/+$/, '');
+const rcScrub = (t) => { let o = String(t || ''); for (const secret of [provider.loginPass, rcSession.token]) if (secret) o = o.split(secret).join('***'); return o.slice(0, 200); };
+async function rcCall(method, path, body, token) {
+  const r = await plainRequest(rcSite() + '/api' + path, { method, body, headers: token ? { Authorization: `Bearer ${token}` } : {}, timeoutMs: 12000 });
+  let data = {}; try { data = JSON.parse(r.text); } catch { /* not JSON */ }
+  return { status: r.status, data, error: r.error || (data && data.error) || '' };
+}
+async function rcLogin(force) {
+  if (!force && rcSession.token && rcSession.until > Date.now() && rcSession.site === rcSite() && rcSession.user === provider.loginUser) return { ok: true, token: rcSession.token };
+  if (!/^https:\/\//i.test(rcSite())) return { ok: false, status: 0, text: 'The Report Center address must start with https://.' };
+  if (!provider.loginUser || !provider.loginPass) return { ok: false, status: 0, text: 'The Report Center username or password is not set.' };
+  const r = await rcCall('POST', '/auth/login', { username: provider.loginUser, password: provider.loginPass });
+  if (r.status !== 200 || !r.data.token) { rcSession = { token: '', until: 0, site: '', user: '' }; return { ok: false, status: r.status, text: r.status === 401 || r.status === 403 ? 'The Report Center did not accept the username and password.' : rcScrub(r.error || `The Report Center answered ${r.status || 'nothing'}`) }; }
+  rcSession = { token: String(r.data.token), until: Date.now() + 20 * 3600000, site: rcSite(), user: provider.loginUser };
+  return { ok: true, token: rcSession.token };
+}
+// One call with the saved sign-in; signed in again once if the site says it has run out.
+async function rcAuthed(method, path, body) {
+  let s = await rcLogin(false); if (!s.ok) return { fail: s };
+  let r = await rcCall(method, path, body, s.token);
+  if (r.status === 401) { s = await rcLogin(true); if (!s.ok) return { fail: s }; r = await rcCall(method, path, body, s.token); }
+  return r;
+}
+function rcPick(list, name, channelId) {
+  const want = rcNorm(name), bare = rcNorm(String(name).replace(/^[^:|]{1,6}[:|]\s*/, '')); // "US: ABC HD" also matches "ABC HD"
+  const arr = Array.isArray(list) ? list : [];
+  return arr.find((c) => rcNorm(c.name) === want) || (channelId ? arr.find((c) => String(c.id) === String(channelId) || String(c.stream_id) === String(channelId)) : null)
+    || arr.find((c) => bare && rcNorm(String(c.name).replace(/^[^:|]{1,6}[:|]\s*/, '')) === bare) || null;
+}
+async function sendViaLogin(values) {
+  try {
+    const name = String(values.channel || '').trim();
+    let found = null;
+    for (const term of [...new Set([name, name.replace(/^[^:|]{1,6}[:|]\s*/, '')])].filter((t) => t.length >= 2)) {
+      const r = await rcAuthed('GET', '/channels?search=' + encodeURIComponent(term.slice(0, 80)));
+      if (r.fail) return r.fail;
+      if (r.status !== 200) return { ok: false, status: r.status, text: rcScrub(r.error || `The Report Center answered ${r.status}`) };
+      found = rcPick(r.data.channels, name, values.channelId);
+      if (found) break;
+    }
+    if (!found) return { ok: false, status: 0, text: `"${name.slice(0, 60)}" was not found in the Report Center's channel list, so it could not be reported there.` };
+    const note = String(values.note || '').trim();
+    const description = [note, 'Reported from the Aurora app' + (values.device ? ` (${String(values.device).slice(0, 60)})` : '') + '.'].filter(Boolean).join(' ').slice(0, 400);
+    const r = await rcAuthed('POST', '/fix-requests', { request_type: 'channel', content_id: found.id, content_name: found.name, category_name: found.category_name || '', issue_type: RC_ISSUE[values.reason] || 'other', description, source: 'web' });
+    if (r.fail) return r.fail;
+    if (r.status < 200 || r.status >= 300) return { ok: false, status: r.status, text: rcScrub(r.error || `The Report Center answered ${r.status}`) };
+    return { ok: true, status: r.status, text: r.data && r.data.already_reported ? 'Already reported there.' : 'Reported.' };
+  } catch (e) { return { ok: false, status: 0, text: rcScrub(e.message) }; }
+}
+// The Test button: signs in and reads this login's own reports. Nothing is filed.
+async function testLogin() {
+  rcSession.until = 0;
+  const r = await rcAuthed('GET', '/fix-requests/mine');
+  if (r.fail) return r.fail;
+  if (r.status !== 200) return { ok: false, status: r.status, text: rcScrub(r.error || `The Report Center answered ${r.status}`) };
+  const n = (r.data.requests || []).length, block = r.data.report_block;
+  return { ok: !block, status: 200, text: block ? 'Signed in, but the Report Center has paused reports from this login: ' + rcScrub(typeof block === 'string' ? block : (block.message || block.reason || 'see the site')) : `Signed in as ${provider.loginUser}. ${n} ${n === 1 ? 'report' : 'reports'} on this login so far. No test report was sent.` };
+}
+const providerSet = () => !!(provider.mode === 'login' ? provider.loginUser && provider.loginPass && provider.site : provider.url && provider.key);
+// "enabled" means customers' reports go to the provider by themselves. Off, they are kept and the admin sends the ones they choose.
+const providerReady = () => !!(provider.enabled && providerSet());
 // Sends one report to the provider. Resolves {ok, status, text}; never includes the key.
 function sendToProvider(values) {
+  if (provider.mode === 'login') return sendViaLogin(values);
   return new Promise((resolve) => {
     if (!provider.url || !provider.key) return resolve({ ok: false, status: 0, text: 'The provider address or key is not set.' });
     let target;
@@ -3391,6 +3462,7 @@ function describeChange(req, url, subject) {
   if (p === '/connections' && m === 'PUT') return `Set the TV provider connection limit to ${b.limit}${b.alertAt ? `, warn at ${b.alertAt}` : ''}`;
   if (p === '/provider' && m === 'PUT') return 'Changed the TV provider reporting settings';
   if (p === '/provider/key' && m === 'DELETE') return 'Removed the TV provider key';
+  if (p === '/provider/send' && m === 'POST') return `Sent a report to the TV provider by hand: ${String(b.channel || '').slice(0, 60)} (${REASONS.includes(b.reason) ? b.reason : 'Other'})`;
   if (p === '/reports' && m === 'DELETE') return 'Cleared the channel reports';
   if ((r = p.match(/^\/sharing\/([\w-]{1,64})$/)) && m === 'DELETE') return `Cleared the sharing history for ${subject || 'an account'}`;
   if (p === '/migrated' || /\/manual$/.test(p) || p === '/provider/test') return '';
@@ -4330,7 +4402,7 @@ async function handle(req, res) {
     // second person reports it within the hour: one bad connection must not look like a dead channel.
     const hourAgo = Date.now() - 3600000, sameChannel = (x) => (channelId && x.channelId === channelId) || x.channel.toLowerCase() === channel.toLowerCase();
     const held = body.auto && reason === 'Channel is down' && !(store.reports || []).some((x) => x.at > hourAgo && x.user !== me.Name && sameChannel(x));
-    const forwarding = provider.enabled && provider.url && provider.key;
+    const forwarding = providerReady();
     if (held && forwarding) entry.forwarded = 'held'; // only meaningful when reports are being passed on
     if (!held && forwarding) {
       const r = await sendToProvider({ channel, channelId, reason, note: note || (body.auto ? 'Reported automatically after repeated buffering' : ''), device: entry.device, user: me.Name, group: entry.group, time: new Date().toISOString() });
@@ -7328,6 +7400,18 @@ async function handle(req, res) {
       // A JSON template must still be valid JSON once filled in.
       try { JSON.parse(fillTemplate(body.body, { channel: 'x', channelId: '1', reason: 'r', note: 'n', device: 'd', user: 'u', group: 'g', time: 't' }, 'json')); } catch { return send(res, 400, { error: 'The body is not valid JSON. Check the quotes and commas.' }); }
     }
+    if (body.mode !== undefined) {
+      if (!['api', 'login'].includes(body.mode)) return send(res, 400, { error: 'mode must be api or login' });
+      provider.mode = body.mode;
+    }
+    if (body.site !== undefined) {
+      const site = String(body.site || '').trim().replace(/\/+$/, '');
+      if (site && !/^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(site)) return send(res, 400, { error: 'The Report Center address must look like https://reports.example.org (https, no path).' });
+      provider.site = site || PROVIDER_DEFAULTS.site;
+    }
+    if (body.loginUser !== undefined) provider.loginUser = String(body.loginUser || '').trim().slice(0, 80);
+    if (typeof body.loginPass === 'string' && body.loginPass) provider.loginPass = body.loginPass.slice(0, 200);
+    rcSession = { token: '', until: 0, site: '', user: '' }; // sign in afresh with whatever was saved
     provider.url = u;
     if (body.method) provider.method = body.method;
     if (body.keyIn) provider.keyIn = body.keyIn;
@@ -7337,13 +7421,13 @@ async function handle(req, res) {
     if (typeof body.key === 'string' && body.key.trim()) provider.key = body.key.trim().slice(0, 500);
     provider.updated = Date.now();
     saveProvider();
-    recordAction({ type: 'provider', why: `provider reporting ${provider.enabled ? 'on' : 'off'}${body.key ? ', key changed' : ''}` });
+    recordAction({ type: 'provider', why: `provider reporting ${provider.enabled ? 'on' : 'off'}${provider.mode === 'login' ? ' (Report Center login)' : ''}${body.key ? ', key changed' : ''}${body.loginPass ? ', password changed' : ''}` });
     saveStore();
     log('Provider settings saved (reporting', provider.enabled ? 'on' : 'off', body.key ? ', key changed)' : ')');
     return send(res, 200, publicProvider());
   }
   if (url.pathname === '/provider/key' && req.method === 'DELETE') {
-    provider.key = ''; provider.enabled = false; provider.updated = Date.now();
+    provider.key = ''; provider.loginPass = ''; rcSession = { token: '', until: 0, site: '', user: '' }; provider.enabled = false; provider.updated = Date.now();
     saveProvider();
     recordAction({ type: 'provider', why: 'provider key removed' });
     saveStore();
@@ -7351,7 +7435,23 @@ async function handle(req, res) {
     return send(res, 200, publicProvider());
   }
   if (url.pathname === '/provider/test' && req.method === 'POST') {
+    if (provider.mode === 'login') return send(res, 200, await testLogin());
     const r = await sendToProvider({ channel: 'Aurora test channel', channelId: 'test', reason: 'Other', note: 'Test report from Aurora. Please ignore.', device: 'Aurora admin', user: 'admin', group: 'Test', time: new Date().toISOString() });
+    return send(res, 200, r);
+  }
+  // One report sent by hand, from Admin → Playback problems or Channel reports. Works with automatic sending off.
+  if (url.pathname === '/provider/send' && req.method === 'POST') {
+    let body;
+    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    const channel = String(body.channel || '').slice(0, 120).trim();
+    if (!channel) return send(res, 400, { error: 'channel is needed' });
+    if (!providerSet()) return send(res, 200, { ok: false, status: 0, text: 'No provider login or key is saved yet. Add it in Admin → Channel reports.' });
+    if (overLimit('provsend', 'admin', 40, 3600000)) return send(res, 429, { error: 'Too many reports in an hour. Try again later.' });
+    const reason = REASONS.includes(body.reason) ? body.reason : 'Other';
+    const r = await sendToProvider({ channel, channelId: String(body.channelId || '').slice(0, 120), reason, note: String(body.note || '').slice(0, 300), device: '', user: 'admin', group: '', time: new Date().toISOString() });
+    const at = Number(body.reportAt), kept = at ? (store.reports || []).find((x) => x.at === at && x.channel === channel) : null;
+    if (kept) { kept.forwarded = r.ok ? 'sent' : 'failed'; kept.providerStatus = r.status; saveStore(); }
+    if (!r.ok) log('Report to the provider failed:', r.status || '', String(r.text || '').slice(0, 120));
     return send(res, 200, r);
   }
   if (url.pathname === '/reports' && req.method === 'GET') {

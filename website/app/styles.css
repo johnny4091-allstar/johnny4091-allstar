@@ -3263,3 +3263,7 @@ html.kbd-nav .tm-guide .tm-group:focus small { color: rgba(4, 16, 31, .78) !impo
 .sys b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sys small { white-space: normal; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.35; overflow-wrap: anywhere; }
 .qa i { display: inline-flex; line-height: 0; } .qa i svg { display: block; }
+
+/* "Report to provider" on a row in Admin → Playback problems and Channel reports */
+.btn.btn-small { padding: .3rem .7rem; font-size: .8rem; margin-top: .35rem; min-height: 0; }
+.admin-row-time { text-align: right; }
