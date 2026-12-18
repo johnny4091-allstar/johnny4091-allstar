@@ -5922,6 +5922,42 @@
 
   const REQUEST_TABS = [['discover', 'Discover'], ['requested', 'Requested'], ['available', 'Available']];
 
+  // Ask for a TV channel that is missing (guard 1.94.0). The owner looks at it and passes it to the TV provider.
+  const chanReqState = (q) => q.status ? [q.statusLabel || q.status, q.status === 'fulfilled' ? 'good' : ['pending', 'approved'].includes(q.status) ? 'warn' : q.status === 'already_exists' ? '' : 'bad']
+    : q.sent === 'sent' ? ['Sent to the TV provider', 'warn'] : ['Waiting for us to look at it', ''];
+  async function openChannelRequest() {
+    const modal = $('#modal'), content = $('#modal-content');
+    const mine = ++modalToken;
+    if (modal.classList.contains('hidden')) rememberFocus('modal');
+    content.innerHTML = `<div class="m-body notice-body"><h2>Request a TV channel</h2>
+      <p class="muted">Is a channel missing from Live TV? Tell us which one and we will ask for it. You get a message in the bell when there is an answer.</p>
+      <label class="admin-field"><span>Channel name</span><input type="text" data-cr="title" maxlength="80" placeholder="For example ESPN 2 or BBC News" data-autofocus></label>
+      <label class="admin-field"><span>Anything that helps (optional)</span><input type="text" data-cr="info" maxlength="300" placeholder="Country, city, network"></label>
+      <div class="live-result" data-cr-result></div>
+      <div class="m-actions"><button class="btn btn-red" data-cr-send>Send request</button><button class="btn btn-gray" data-act="cancel">Close</button></div>
+      <div data-cr-mine></div></div>`;
+    modal.classList.remove('hidden');
+    const out = $('[data-cr-result]', content), btn = $('[data-cr-send]', content), f = (k) => $(`[data-cr="${k}"]`, content);
+    $('[data-act="cancel"]', content).addEventListener('click', closeModal);
+    const list = async () => {
+      const r = await guard('/channel-requests/mine', { params: { userId: state.userId }, quick: true }).catch(() => null);
+      if (mine !== modalToken || !r?.requests?.length) return;
+      $('[data-cr-mine]', content).innerHTML = `<h3 class="cr-head">Your channel requests</h3><div class="admin-list">${r.requests.map((q) => { const [label, cls] = chanReqState(q); return `<div class="admin-row"><div class="admin-row-main"><strong>${esc(q.title)}</strong> <span class="pill ${cls}">${esc(label)}</span>${q.reply ? `<div class="report-reply">${esc(q.reply)}</div>` : ''}</div><div class="admin-row-time">${esc(timeAgo(q.at))}</div></div>`; }).join('')}</div>`;
+    };
+    btn.addEventListener('click', async () => {
+      const title = f('title').value.trim();
+      if (title.length < 2) { out.className = 'live-result bad'; out.textContent = 'Type the name of the channel.'; return; }
+      btn.disabled = true; out.className = 'live-result'; out.innerHTML = '<div class="spinner"></div> Sending…';
+      try {
+        await guard('/channel-request', { method: 'POST', body: { userId: state.userId, title, info: f('info').value.trim() } });
+        out.className = 'live-result good'; out.textContent = 'Thank you. We have your request and will let you know.';
+        f('title').value = ''; f('info').value = ''; list();
+      } catch (e) { out.className = 'live-result bad'; out.textContent = e.status === 404 ? 'Channel requests are not switched on yet. Please try again later.' : e.message; }
+      btn.disabled = false;
+    });
+    autoFocus(f('title'));
+    list();
+  }
   async function renderRequests(page, isCurrent, tab = 'discover') {
     if (!REQUEST_TABS.some(([id]) => id === tab)) tab = 'discover';
     if (!hasRequests()) {
@@ -5933,8 +5969,10 @@
             <h1>Request movies and shows</h1>
             <p>Soon you'll be able to ask for any movie or TV show right here in Aurora, and follow your requests until they're ready to watch.</p>
             <a href="#/home" class="btn btn-white" data-autofocus>Back to Home</a>
+            ${guardEnabled ? '<button class="btn btn-gray" data-chan-req>Request a TV channel</button>' : ''}
           </div>
         </div>`;
+      $('[data-chan-req]', page)?.addEventListener('click', openChannelRequest);
       autoFocus($('.coming-soon .btn', page));
       return;
     }
@@ -5946,10 +5984,12 @@
             ${REQUEST_TABS.map(([id, label]) => `<a href="#/requests?tab=${id}" class="tab${id === tab ? ' active' : ''}" data-tab="${id}">${label}<span class="tab-count"></span></a>`).join('')}
           </div>
           <div class="req-search hidden"><input type="search" placeholder="Search Movies &amp; Series" autocomplete="off"></div>
+          ${guardEnabled ? '<button class="btn btn-gray cr-open" data-chan-req>Request a TV channel</button>' : ''}
         </div>
         <div data-req-body><div class="spinner"></div></div>
       </div>`;
     const body = $('[data-req-body]', page);
+    $('[data-chan-req]', page)?.addEventListener('click', openChannelRequest);
     let me;
     try { me = await seerrMe(); } catch (e) {
       if (!isCurrent()) return;
@@ -12973,22 +13013,29 @@
     function xtChannelUpdate(x, e) { const y = { ...x }; if (!e) { y.edited = false; y.hidden = false; if (y.origName) { y.name = y.origName; y.origName = ''; } return y; } y.edited = true; y.hidden = !!e.hidden; if (e.name) { y.origName = y.origName || y.name; y.name = e.name; } else if (y.origName) { y.name = y.origName; y.origName = ''; } if (e.num) y.num = e.num; return y; }
   }
 
-  async function adminReports(body, isCurrent) {
+  async function adminReports(body, isCurrent, fresh) {
     if (!guardEnabled) {
       body.innerHTML = '<section class="admin-card"><h2>Channel reports</h2><p class="muted">Aurora Guard is switched off, and it is what keeps the provider key and the reports. Switch it on (see server/README.md), then come back.</p></section>';
       return;
     }
     let prov, rep;
-    try { [prov, rep] = await Promise.all([isAdmin() ? guard('/provider') : Promise.resolve(null), guard('/reports')]); } catch (e) {
+    try { [prov, rep] = await Promise.all([isAdmin() ? guard('/provider') : Promise.resolve(null), guard('/reports', fresh ? { params: { fresh: 1 } } : undefined)]); } catch (e) {
       body.innerHTML = `<section class="admin-card"><h2>Channel reports</h2><p class="empty-msg">Couldn't reach Aurora Guard: ${esc(e.message)}. Channel reports need guard version 1.1.0 or newer on the server PC.</p></section>`;
       return;
     }
+    if (!isCurrent()) return;
+    // Channel requests need guard 1.94.0; an older guard simply has no list.
+    const creq = isAdmin() ? await guard('/channel-requests', fresh ? { params: { fresh: 1 } } : undefined).catch(() => null) : null;
     if (!isCurrent()) return;
     const sel = (id, label, options, value) => `<label class="admin-field"><span>${esc(label)}</span><select data-pv="${id}">${options.map(([v, l]) => `<option value="${esc(v)}"${v === value ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
     const chRow = (c) => `<div class="admin-row" tabindex="-1"><div class="admin-row-main"><strong>${esc(c.channel)}</strong>
       <div class="muted">${esc(Object.entries(c.reasons).map(([k, v]) => `${k} ×${v}`).join(' · '))} · ${c.users} ${c.users === 1 ? 'customer' : 'customers'}</div></div>
       <div class="admin-row-time">${c.count} ${c.count === 1 ? 'report' : 'reports'} · ${esc(timeAgo(c.last))}</div></div>`;
-    const recRow = (r) => `<div class="admin-row" tabindex="-1"><div class="admin-row-main"><strong>${esc(r.channel)}</strong> · ${esc(r.reason)}${r.auto ? ' <span class="pill">automatic</span>' : ''}
+    // What the provider says about a report (guard 1.94.0): Received, Working on it, Fixed ...
+    const stCls = (s) => s === 'resolved' ? 'good' : ['open', 'in_progress', 'needs_info'].includes(s) ? 'warn' : s === 'no_issue' ? '' : 'bad';
+    const stPill = (r) => r.status ? ` <span class="pill ${stCls(r.status)}">${esc(r.statusLabel || r.status)}</span>` : r.forwarded === 'sent' && rep.tracking?.on ? ' <span class="pill">waiting for the provider</span>' : '';
+    const recRow = (r) => `<div class="admin-row" tabindex="-1"><div class="admin-row-main"><strong>${esc(r.channel)}</strong> · ${esc(r.reason)}${r.auto ? ' <span class="pill">automatic</span>' : ''}${stPill(r)}${r.reply ? `
+      <div class="report-reply">Provider: ${esc(r.reply)}</div>` : ''}
       <div class="muted">${esc(r.user)} · ${esc(r.device)}${r.note ? ' · ' + esc(r.note) : ''} · ${r.forwarded === 'sent' ? 'sent to the provider' : r.forwarded === 'failed' ? '<span class="pill bad">the provider did not accept it</span>' : r.forwarded === 'held' ? 'kept here, waiting for a second person to report it before it goes to the provider' : 'kept here only'}</div></div>
       <div class="admin-row-time">${esc(timeAgo(r.at))}${prov?.ready && r.forwarded !== 'sent' ? `<br><button class="btn btn-gray btn-small" data-rsend="${r.at}">Report to provider</button>` : ''}</div></div>`;
     body.innerHTML = `
@@ -13027,14 +13074,23 @@
         </div>
         <div class="live-result" data-result></div>
       </section>` : ''}
+      ${creq ? `<section class="admin-card">
+        <h2>Channel requests <small>${creq.requests.length ? creq.requests.filter((q) => q.sent === 'off').length + ' waiting for you' : 'from customers'}</small></h2>
+        <p class="muted">Customers ask for a missing channel from the Requests page. Nothing goes to the provider by itself: press "Send to provider" to file it in the Report Center under your login, or decline it. The customer gets the answer in their bell.${creq.ready ? '' : ' <span class="pill warn">Needs the Report Center login above</span>'}${creq.error ? ` <span class="pill bad">Could not read the answers: ${esc(creq.error)}</span>` : ''}</p>
+        <div class="admin-list">${creq.requests.map((q) => { const [label, cls] = chanReqState(q); return `<div class="admin-row" tabindex="-1"><div class="admin-row-main"><strong>${esc(q.title)}</strong> <span class="pill ${cls}">${esc(q.sent === 'off' ? 'Waiting for you' : label)}</span>
+          <div class="muted">${esc(q.user || '')}${q.info ? ' · ' + esc(q.info) : ''}${q.sentTitle && q.sentTitle !== q.title ? ' · sent as "' + esc(q.sentTitle) + '"' : ''}</div>${q.reply ? `<div class="report-reply">${q.sent === 'declined' ? 'You' : 'Provider'}: ${esc(q.reply)}</div>` : ''}${q.error ? `<div class="muted"><span class="pill bad">Not sent: ${esc(q.error)}</span></div>` : ''}</div>
+          <div class="admin-row-time">${esc(timeAgo(q.at))}<br>${q.sent === 'off' ? `<button class="btn btn-gray btn-small" data-cr-go="${esc(q.id)}">Send to provider</button> <button class="btn btn-gray btn-small" data-cr-no="${esc(q.id)}">Decline</button>` : `<button class="btn btn-gray btn-small" data-cr-del="${esc(q.id)}">Remove</button>`}</div></div>`; }).join('') || '<p class="muted">No channel requests yet.</p>'}</div>
+      </section>` : ''}
       <section class="admin-card">
         <h2>Reported channels <small>${rep.total} ${rep.total === 1 ? 'report' : 'reports'} kept</small></h2>
         <div class="admin-list">${rep.channels.map(chRow).join('') || '<p class="muted">No reports yet.</p>'}</div>
         ${rep.total && isAdmin() ? '<div class="m-actions"><button class="btn btn-gray" data-clear>Clear the list</button></div>' : ''}
       </section>
       <section class="admin-card">
-        <h2>Latest reports</h2>
-        <div class="admin-list">${rep.reports.slice(0, 30).map(recRow).join('') || '<p class="muted">Nothing yet.</p>'}</div>
+        <h2>Latest reports${rep.tracking?.on ? ' <small>with the provider\'s answer</small>' : ''}</h2>
+        ${rep.tracking?.on ? `<p class="muted">${Object.keys(rep.tracking.counts || {}).length ? 'Last 14 days: ' + esc(Object.entries(rep.tracking.counts).map(([k, n]) => `${n} ${k.toLowerCase()}`).join(' · ')) + '. ' : ''}${rep.tracking.error ? `<span class="pill bad">Could not read the statuses: ${esc(rep.tracking.error)}</span>` : rep.tracking.checkedAt ? 'Checked ' + esc(timeAgo(rep.tracking.checkedAt)) + '. ' : ''}The status of each sent report is read from the Report Center every 10 minutes. A customer who reported a channel gets the answer in their bell.
+          <button class="btn btn-gray btn-small" data-track>Check now</button></p>` : ''}
+        <div class="admin-list">${rep.reports.slice(0, 60).map(recRow).join('') || '<p class="muted">Nothing yet.</p>'}</div>
       </section>`;
     const result = $('[data-result]', body);
     const say = (html, cls = '') => { result.className = 'live-result' + (cls ? ' ' + cls : ''); result.innerHTML = html; };
@@ -13080,6 +13136,40 @@
       try { await guard('/provider/key', { method: 'DELETE' }); toast('Key removed', 2000); } catch (e) { toast("Couldn't remove it: " + e.message); }
       adminReports(body, isCurrent);
     });
+    // Channel requests: send (the words can be changed first), decline with a note, remove.
+    const crAsk = (q, send) => {
+      const modal = $('#modal'), content = $('#modal-content');
+      modalToken++;
+      if (modal.classList.contains('hidden')) rememberFocus('modal');
+      content.innerHTML = `<div class="m-body notice-body"><h2>${send ? 'Send to the provider' : 'Decline this request'}</h2>
+        <p class="muted">${send ? 'Files this in the Report Center as a channel request under your login. The customer\'s name is not sent.' : 'The customer is told it could not be added, with your note if you write one.'}</p>
+        ${send ? `<label class="admin-field"><span>Channel name</span><input type="text" data-ca="title" value="${esc(q.title)}" maxlength="80"></label>
+        <label class="admin-field"><span>Details</span><input type="text" data-ca="info" value="${esc(q.info || '')}" maxlength="300"></label>`
+    : '<label class="admin-field"><span>Note to the customer (optional)</span><input type="text" data-ca="note" maxlength="300" placeholder="For example: this channel is not offered in the USA"></label>'}
+        <div class="live-result" data-ca-result></div>
+        <div class="m-actions"><button class="btn btn-red" data-ca-ok data-autofocus>${send ? 'Send' : 'Decline'}</button><button class="btn btn-gray" data-act="cancel">Close</button></div></div>`;
+      modal.classList.remove('hidden');
+      const out = $('[data-ca-result]', content), btn = $('[data-ca-ok]', content), v = (k) => $(`[data-ca="${k}"]`, content)?.value.trim() || '';
+      $('[data-act="cancel"]', content).addEventListener('click', closeModal);
+      btn.addEventListener('click', async () => {
+        btn.disabled = true; out.className = 'live-result'; out.innerHTML = '<div class="spinner"></div> Working…';
+        try {
+          const r = await guard(`/channel-requests/${q.id}/${send ? 'send' : 'decline'}`, { method: 'POST', body: send ? { title: v('title'), info: v('info') } : { note: v('note') } });
+          if (r.ok) { closeModal(); toast(send ? 'Sent to the provider' : 'Declined', 2000); adminReports(body, isCurrent); return; }
+          out.className = 'live-result bad'; out.textContent = `Not sent${r.status ? ` (status ${r.status})` : ''}: ${r.text || 'the provider did not accept it.'}`;
+        } catch (e) { out.className = 'live-result bad'; out.textContent = "Couldn't do that: " + e.message; }
+        btn.disabled = false;
+      });
+      autoFocus(btn);
+    };
+    const crOf = (id) => creq?.requests.find((q) => q.id === id);
+    $$('[data-cr-go]', body).forEach((b) => b.addEventListener('click', () => { const q = crOf(b.dataset.crGo); if (q) crAsk(q, true); }));
+    $$('[data-cr-no]', body).forEach((b) => b.addEventListener('click', () => { const q = crOf(b.dataset.crNo); if (q) crAsk(q, false); }));
+    $$('[data-cr-del]', body).forEach((b) => b.addEventListener('click', async () => {
+      try { await guard(`/channel-requests/${b.dataset.crDel}`, { method: 'DELETE' }); } catch (e) { toast("Couldn't remove it: " + e.message); }
+      adminReports(body, isCurrent);
+    }));
+    $('[data-track]', body)?.addEventListener('click', (e) => { e.target.disabled = true; e.target.textContent = 'Checking…'; adminReports(body, isCurrent, true); });
     $$('[data-rsend]', body).forEach((b) => b.addEventListener('click', () => {
       const r = rep.reports.find((x) => String(x.at) === b.dataset.rsend);
       if (r) openProviderSend({ channel: r.channel, channelId: r.channelId, reason: r.reason, note: r.note, reportAt: r.at }, () => { b.textContent = 'Sent'; b.disabled = true; });

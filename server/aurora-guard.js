@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.93.0';
+const VERSION = '1.94.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -469,7 +469,8 @@ async function sendViaLogin(values) {
     const r = await rcAuthed('POST', '/fix-requests', { request_type: 'channel', content_id: found.id, content_name: found.name, category_name: found.category_name || '', issue_type: RC_ISSUE[values.reason] || 'other', description, source: 'web' });
     if (r.fail) return r.fail;
     if (r.status < 200 || r.status >= 300) return { ok: false, status: r.status, text: rcScrub(r.error || `The Report Center answered ${r.status}`) };
-    return { ok: true, status: r.status, text: r.data && r.data.already_reported ? 'Already reported there.' : 'Reported.' };
+    const d = r.data || {};
+    return { ok: true, status: r.status, text: d.already_reported ? 'Already reported there.' : 'Reported.', rcName: found.name, rcId: Number(d.id || d.request_id || (d.request && d.request.id)) || 0 };
   } catch (e) { return { ok: false, status: 0, text: rcScrub(e.message) }; }
 }
 // The Test button: signs in and reads this login's own reports. Nothing is filed.
@@ -481,9 +482,112 @@ async function testLogin() {
   const n = (r.data.requests || []).length, block = r.data.report_block;
   return { ok: !block, status: 200, text: block ? 'Signed in, but the Report Center has paused reports from this login: ' + rcScrub(typeof block === 'string' ? block : (block.message || block.reason || 'see the site')) : `Signed in as ${provider.loginUser}. ${n} ${n === 1 ? 'report' : 'reports'} on this login so far. No test report was sent.` };
 }
+// ---------- Report status tracking (guard 1.94.0) ----------
+// The Report Center keeps a status on every report (Received, Working on it, Fixed ...) and often a short answer. The guard reads this login's
+// own list every ten minutes while any report is still open, notes the status on the kept report, and tells the customer who reported it.
+const RC_STATUS = { open: 'Received', in_progress: 'Working on it', resolved: 'Fixed', wont_fix: "Can't fix", duplicate: 'Already reported', unavailable: 'Not available', no_issue: 'Working for us', needs_info: 'Need more info' };
+const RC_OPEN = ['open', 'in_progress', 'needs_info'];
+const rcTrack = { at: 0, busy: false, error: '' };
+const rcWhen = (v) => { const s = String(v || '').trim(), t = Date.parse(/[zZ]$|[+-]\d\d:?\d\d$/.test(s) ? s : s.replace(' ', 'T') + 'Z'); return Number.isFinite(t) ? t : 0; };
+const rcBare = (v) => rcNorm(String(v || '').replace(/^[^:|]{1,6}[:|]\s*/, ''));
+function reportNoteText(e) {
+  const ch = e.rcName || e.channel;
+  if (e.status === 'resolved') return { level: 'info', title: `Fixed: ${ch}`, text: e.reply || 'The channel you reported has been fixed. Back out of it and open it again.' };
+  if (e.status === 'no_issue') return { level: 'info', title: `Checked: ${ch}`, text: e.reply || 'The channel you reported was tested and is playing. Back out of it and open it again.' };
+  return { level: 'warn', title: `Update on ${ch}: ${e.statusLabel || e.status}`, text: e.reply || 'This is the answer to the problem you reported.' };
+}
+async function trackReports(force) {
+  if (provider.mode !== 'login' || !providerSet() || rcTrack.busy) return;
+  const now = Date.now(), list = store.reports || [];
+  const watching = list.filter((x) => x.forwarded === 'sent' && now - x.at < 14 * 86400000 && (!x.status || RC_OPEN.includes(x.status)));
+  if (!watching.length || (!force && now - rcTrack.at < 5 * 60000)) return;
+  rcTrack.busy = true; rcTrack.at = now;
+  try {
+    const r = await rcAuthed('GET', '/fix-requests/mine');
+    if (r.fail || r.status !== 200) { rcTrack.error = rcScrub(r.fail ? r.fail.text : (r.error || `The Report Center answered ${r.status}`)); return; }
+    rcTrack.error = '';
+    const theirs = (Array.isArray(r.data.requests) ? r.data.requests : []).filter((q) => q && q.status);
+    let changed = false;
+    for (const e of watching) {
+      const names = [rcNorm(e.rcName || e.channel), rcBare(e.rcName || e.channel)].filter(Boolean);
+      const near = (q) => Math.abs(rcWhen(q.created_at) - e.at);
+      const m = (e.rcId && theirs.find((q) => q.id === e.rcId))
+        || theirs.filter((q) => (names.includes(rcNorm(q.content_name)) || names.includes(rcBare(q.content_name))) && near(q) < 7 * 86400000).sort((a, b) => near(a) - near(b))[0];
+      if (!m) continue;
+      const status = String(m.status).slice(0, 30), reply = cleanText(m.customer_reply, 300);
+      if (e.status === status && (e.reply || '') === reply) continue;
+      e.status = status; e.statusLabel = cleanText(m.status_label || RC_STATUS[status] || status.replace(/_/g, ' '), 40); e.reply = reply; e.statusAt = now;
+      if (Number(m.id)) e.rcId = Number(m.id);
+      if (!e.rcName) e.rcName = cleanText(m.content_name, 120);
+      changed = true;
+      // The customer who reported it by hand hears the answer once, in the bell. Automatic reports tell nobody.
+      if (!RC_OPEN.includes(status) && e.userId && !e.auto && !e.told) {
+        e.told = true;
+        const id = `${e.userId}:${e.rcId || e.at}`;
+        store.reportNotes = (store.reportNotes || []).filter((n) => n.id !== id && now - n.at < 14 * 86400000);
+        store.reportNotes.unshift({ id, userId: e.userId, at: now, ...reportNoteText(e) });
+        store.reportNotes = store.reportNotes.slice(0, 400);
+      }
+    }
+    if (changed) saveStore();
+  } catch (e) { rcTrack.error = rcScrub(e.message); } finally { rcTrack.busy = false; }
+}
 const providerSet = () => !!(provider.mode === 'login' ? provider.loginUser && provider.loginPass && provider.site : provider.url && provider.key);
 // "enabled" means customers' reports go to the provider by themselves. Off, they are kept and the admin sends the ones they choose.
 const providerReady = () => !!(provider.enabled && providerSet());
+// ---------- Channel requests (guard 1.94.0) ----------
+// A customer asks for a channel that is missing. It is kept for the owner, who sends it to the Report Center ("Request New Content")
+// or declines it; nothing goes to the provider by itself. The provider's answer is read back like a report's and told to the customer.
+const CR_STATUS = { pending: 'Received', approved: 'Approved', fulfilled: 'Added', rejected: 'Declined', already_exists: 'Already there', declined: 'Declined' };
+const CR_OPEN = ['pending', 'approved'];
+const crTrack = { at: 0, busy: false, error: '' };
+const crPublic = (q, admin) => ({ id: q.id, at: q.at, title: q.title, info: q.info || '', sent: q.sent || 'off', status: q.status || '', statusLabel: q.statusLabel || '', reply: q.reply || '',
+  ...(admin ? { user: q.user, sentTitle: q.sentTitle || '', error: q.error || '' } : {}) });
+function crTell(q) {
+  if (!q.userId || q.told) return;
+  q.told = true;
+  const now = Date.now(), id = `cr:${q.id}`;
+  const t = q.status === 'fulfilled' ? { level: 'info', title: `Channel added: ${q.title}`, text: q.reply || 'The channel you asked for is now in Live TV.' }
+    : q.status === 'already_exists' ? { level: 'info', title: `Already here: ${q.title}`, text: q.reply || 'This channel is already in Live TV. Use the search to find it.' }
+      : { level: 'warn', title: `We can't add this channel: ${q.title}`, text: q.reply || 'Sorry, we were not able to get the channel you asked for.' };
+  store.reportNotes = [{ id, userId: q.userId, at: now, ...t }, ...(store.reportNotes || []).filter((n) => n.id !== id && now - n.at < 14 * 86400000)].slice(0, 400);
+}
+async function crSend(title, info) {
+  if (provider.mode !== 'login' || !providerSet()) return { ok: false, status: 0, text: 'Channel requests need the Report Center login. Add it in Admin → Channel reports.' };
+  try {
+    const r = await rcAuthed('POST', '/content-requests', { request_type: 'channel', title, additional_info: info });
+    if (r.fail) return r.fail;
+    if (r.status < 200 || r.status >= 300) return { ok: false, status: r.status, text: rcScrub(r.error || `The Report Center answered ${r.status}`) };
+    const d = r.data || {};
+    return { ok: true, status: r.status, text: 'Sent.', rcId: Number(d.id || d.request_id || (d.request && d.request.id)) || 0 };
+  } catch (e) { return { ok: false, status: 0, text: rcScrub(e.message) }; }
+}
+async function trackChanReqs(force) {
+  if (provider.mode !== 'login' || !providerSet() || crTrack.busy) return;
+  const now = Date.now();
+  const watching = (store.chanReqs || []).filter((q) => q.sent === 'sent' && now - (q.sentAt || q.at) < 60 * 86400000 && (!q.status || CR_OPEN.includes(q.status)));
+  if (!watching.length || (!force && now - crTrack.at < 5 * 60000)) return;
+  crTrack.busy = true; crTrack.at = now;
+  try {
+    const r = await rcAuthed('GET', '/content-requests/mine');
+    if (r.fail || r.status !== 200) { crTrack.error = rcScrub(r.fail ? r.fail.text : (r.error || `The Report Center answered ${r.status}`)); return; }
+    crTrack.error = '';
+    const theirs = (Array.isArray(r.data.requests) ? r.data.requests : []).filter((x) => x && x.status && x.request_type === 'channel');
+    let changed = false;
+    for (const q of watching) {
+      const name = rcNorm(q.sentTitle || q.title), near = (x) => Math.abs(rcWhen(x.created_at) - (q.sentAt || q.at));
+      const m = (q.rcId && theirs.find((x) => x.id === q.rcId)) || theirs.filter((x) => rcNorm(x.title) === name && near(x) < 2 * 86400000).sort((a, b) => near(a) - near(b))[0];
+      if (!m) continue;
+      const status = String(m.status).slice(0, 30), reply = cleanText(m.customer_reply || m.admin_notes, 300);
+      if (q.status === status && (q.reply || '') === reply) continue;
+      q.status = status; q.statusLabel = CR_STATUS[status] || cleanText(status.replace(/_/g, ' '), 40); q.reply = reply; q.statusAt = now;
+      if (Number(m.id)) q.rcId = Number(m.id);
+      if (!CR_OPEN.includes(status)) crTell(q);
+      changed = true;
+    }
+    if (changed) saveStore();
+  } catch (e) { crTrack.error = rcScrub(e.message); } finally { crTrack.busy = false; }
+}
 // Sends one report to the provider. Resolves {ok, status, text}; never includes the key.
 function sendToProvider(values) {
   if (provider.mode === 'login') return sendViaLogin(values);
@@ -2002,7 +2106,7 @@ function liveTroubleAutoReport(name) {
     if (autoDown.sent.size > 500) autoDown.sent.delete(autoDown.sent.keys().next().value);
     const note = `Reported automatically: would not play for ${users} customers within 10 minutes.`;
     sendToProvider({ channel: e.name, channelId: '', reason: 'Channel is down', note, device: '', user: 'Aurora', group: '', time: new Date().toISOString() }).then((r) => {
-      store.reports = [{ at: Date.now(), channel: e.name, channelId: '', reason: 'Channel is down', note, user: 'Aurora', device: `${users} customers`, group: '', auto: true, forwarded: r.ok ? 'sent' : 'failed', providerStatus: r.status }, ...(store.reports || [])].slice(0, 1000);
+      store.reports = [{ at: Date.now(), channel: e.name, channelId: '', reason: 'Channel is down', note, user: 'Aurora', device: `${users} customers`, group: '', auto: true, forwarded: r.ok ? 'sent' : 'failed', providerStatus: r.status, rcName: (r.ok && r.rcName) || '', rcId: (r.ok && r.rcId) || 0 }, ...(store.reports || [])].slice(0, 1000);
       saveStore();
       if (!r.ok) log('Automatic report to the provider failed:', e.name, r.status || '', String(r.text || '').slice(0, 120));
     }).catch(() => {});
@@ -2052,6 +2156,7 @@ async function inboxFor(me) {
     const t = REQ_NOTE[n.kind](n.title);
     items.push({ id: 'req:' + n.id, type: 'request', level: t.level, title: t.title, text: t.text, at: n.at, action: 'requests' });
   }
+  for (const n of (store.reportNotes || [])) if (n.userId === me.Id && now - n.at < 14 * 86400000) items.push({ id: 'rep:' + n.id, type: 'report', level: n.level, title: n.title, text: n.text, at: n.at });
   const lt = liveTroubleNow();
   if (lt && !(store.users[me.Id]?.noLive || store.users[me.Id]?.noLiveRes)) items.push({ id: 'ann:live-' + lt.id, type: 'announcement', level: lt.level, title: lt.text, text: 'Live TV', at: lt.since });
   for (const m of (store.directMsgs || []).filter((x) => x.userId === me.Id && now - x.at < 30 * 86400000).slice(0, 5)) items.push({ id: 'dm:' + m.id, type: 'message', level: 'info', title: m.text, text: 'From ' + (m.from || 'your provider'), at: m.at });
@@ -3486,6 +3591,7 @@ function describeChange(req, url, subject) {
   if (p === '/connections' && m === 'PUT') return `Set the TV provider connection limit to ${b.limit}${b.alertAt ? `, warn at ${b.alertAt}` : ''}`;
   if (p === '/provider' && m === 'PUT') return 'Changed the TV provider reporting settings';
   if (p === '/provider/key' && m === 'DELETE') return 'Removed the TV provider key';
+  if ((r = p.match(/^\/channel-requests\/[a-f0-9]{12}(?:\/(send|decline))?$/))) return m === 'DELETE' ? 'Removed a channel request' : r[1] === 'send' ? `Sent a channel request to the TV provider: ${String(b.title || '').slice(0, 60)}` : 'Declined a channel request';
   if (p === '/provider/send' && m === 'POST') return `Sent a report to the TV provider by hand: ${String(b.channel || '').slice(0, 60)} (${REASONS.includes(b.reason) ? b.reason : 'Other'})`;
   if (p === '/reports' && m === 'DELETE') return 'Cleared the channel reports';
   if ((r = p.match(/^\/sharing\/([\w-]{1,64})$/)) && m === 'DELETE') return `Cleared the sharing history for ${subject || 'an account'}`;
@@ -4401,6 +4507,28 @@ async function handle(req, res) {
 
   // A signed-in customer reporting a channel. Kept (and, if the admin set up the provider, passed on). Repeats of the
   // same channel from the same account within 10 minutes are ignored, and each account gets 30 reports an hour.
+  // A customer asks for a missing channel (guard 1.94.0). Kept for the owner; three a day for each account.
+  if (url.pathname === '/channel-request' && req.method === 'POST') {
+    let body;
+    try { body = await readBody(req, 8192); } catch (e) { return send(res, 400, { error: e.message }); }
+    const me = await userOfToken(token, String(body.userId || url.searchParams.get('userId') || ''));
+    if (!me) return send(res, 401, { error: 'Not signed in' });
+    const title = cleanText(body.title, 80), info = cleanText(body.info, 300);
+    if (title.length < 2) return send(res, 400, { error: 'Type the name of the channel.' });
+    const mineList = (store.chanReqs || []).filter((q) => q.userId === me.Id);
+    if (mineList.some((q) => rcNorm(q.title) === rcNorm(title) && Date.now() - q.at < 30 * 86400000)) return send(res, 409, { error: 'You already asked for this channel. We have it on the list.' });
+    if (mineList.filter((q) => Date.now() - q.at < 86400000).length >= 3) return send(res, 429, { error: 'You can ask for three channels a day. Try again tomorrow.' });
+    const q = { id: crypto.randomBytes(6).toString('hex'), at: Date.now(), userId: me.Id, user: me.Name, title, info, sent: 'off' };
+    store.chanReqs = [q, ...(store.chanReqs || [])].slice(0, 500);
+    saveStore();
+    queueAlert(`Channel request from ${me.Name}: ${title}`);
+    return send(res, 200, { ok: true, request: crPublic(q) });
+  }
+  if (url.pathname === '/channel-requests/mine' && req.method === 'GET') {
+    const me = await userOfToken(token, url.searchParams.get('userId'));
+    if (!me) return send(res, 401, { error: 'Not signed in' });
+    return send(res, 200, { requests: (store.chanReqs || []).filter((q) => q.userId === me.Id).slice(0, 20).map((q) => crPublic(q)) });
+  }
   if (url.pathname === '/report' && req.method === 'POST') {
     let body;
     try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
@@ -4419,7 +4547,7 @@ async function handle(req, res) {
     reportSeen.set(key, Date.now());
     if (reportSeen.size > 5000) reportSeen.delete(reportSeen.keys().next().value);
     const entry = {
-      at: Date.now(), channel, channelId, reason, note, user: me.Name, device: String(body.device || '').slice(0, 80),
+      at: Date.now(), channel, channelId, reason, note, user: me.Name, userId: me.Id, device: String(body.device || '').slice(0, 80),
       group: String(body.group || '').slice(0, 80), auto: !!body.auto, forwarded: 'off',
     };
     // A channel that stopped loading for one viewer (an automatic "Channel is down") isn't sent to the TV provider until a
@@ -4431,6 +4559,7 @@ async function handle(req, res) {
     if (!held && forwarding) {
       const r = await sendToProvider({ channel, channelId, reason, note: note || (body.auto ? 'Reported automatically after repeated buffering' : ''), device: entry.device, user: me.Name, group: entry.group, time: new Date().toISOString() });
       entry.forwarded = r.ok ? 'sent' : 'failed';
+      if (r.ok && r.rcName) { entry.rcName = r.rcName; entry.rcId = r.rcId || 0; }
       entry.providerStatus = r.status;
       if (!r.ok) log('Report to the provider failed:', r.status || '', r.text.slice(0, 120));
     }
@@ -7463,6 +7592,34 @@ async function handle(req, res) {
     const r = await sendToProvider({ channel: 'Aurora test channel', channelId: 'test', reason: 'Other', note: 'Test report from Aurora. Please ignore.', device: 'Aurora admin', user: 'admin', group: 'Test', time: new Date().toISOString() });
     return send(res, 200, r);
   }
+  // Channel requests for the owner: the list, send one to the provider (the words can be changed first), decline, remove.
+  if (url.pathname === '/channel-requests' && req.method === 'GET') {
+    await Promise.race([trackChanReqs(url.searchParams.get('fresh') === '1').catch(() => {}), new Promise((done) => setTimeout(done, 6000))]);
+    return send(res, 200, { requests: (store.chanReqs || []).slice(0, 100).map((q) => crPublic(q, true)), ready: provider.mode === 'login' && providerSet(), checkedAt: crTrack.at, error: crTrack.error });
+  }
+  const chq = url.pathname.match(/^\/channel-requests\/([a-f0-9]{12})(?:\/(send|decline))?$/);
+  if (chq && (req.method === 'POST' || req.method === 'DELETE')) {
+    const q = (store.chanReqs || []).find((x) => x.id === chq[1]);
+    if (!q) return send(res, 404, { error: 'That request is no longer on the list.' });
+    if (req.method === 'DELETE' && !chq[2]) { store.chanReqs = store.chanReqs.filter((x) => x !== q); saveStore(); return send(res, 200, { ok: true }); }
+    if (req.method !== 'POST' || !chq[2]) return send(res, 405, { error: 'Not allowed' });
+    let body;
+    try { body = await readBody(req, 8192); } catch (e) { return send(res, 400, { error: e.message }); }
+    if (chq[2] === 'decline') {
+      if (q.sent === 'sent') return send(res, 400, { error: 'It was already sent to the provider. Their answer will show here.' });
+      q.sent = 'declined'; q.status = 'declined'; q.statusLabel = 'Declined'; q.reply = cleanText(body.note, 300); q.statusAt = Date.now();
+      crTell(q); saveStore();
+      return send(res, 200, { ok: true, request: crPublic(q, true) });
+    }
+    if (q.sent === 'sent') return send(res, 200, { ok: false, status: 0, text: 'This one was already sent.' });
+    if (overLimit('crsend', 'admin', 20, 3600000)) return send(res, 429, { error: 'Too many requests in an hour. Try again later.' });
+    const title = cleanText(body.title, 80) || q.title, info = cleanText(body.info === undefined ? q.info : body.info, 300);
+    const r = await crSend(title, info);
+    if (r.ok) { q.sent = 'sent'; q.sentAt = Date.now(); q.sentTitle = title; q.rcId = r.rcId || 0; q.status = 'pending'; q.statusLabel = CR_STATUS.pending; q.error = ''; }
+    else { q.error = String(r.text || '').slice(0, 200); log('Channel request to the provider failed:', r.status || '', q.error); }
+    saveStore();
+    return send(res, 200, { ok: r.ok, status: r.status, text: r.text, request: crPublic(q, true) });
+  }
   // One report sent by hand, from Admin → Playback problems or Channel reports. Works with automatic sending off.
   if (url.pathname === '/provider/send' && req.method === 'POST') {
     let body;
@@ -7474,11 +7631,17 @@ async function handle(req, res) {
     const reason = REASONS.includes(body.reason) ? body.reason : 'Other';
     const r = await sendToProvider({ channel, channelId: String(body.channelId || '').slice(0, 120), reason, note: String(body.note || '').slice(0, 300), device: '', user: 'admin', group: '', time: new Date().toISOString() });
     const at = Number(body.reportAt), kept = at ? (store.reports || []).find((x) => x.at === at && x.channel === channel) : null;
-    if (kept) { kept.forwarded = r.ok ? 'sent' : 'failed'; kept.providerStatus = r.status; saveStore(); }
+    if (kept) { kept.forwarded = r.ok ? 'sent' : 'failed'; kept.providerStatus = r.status; if (r.ok && r.rcName) { kept.rcName = r.rcName; kept.rcId = r.rcId || 0; } saveStore(); }
+    else if (r.ok) { // sent from Playback problems: kept too, so its status can be followed
+      store.reports = [{ at: Date.now(), channel, channelId: '', reason, note: String(body.note || '').slice(0, 300), user: 'Admin', device: 'sent by hand', group: '', auto: false, forwarded: 'sent', providerStatus: r.status, rcName: r.rcName || '', rcId: r.rcId || 0 }, ...(store.reports || [])].slice(0, 1000);
+      saveStore();
+    }
     if (!r.ok) log('Report to the provider failed:', r.status || '', String(r.text || '').slice(0, 120));
     return send(res, 200, r);
   }
   if (url.pathname === '/reports' && req.method === 'GET') {
+    // Fresh statuses for the page, but never a long wait for them.
+    await Promise.race([trackReports(url.searchParams.get('fresh') === '1').catch(() => {}), new Promise((done) => setTimeout(done, 6000))]);
     const list = store.reports || [];
     const byChannel = new Map();
     for (const r of list) {
@@ -7488,7 +7651,9 @@ async function handle(req, res) {
       byChannel.set(k, e);
     }
     const channels = [...byChannel.values()].map((e) => ({ ...e, users: e.users.size })).sort((a, b) => b.count - a.count || b.last - a.last).slice(0, 50);
-    return send(res, 200, { reports: list.slice(0, 100), channels, total: list.length });
+    const counts = {};
+    for (const r of list) if (r.status && Date.now() - r.at < 14 * 86400000) counts[r.statusLabel || r.status] = (counts[r.statusLabel || r.status] || 0) + 1;
+    return send(res, 200, { reports: list.slice(0, 100), channels, total: list.length, tracking: { on: provider.mode === 'login' && providerSet(), checkedAt: rcTrack.at, error: rcTrack.error, counts } });
   }
   if (url.pathname === '/reports' && req.method === 'DELETE') { store.reports = []; saveStore(); return send(res, 200, { ok: true }); }
 
@@ -7818,6 +7983,8 @@ function start() {
   try { noticeRulesChanged(); } catch (e) { log('Could not tell the resellers about the new rules:', e.message); }
   setTimeout(() => sweepIdleDevices().catch(() => {}), (Number(cfg.idleSweepStartSeconds) || 300) * 1000); setInterval(() => sweepIdleDevices().catch(() => {}), 6 * 3600000).unref();
   setTimeout(() => watchRequests().catch(() => {}), 90000); setInterval(() => watchRequests().catch(() => {}), 10 * 60000).unref();
+  setTimeout(() => trackReports(true).catch(() => {}), 120000); setInterval(() => trackReports(true).catch(() => {}), 10 * 60000).unref();
+  setTimeout(() => trackChanReqs(true).catch(() => {}), 150000); setInterval(() => trackChanReqs(true).catch(() => {}), 30 * 60000).unref();
   setTimeout(() => syncAllImports().catch(() => {}), 120000); setInterval(() => syncAllImports().catch(() => {}), 6 * 3600000).unref();
   setTimeout(() => maybeSendSummary().catch(() => {}), 20000); setInterval(() => maybeSendSummary().catch(() => {}), 60000);
   setTimeout(() => syncRequestsUsers().catch(() => {}), 25000); setInterval(() => syncRequestsUsers().catch(() => {}), 2 * 60000).unref();
