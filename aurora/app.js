@@ -12609,6 +12609,7 @@
       const newest = builds[0].code, offered = rec.on ? rec.code : newest;
       const waiting = rec.on ? builds.filter((b) => b.code > rec.code).length : 0;
       const curName = (builds.find((b) => b.code === offered) || {}).name || '';
+      const follows = app === 'lite' && !rec.on && !!st.full?.on; // Lite has no control of its own: it follows the main app's Send
       const list = rec.on ? builds.slice(0, 12).map((b) => {
         const sent = b.code <= rec.code, cur = b.code === rec.code;
         return `<div class="uc-rel"><div class="uc-top"><div><strong>${esc(b.name)}</strong>
@@ -12630,18 +12631,19 @@
             <div class="m-actions"><button class="btn btn-red" data-uc-send="${app}:${b.code}:${esc(b.name)}">Yes, send it</button><button class="btn btn-gray" data-uc-cancel>Not yet</button></div></div></div>`;
       }).join('') : '';
       return `<h3 class="uc-h">${esc(title)}</h3>
-        <dl class="admin-dl"><dt>Customers are offered</dt><dd>${rec.on ? `<strong>${esc(curName || 'build ' + rec.code)}</strong>${rec.required ? ' <span class="pill bad">required</span>' : ''}` : 'The newest build, as soon as it exists'}
-          <span class="pill">${rec.on ? waiting + (waiting === 1 ? ' build' : ' builds') + ' not sent yet' : 'control off'}</span></dd></dl>
-        ${rec.on ? '' : `<div class="m-actions"><button class="btn btn-red" data-uc-on="${app}:${newest}">Take control: hold customers on ${esc(builds[0].name)}</button></div>`}
+        <dl class="admin-dl"><dt>Customers are offered</dt><dd>${rec.on ? `<strong>${esc(curName || 'build ' + rec.code)}</strong>${rec.required ? ' <span class="pill bad">required</span>' : ''}` : follows ? `<strong>The same build you sent for Aurora</strong> (build ${st.full.code})` : 'The newest build, as soon as it exists'}
+          <span class="pill">${rec.on ? waiting + (waiting === 1 ? ' build' : ' builds') + ' not sent yet' : follows ? 'follows Aurora' : 'control off'}</span></dd></dl>
+        ${follows ? '<p class="muted">Lite and Lite 5 devices only get an update when you press Send for Aurora above. Needs Aurora Guard 1.95.0. Use the button below only if you want to send Lite updates separately.</p>' : ''}
+        ${rec.on ? '' : `<div class="m-actions"><button class="btn ${follows ? 'btn-gray' : 'btn-red'}" data-uc-on="${app}:${follows ? Math.min(newest, st.full.code) || newest : newest}">${follows ? 'Control Lite separately' : `Take control: hold customers on ${esc(builds[0].name)}`}</button></div>`}
         ${list}
-        ${rec.on ? `<div class="m-actions"><button class="btn btn-gray" data-uc-off="${app}">Turn control off (every new build goes out)</button></div>` : ''}`;
+        ${rec.on ? `<div class="m-actions"><button class="btn btn-gray" data-uc-off="${app}">${app === 'lite' && st.full?.on ? 'Stop controlling Lite separately (follow Aurora again)' : 'Turn control off (every new build goes out)'}</button></div>` : ''}`;
     };
     host.innerHTML = `<section class="admin-card uc">
       <h2>Update control</h2>
       <p class="muted">New builds are made as you keep working. With control on, customers on Android, Fire TV and Android TV only get a prompt when you press Send. Admin accounts always get the newest build, so you can try it first. iPhone and Apple TV update through TestFlight, so this can't hold them back.</p>
       <label class="uc-pause"><input type="checkbox" data-uc-pause${st.paused ? ' checked' : ''}> <span><strong>Pause all update prompts</strong><br><span class="muted">Nobody is asked to update while this is on.</span></span></label>
       ${st.paused ? '<p class="live-result bad">Update prompts are paused right now, so nobody sees an update. Untick the box above to turn them back on. Send is switched off until you do.</p>' : ''}
-      ${group('full', 'Aurora', full)}${group('lite', 'Aurora Lite', lite)}
+      ${group('full', 'Aurora', full)}${group('lite', 'Aurora Lite and Lite 5', lite)}
       <div class="live-result" data-uc-result></div></section>`;
     const out = $('[data-uc-result]', host);
     const put = async (payload, done) => {
@@ -14061,7 +14063,7 @@
     try { last = JSON.parse(store.get('ef.releaseCtl') || '{}') || {}; } catch { /* none */ }
     if (!guardEnabled) return last;
     try {
-      const r = await fetch(`${guardUrl.replace(/\/+$/, '')}/release?app=${window.AURORA_LITE ? 'lite' : 'full'}`, { cache: 'no-store', signal: timeoutSignal(4000) });
+      const r = await fetch(`${guardUrl.replace(/\/+$/, '')}/release?app=${window.AURORA_LITE || window.AURORA_LITE5 ? 'lite' : 'full'}`, { cache: 'no-store', signal: timeoutSignal(4000) });
       if (!r.ok) return last;
       const d = await r.json();
       last = { on: !!d.on, code: Number(d.code) || 0, required: !!d.required, paused: !!d.paused, notes: Array.isArray(d.notes) ? d.notes.slice(0, 12).map((x) => String(x).slice(0, 200)) : [] };

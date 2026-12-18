@@ -1706,7 +1706,9 @@ async function releaseBuilds() {
   return list;
 }
 const releaseState = () => { const r = store.release || (store.release = {}); for (const k of ['full', 'lite']) if (!r[k]) r[k] = { on: false, code: 0, required: false, at: 0, by: '', log: [] }; if (typeof r.paused !== 'boolean') r.paused = false; return r; };
-const releasePublic = (app) => { const st = releaseState(), r = st[app === 'lite' ? 'lite' : 'full']; return { on: !!r.on, code: r.on ? r.code : 0, required: !!(r.on && r.required), paused: !!st.paused, notes: r.on && Array.isArray(r.notes) ? r.notes : [] }; };
+// Lite and Lite 5 follow the main app's Send button unless Lite has its own control switched on (guard 1.95.0): with only the main app
+// controlled, Lite devices used to be offered every new build the moment it existed. All three apps share their build numbers.
+const releasePublic = (app) => { const st = releaseState(), r = app === 'lite' && st.lite.on ? st.lite : st.full; return { on: !!r.on, code: r.on ? r.code : 0, required: !!(r.on && r.required), paused: !!st.paused, notes: r.on && Array.isArray(r.notes) ? r.notes : [] }; };
 // The admin's own "what's new" for an update (guard 1.86.2): one change per line, shown to customers instead of the build notes from GitHub.
 const releaseNotesOf = (v) => (Array.isArray(v) ? v : String(v == null ? '' : v).split(/\r?\n/)).map((x) => cleanText(String(x).replace(/^\s*[-*\u2022]\s*/, ''), 200)).filter(Boolean).slice(0, 12);
 const lfState = () => store.libFix || (store.libFix = { on: false, hour: 3, sure: 'sure', tell: true, last: null, day: '', log: [], tried: {} });
