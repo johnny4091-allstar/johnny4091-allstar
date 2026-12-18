@@ -686,12 +686,12 @@ public class LivePlayerActivity extends Activity {
     private static final long BACKUP_STALL_MS = 8000;
     private static final long NO_PICTURE_MS = 12000;
     /** Sound has been playing this long and there is still no picture: the device's own video decoder can't show this channel. */
-    private static final long SOFT_VIDEO_AFTER_MS = 5000;
+    private static final long SOFT_VIDEO_AFTER_MS = 10000; // was 5 s: a slow start was being taken for a broken picture, and the restart is a new connection
     private long playingSince = 0;
     private boolean stallSwitch = false, frameShown = false;
     /** The device's decoder gave no picture (or said it can't): let the slower software video decoder try. Only once per player. */
     /** The picture stopped for this long while the sound carries on: the device's decoder is stuck, so the software one gets a go. */
-    private static final long FROZEN_VIDEO_MS = 4000;
+    private static final long FROZEN_VIDEO_MS = 8000; // was 4 s: short freezes clear by themselves, and the restart is a new connection
     private long lastRendered = -1, renderedChangedAt = 0;
     private boolean frozenRestarted = false; // once per channel tune
     /** A picture that showed once and then stands still (seen on Fire OS 7 sticks): the frames the screen got stopped growing. */
@@ -703,7 +703,7 @@ public class LivePlayerActivity extends Activity {
         long now = System.currentTimeMillis(), n = dc.renderedOutputBufferCount;
         if (lastRendered < 0 || n != lastRendered) { lastRendered = n; renderedChangedAt = now; return; }
         if (now - renderedChangedAt > FROZEN_VIDEO_MS) {
-            escalateVideo("picture stopped moving for 4 s");
+            escalateVideo("picture stopped moving for 8 s");
             renderedChangedAt = now; // wait another stretch before looking again
         }
     }
@@ -789,7 +789,7 @@ public class LivePlayerActivity extends Activity {
             checkVideoMoving();
             if (!noPictureNoted && !frameShown && playingSince > 0 && System.currentTimeMillis() - playingSince > 10000) { noPictureNoted = true; noteVideo("sound for 10 s and still no picture"); }
             // Sound but no picture: the stick's own decoder can't show this channel (or is stuck), so try the software one.
-            if ((!plainTs || softwareVideoOff) && !frameShown && playingSince > 0 && System.currentTimeMillis() - playingSince > SOFT_VIDEO_AFTER_MS && decoderMayBeAtFault()) escalateVideo("sound for 5 s and no picture");
+            if ((!plainTs || softwareVideoOff) && !frameShown && playingSince > 0 && System.currentTimeMillis() - playingSince > SOFT_VIDEO_AFTER_MS && decoderMayBeAtFault()) escalateVideo("sound for 10 s and no picture");
             if (player.getPlayWhenReady() && player.getPlaybackState() == Player.STATE_BUFFERING
                     && bufferingSince > 0 && System.currentTimeMillis() - bufferingSince > stallLimit()) {
                 stallSwitch = backupLeft; // no picture for 8 s and a backup waiting: switch now, no second try of the dead main address
