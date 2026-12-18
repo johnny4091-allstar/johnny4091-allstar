@@ -681,7 +681,7 @@ public class LivePlayerActivity extends Activity {
     };
 
     /** A stream can stall without any error (the provider stops sending but keeps the connection open). */
-    private static final long WATCHDOG_MS = 2000;
+    private static final long WATCHDOG_MS = 5000; // was every 2 s; the checks it makes are measured in 8 to 25 seconds, so small sticks are left alone more
     /** A channel that has a backup waits this long without a picture before switching to it (instead of the full stall time). */
     private static final long BACKUP_STALL_MS = 8000;
     private static final long NO_PICTURE_MS = 12000;
