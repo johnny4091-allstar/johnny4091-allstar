@@ -13038,7 +13038,10 @@
     const say = (html, cls = '') => { result.className = 'live-result' + (cls ? ' ' + cls : ''); result.innerHTML = html; };
     const val = (id) => $(`[data-pv="${id}"]`, body);
     const reload = () => setTimeout(() => { if (isCurrent()) adminReports(body, isCurrent); }, 1200);
-    $('[data-save]', body)?.addEventListener('click', async () => {
+    // An older Guard ignores the login fields without complaining, so say it plainly instead of failing oddly.
+    const OLD_GUARD = 'Aurora Guard on your PC is older than 1.92.0, so it cannot use a Report Center login yet. Update it in Admin → Server health, restart it, then save the login again.';
+    // Saves what is typed. Resolves true when it was saved; the Test button saves first, so it never tests old settings.
+    const saveForm = async (quiet) => {
       say('<div class="spinner"></div> Saving…');
       try {
         const payload = { enabled: val('enabled').checked, url: val('url').value.trim(), method: val('method').value, keyIn: val('keyIn').value, keyName: val('keyName').value.trim(), body: val('body').value,
@@ -13046,17 +13049,25 @@
         const key = val('key').value.trim(), pass = val('loginPass').value;
         if (key) payload.key = key;
         if (pass) payload.loginPass = pass;
-        if (payload.mode === 'login' && (!payload.loginUser || !(pass || prov.loginSet))) return say('Type the Report Center username and password first.', 'bad');
-        await guard('/provider', { method: 'PUT', body: payload });
+        if (payload.mode === 'login' && (!payload.loginUser || !(pass || prov.loginSet))) { say('Type the Report Center username and password first.', 'bad'); return false; }
+        const saved = await guard('/provider', { method: 'PUT', body: payload });
+        if (payload.mode === 'login' && saved?.mode !== 'login') { say(esc(OLD_GUARD), 'bad'); return false; }
+        prov = { ...prov, ...saved };
+        const pill = $('[data-mode-box="login"] .pill', body);
+        if (pill && saved.loginSet) { pill.className = 'pill'; pill.textContent = 'set'; }
         val('key').value = ''; val('loginPass').value = '';
+        if (quiet) return true;
         say(key || pass ? 'Saved, with the new ' + (pass ? 'password' : 'key') + '.' : 'Saved.', 'good');
         reload();
-      } catch (e) { say("Couldn't save: " + esc(e.message), 'bad'); }
-    });
+        return true;
+      } catch (e) { say("Couldn't save: " + esc(e.message), 'bad'); return false; }
+    };
+    $('[data-save]', body)?.addEventListener('click', () => saveForm(false));
     val('mode')?.addEventListener('change', () => { $$('[data-mode-box]', body).forEach((x) => { x.hidden = x.dataset.modeBox !== val('mode').value; }); $('[data-test]', body).textContent = val('mode').value === 'login' ? 'Test the login' : 'Send a test report'; });
     $('[data-test]', body)?.addEventListener('click', async () => {
+      if (!await saveForm(true)) return;
       const loginMode = (prov.mode || 'api') === 'login';
-      say(`<div class="spinner"></div> ${loginMode ? 'Signing in to the Report Center…' : 'Sending a test report…'} (save first if you changed anything)`);
+      say(`<div class="spinner"></div> ${loginMode ? 'Saved. Signing in to the Report Center…' : 'Saved. Sending a test report…'}`);
       try {
         const r = await guard('/provider/test', { method: 'POST' });
         say(r.ok && loginMode ? `It works. ${esc(r.text || '')}` : r.ok ? `The provider accepted it (status ${esc(r.status)}). ${esc(r.text || '')}` : `The provider did not accept it${r.status ? ` (status ${esc(r.status)})` : ''}: ${esc(r.text || '')}`, r.ok ? 'good' : 'bad');
