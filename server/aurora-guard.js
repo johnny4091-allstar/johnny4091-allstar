@@ -539,9 +539,9 @@ const providerSet = () => !!(provider.mode === 'login' ? provider.loginUser && p
 const providerReady = () => !!(provider.enabled && providerSet());
 // ---------- The safety stop on automatic sending (guard 1.96.0) ----------
 // Everything that goes to the provider without the owner pressing a button passes through here. The same channel goes at most once in six
-// hours. Three in ten minutes, twelve in a day, or three answers of "working for us" in a day mean the reports are not to be trusted:
+// hours. Two in ten minutes with a third following, six in a day, or two answers of "working for us" in a day mean the reports are not to be trusted:
 // automatic sending stops itself, the owner is told, and it stays stopped until they turn it back on in Admin. Reports are still kept.
-const FUSE_BURST = 3, FUSE_BURST_MS = 10 * 60000, FUSE_DAY = 12, FUSE_SAME_MS = 6 * 3600000, FUSE_FALSE = 3;
+const FUSE_BURST = 2, FUSE_BURST_MS = 10 * 60000, FUSE_DAY = 6, FUSE_SAME_MS = 6 * 3600000, FUSE_FALSE = 2;
 const fuseLog = { sent: [], chans: new Map() };
 function fuseTrip(why) {
   if (provider.fuse) return;
@@ -569,7 +569,15 @@ function fuseCheckFalse() {
   const n = (store.reports || []).filter((x) => x.status === 'no_issue' && x.at > since && x.user !== 'Admin').length;
   if (n >= FUSE_FALSE) fuseTrip(`the provider tested ${n} reported channels in a day and they were working.`);
 }
-function fuseReset() { provider.fuse = null; provider.fuseResetAt = Date.now(); fuseLog.sent = []; saveProvider(); }
+// The first start on 1.96.0 switches automatic sending off once: the provider was flooded with false reports, so it only comes back
+// when the owner ticks the box again knowing the new rules.
+function fuseFirstRun() {
+  if (provider.fuseSeen) return;
+  provider.fuseSeen = true;
+  if (provider.enabled) { provider.enabled = false; provider.fuse = { at: Date.now(), why: 'Automatic sending was switched off by this update because the TV provider was getting false reports.' }; log('Automatic sending to the provider was switched off by the update to 1.96.0'); }
+  try { saveProvider(); } catch { /* next save */ }
+}
+function fuseReset() { provider.fuse = null; provider.fuseResetAt = Date.now(); provider.enabled = true; fuseLog.sent = []; saveProvider(); }
 // ---------- Channel requests (guard 1.94.0) ----------
 // A customer asks for a channel that is missing. It is kept for the owner, who sends it to the Report Center ("Request New Content")
 // or declines it; nothing goes to the provider by itself. The provider's answer is read back like a report's and told to the customer.
@@ -8031,6 +8039,7 @@ function start() {
   try { noticeRulesChanged(); } catch (e) { log('Could not tell the resellers about the new rules:', e.message); }
   setTimeout(() => sweepIdleDevices().catch(() => {}), (Number(cfg.idleSweepStartSeconds) || 300) * 1000); setInterval(() => sweepIdleDevices().catch(() => {}), 6 * 3600000).unref();
   setTimeout(() => watchRequests().catch(() => {}), 90000); setInterval(() => watchRequests().catch(() => {}), 10 * 60000).unref();
+  fuseFirstRun();
   setTimeout(() => trackReports(true).catch(() => {}), 120000); setInterval(() => trackReports(true).catch(() => {}), 10 * 60000).unref();
   setTimeout(() => trackChanReqs(true).catch(() => {}), 150000); setInterval(() => trackChanReqs(true).catch(() => {}), 30 * 60000).unref();
   setTimeout(() => syncAllImports().catch(() => {}), 120000); setInterval(() => syncAllImports().catch(() => {}), 6 * 3600000).unref();
