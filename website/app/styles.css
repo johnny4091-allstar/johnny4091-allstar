@@ -3270,3 +3270,7 @@ html.kbd-nav .tm-guide .tm-group:focus small { color: rgba(4, 16, 31, .78) !impo
 
 /* The provider's answer under a channel report (Admin → Channel reports) */
 .report-reply { margin: .25rem 0; padding: .35rem .6rem; border-left: 3px solid var(--accent, #2ad4a0); background: rgba(255,255,255,.04); border-radius: 0 8px 8px 0; font-size: .9rem; }
+
+/* Request a TV channel (Requests page) and the list under it */
+.cr-open { margin-left: auto; }
+.cr-head { margin: 1.1rem 0 .4rem; font-size: 1rem; }
