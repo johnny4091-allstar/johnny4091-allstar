@@ -404,6 +404,8 @@ The admin chooses which customers can browse and play the TV provider's movies a
 
 ## 1.92.0
 
+**Report status tracking (1.94.0).** With a Report Center login, the guard reads that login's own report list every ten minutes while any sent report is still open (`GET /api/fix-requests/mine`, nothing is written). Each kept report gets the provider's status (Received, Working on it, Fixed, Working for us, Can't fix ...) and its short answer, shown in Admin → Channel reports. A customer who reported a channel by hand gets the answer once in their bell; automatic reports tell nobody. Reports sent from Playback problems are kept too, so they can be followed.
+
 **Channels that fail, reported by themselves (1.93.0).** With automatic sending on, a live channel that would not play for two different customers within ten minutes is filed with the provider as 'Channel is down' without anyone pressing a button: once per channel in six hours, at most 25 a day. It is listed in Admin → Channel reports as an automatic report from 'Aurora'. Problems recorded before the switch was on are never sent on their own.
 
 **Sending reports by hand.** "Send customers' reports to the provider automatically" is off unless ticked. While it is off nothing goes to the provider on its own: reports are kept, and the owner presses "Report to provider" on a live channel in Admin → Playback problems, or on a kept report in Admin → Channel reports (`POST /provider/send`, owner only, 40 an hour). The channel, the reason and the note can be changed before sending.

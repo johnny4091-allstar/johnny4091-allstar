@@ -12973,13 +12973,13 @@
     function xtChannelUpdate(x, e) { const y = { ...x }; if (!e) { y.edited = false; y.hidden = false; if (y.origName) { y.name = y.origName; y.origName = ''; } return y; } y.edited = true; y.hidden = !!e.hidden; if (e.name) { y.origName = y.origName || y.name; y.name = e.name; } else if (y.origName) { y.name = y.origName; y.origName = ''; } if (e.num) y.num = e.num; return y; }
   }
 
-  async function adminReports(body, isCurrent) {
+  async function adminReports(body, isCurrent, fresh) {
     if (!guardEnabled) {
       body.innerHTML = '<section class="admin-card"><h2>Channel reports</h2><p class="muted">Aurora Guard is switched off, and it is what keeps the provider key and the reports. Switch it on (see server/README.md), then come back.</p></section>';
       return;
     }
     let prov, rep;
-    try { [prov, rep] = await Promise.all([isAdmin() ? guard('/provider') : Promise.resolve(null), guard('/reports')]); } catch (e) {
+    try { [prov, rep] = await Promise.all([isAdmin() ? guard('/provider') : Promise.resolve(null), guard('/reports', fresh ? { params: { fresh: 1 } } : undefined)]); } catch (e) {
       body.innerHTML = `<section class="admin-card"><h2>Channel reports</h2><p class="empty-msg">Couldn't reach Aurora Guard: ${esc(e.message)}. Channel reports need guard version 1.1.0 or newer on the server PC.</p></section>`;
       return;
     }
@@ -12988,7 +12988,11 @@
     const chRow = (c) => `<div class="admin-row" tabindex="-1"><div class="admin-row-main"><strong>${esc(c.channel)}</strong>
       <div class="muted">${esc(Object.entries(c.reasons).map(([k, v]) => `${k} ×${v}`).join(' · '))} · ${c.users} ${c.users === 1 ? 'customer' : 'customers'}</div></div>
       <div class="admin-row-time">${c.count} ${c.count === 1 ? 'report' : 'reports'} · ${esc(timeAgo(c.last))}</div></div>`;
-    const recRow = (r) => `<div class="admin-row" tabindex="-1"><div class="admin-row-main"><strong>${esc(r.channel)}</strong> · ${esc(r.reason)}${r.auto ? ' <span class="pill">automatic</span>' : ''}
+    // What the provider says about a report (guard 1.94.0): Received, Working on it, Fixed ...
+    const stCls = (s) => s === 'resolved' ? 'good' : ['open', 'in_progress', 'needs_info'].includes(s) ? 'warn' : s === 'no_issue' ? '' : 'bad';
+    const stPill = (r) => r.status ? ` <span class="pill ${stCls(r.status)}">${esc(r.statusLabel || r.status)}</span>` : r.forwarded === 'sent' && rep.tracking?.on ? ' <span class="pill">waiting for the provider</span>' : '';
+    const recRow = (r) => `<div class="admin-row" tabindex="-1"><div class="admin-row-main"><strong>${esc(r.channel)}</strong> · ${esc(r.reason)}${r.auto ? ' <span class="pill">automatic</span>' : ''}${stPill(r)}${r.reply ? `
+      <div class="report-reply">Provider: ${esc(r.reply)}</div>` : ''}
       <div class="muted">${esc(r.user)} · ${esc(r.device)}${r.note ? ' · ' + esc(r.note) : ''} · ${r.forwarded === 'sent' ? 'sent to the provider' : r.forwarded === 'failed' ? '<span class="pill bad">the provider did not accept it</span>' : r.forwarded === 'held' ? 'kept here, waiting for a second person to report it before it goes to the provider' : 'kept here only'}</div></div>
       <div class="admin-row-time">${esc(timeAgo(r.at))}${prov?.ready && r.forwarded !== 'sent' ? `<br><button class="btn btn-gray btn-small" data-rsend="${r.at}">Report to provider</button>` : ''}</div></div>`;
     body.innerHTML = `
@@ -13033,8 +13037,10 @@
         ${rep.total && isAdmin() ? '<div class="m-actions"><button class="btn btn-gray" data-clear>Clear the list</button></div>' : ''}
       </section>
       <section class="admin-card">
-        <h2>Latest reports</h2>
-        <div class="admin-list">${rep.reports.slice(0, 30).map(recRow).join('') || '<p class="muted">Nothing yet.</p>'}</div>
+        <h2>Latest reports${rep.tracking?.on ? ' <small>with the provider\'s answer</small>' : ''}</h2>
+        ${rep.tracking?.on ? `<p class="muted">${Object.keys(rep.tracking.counts || {}).length ? 'Last 14 days: ' + esc(Object.entries(rep.tracking.counts).map(([k, n]) => `${n} ${k.toLowerCase()}`).join(' · ')) + '. ' : ''}${rep.tracking.error ? `<span class="pill bad">Could not read the statuses: ${esc(rep.tracking.error)}</span>` : rep.tracking.checkedAt ? 'Checked ' + esc(timeAgo(rep.tracking.checkedAt)) + '. ' : ''}The status of each sent report is read from the Report Center every 10 minutes. A customer who reported a channel gets the answer in their bell.
+          <button class="btn btn-gray btn-small" data-track>Check now</button></p>` : ''}
+        <div class="admin-list">${rep.reports.slice(0, 60).map(recRow).join('') || '<p class="muted">Nothing yet.</p>'}</div>
       </section>`;
     const result = $('[data-result]', body);
     const say = (html, cls = '') => { result.className = 'live-result' + (cls ? ' ' + cls : ''); result.innerHTML = html; };
@@ -13080,6 +13086,7 @@
       try { await guard('/provider/key', { method: 'DELETE' }); toast('Key removed', 2000); } catch (e) { toast("Couldn't remove it: " + e.message); }
       adminReports(body, isCurrent);
     });
+    $('[data-track]', body)?.addEventListener('click', (e) => { e.target.disabled = true; e.target.textContent = 'Checking…'; adminReports(body, isCurrent, true); });
     $$('[data-rsend]', body).forEach((b) => b.addEventListener('click', () => {
       const r = rep.reports.find((x) => String(x.at) === b.dataset.rsend);
       if (r) openProviderSend({ channel: r.channel, channelId: r.channelId, reason: r.reason, note: r.note, reportAt: r.at }, () => { b.textContent = 'Sent'; b.disabled = true; });

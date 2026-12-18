@@ -3267,3 +3267,6 @@ html.kbd-nav .tm-guide .tm-group:focus small { color: rgba(4, 16, 31, .78) !impo
 /* "Report to provider" on a row in Admin → Playback problems and Channel reports */
 .btn.btn-small { padding: .3rem .7rem; font-size: .8rem; margin-top: .35rem; min-height: 0; }
 .admin-row-time { text-align: right; }
+
+/* The provider's answer under a channel report (Admin → Channel reports) */
+.report-reply { margin: .25rem 0; padding: .35rem .6rem; border-left: 3px solid var(--accent, #2ad4a0); background: rgba(255,255,255,.04); border-radius: 0 8px 8px 0; font-size: .9rem; }
