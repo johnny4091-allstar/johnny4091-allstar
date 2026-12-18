@@ -3666,6 +3666,8 @@
     // No automatic "Buffering" report any more: three pauses in a sitting is usually the viewer's own connection or the player's own
     // reconnects, and the TV provider was getting hundreds of them. It still shows in Admin → Playback problems (below).
     if (stats?.stalls >= 3) playLog.add({ kind: 'live-stalling', title: ch?.name || '', stalls: stats.stalls, watchedMin: stats.minutes, buffer: stats.buffer });
+    // The device's decoder gave up: kept apart from failed channels, so it never counts against the channel or reaches the provider.
+    if (stats?.deviceFailed) { playLog.add({ kind: 'live-device', title: stats.deviceFailed, error: 'this device could not decode the picture or sound' }); appLog.add('warn', `Live TV: this device could not play ${stats.deviceFailed}`); }
     if (stats?.failed > 0) {
       playLog.add({ kind: 'live-failed', title: stats.failedName || ch?.name || '', error: stats.failedCode ? `provider answered ${stats.failedCode}` : 'no picture', count: stats.failed });
       appLog.add('warn', `Live TV: ${stats.failed} ${stats.failed === 1 ? 'channel' : 'channels'} stopped working (last ${stats.failedName || '?'}${stats.failedCode ? ', provider answered ' + stats.failedCode : ''})`);
@@ -7655,6 +7657,7 @@
   const PROBLEM_KINDS = {
     failed: ['Would not play', 'bad'], converted: ['Had to convert', 'warn'], stalling: ['Kept buffering', 'warn'],
     'live-failed': ['Live channel failed', 'bad'], 'live-stalling': ['Live TV kept buffering', 'warn'], 'live-slow-start': ['Channels slow to start', 'warn'],
+    'live-device': ['This device could not play it', 'warn'], // the device's own decoder, not the channel: never reported, no button
   };
   async function playProblems(users, days) {
     const since = Date.now() - days * DAY;

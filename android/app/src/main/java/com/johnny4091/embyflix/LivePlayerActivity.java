@@ -84,6 +84,8 @@ public class LivePlayerActivity extends Activity {
     static final String RESULT_FAVS = "favs"; // JSON [{index, fav}] for channels the viewer starred or un-starred
     static final String RESULT_VISITED = "visited"; // JSON [index, ...]: channels the viewer settled on for a few seconds, oldest first
     static final String RESULT_FAILED = "failed", RESULT_FAILED_NAME = "failedName", RESULT_FAILED_CODE = "failedCode";
+    static final String RESULT_DEVICE_FAILED = "deviceFailed"; // a channel this device could not decode: never counted against the channel
+
 
     private static final int ACCENT = Color.parseColor("#2AD4D0");
     private static final int PANEL = Color.parseColor("#E6070C1C");
@@ -130,6 +132,29 @@ public class LivePlayerActivity extends Activity {
     private boolean backupShown; // the "backup stream" note has been shown for this channel
     private boolean failureCounted; // this channel's failure is already counted (OK to retry doesn't count it again)
     private String failedName = "";
+    /** The last failure was this device's own decoder (picture or sound), not the provider's stream. */
+    private boolean lastDeviceFault;
+    private String deviceFailedName = "";
+    private static boolean deviceFault(PlaybackException e) {
+        if (e == null) return false;
+        if (e.errorCode >= 4000 && e.errorCode < 6000) return true; // decoding and audio output errors
+        return e instanceof androidx.media3.exoplayer.ExoPlaybackException
+                && ((androidx.media3.exoplayer.ExoPlaybackException) e).type == androidx.media3.exoplayer.ExoPlaybackException.TYPE_RENDERER;
+    }
+    // A slow connection is left to buffer: the stream is only opened again when nothing at all has arrived for a while.
+    private long seenNetBytes = -1, bytesChangedAt = 0;
+    // A channel that paused twice gets a bigger cushion before it carries on, instead of pausing again and again.
+    private static final long CUSHION_MS = 15000, CUSHION_MAX_WAIT_MS = 25000;
+    private int channelStalls;
+    private boolean stalledMidPlay, cushionHold;
+    private long cushionSince;
+    private void endCushion() {
+        if (!cushionHold) return;
+        cushionHold = false;
+        if (player == null) return;
+        if (player.getPlaybackState() == Player.STATE_READY && loader != null) loader.hide();
+        player.setPlayWhenReady(true);
+    }
     private long bufferingSince;
     private boolean stopped;
     private String group = "";
@@ -496,6 +521,8 @@ public class LivePlayerActivity extends Activity {
                 boolean midPlay = wasReady;
                 if (state == Player.STATE_BUFFERING && wasReady) {
                     stalls++;
+                    channelStalls++;
+                    stalledMidPlay = true;
                     // Stopping to buffer every few seconds with a fast connection is usually the video decoder starving, not the network.
                     long nowMs = System.currentTimeMillis();
                     stallTimes.addLast(nowMs);
@@ -514,6 +541,16 @@ public class LivePlayerActivity extends Activity {
                     status.setVisibility(View.GONE);
                     // Playing from a backup: say so on the channel banner, once.
                     if (!channels.isEmpty() && channels.get(index).altUsed > 0 && !backupShown) { backupShown = true; showBanner(); }
+                    // The second pause on this channel (and every one after): wait for a bigger cushion before carrying on.
+                    if (stalledMidPlay) {
+                        stalledMidPlay = false;
+                        if (channelStalls >= 2 && !cushionHold && player.getPlayWhenReady() && player.getTotalBufferedDuration() < CUSHION_MS) {
+                            cushionHold = true;
+                            cushionSince = System.currentTimeMillis();
+                            player.setPlayWhenReady(false);
+                            showLoader(true);
+                        }
+                    }
                 } else if (state == Player.STATE_BUFFERING) {
                     if (bufferingSince == 0) bufferingSince = System.currentTimeMillis();
                 } else if (state == Player.STATE_ENDED) {
@@ -603,6 +640,7 @@ public class LivePlayerActivity extends Activity {
         noPictureNoted = false;
         frozenRestarted = false;
         reopens.clear(); // the viewer chose a channel: a fresh count of automatic reconnects
+        channelStalls = 0; stalledMidPlay = false; cushionHold = false; lastDeviceFault = false;
         lastRendered = -1;
         loadStartedAt = System.currentTimeMillis();
         tunedAt = android.os.SystemClock.elapsedRealtime();
@@ -655,6 +693,7 @@ public class LivePlayerActivity extends Activity {
         // A real reconnect: load the channel afresh. (prepare() alone does nothing while the player is still "buffering" on a
         // stream that went silent.) And start timing again, so if it stays silent the watchdog tries again, then switches format.
         bufferingSince = System.currentTimeMillis();
+        cushionHold = false; stalledMidPlay = false;
         setSource(itemFor(channels.get(index)));
         player.prepare();
         player.setPlayWhenReady(true);
@@ -787,11 +826,17 @@ public class LivePlayerActivity extends Activity {
             Channel wc = channels.isEmpty() ? null : channels.get(index);
             boolean backupLeft = wc != null && wc.altUsed < wc.alts.size();
             checkVideoMoving();
+            long nowW = System.currentTimeMillis(), arrived = netBytes.get();
+            if (arrived != seenNetBytes) { seenNetBytes = arrived; bytesChangedAt = nowW; }
+            if (cushionHold && (player.getPlaybackState() != Player.STATE_READY || player.getTotalBufferedDuration() >= CUSHION_MS || nowW - cushionSince > CUSHION_MAX_WAIT_MS)) endCushion();
+            // Still arriving, only slowly: keep buffering. Nothing for a while (or far too long either way): open the stream again.
+            long bufferingFor = bufferingSince > 0 ? nowW - bufferingSince : 0;
+            boolean silent = nowW - bytesChangedAt >= Math.min(10000L, stallLimit()) || bufferingFor > 3 * stallLimit();
             if (!noPictureNoted && !frameShown && playingSince > 0 && System.currentTimeMillis() - playingSince > 10000) { noPictureNoted = true; noteVideo("sound for 10 s and still no picture"); }
             // Sound but no picture: the stick's own decoder can't show this channel (or is stuck), so try the software one.
             if ((!plainTs || softwareVideoOff) && !frameShown && playingSince > 0 && System.currentTimeMillis() - playingSince > SOFT_VIDEO_AFTER_MS && decoderMayBeAtFault()) escalateVideo("sound for 10 s and no picture");
             if (player.getPlayWhenReady() && player.getPlaybackState() == Player.STATE_BUFFERING
-                    && bufferingSince > 0 && System.currentTimeMillis() - bufferingSince > stallLimit()) {
+                    && bufferingSince > 0 && bufferingFor > stallLimit() && silent) {
                 stallSwitch = backupLeft; // no picture for 8 s and a backup waiting: switch now, no second try of the dead main address
                 retryAfterError(null);
                 stallSwitch = false;
@@ -845,6 +890,7 @@ public class LivePlayerActivity extends Activity {
         if (loader != null) loader.hide(); // the message below takes the middle of the screen
         bufferingSince = 0;
         int code = error == null ? 0 : httpCode(error);
+        lastDeviceFault = code == 0 && deviceFault(error);
         String hint = providerHint(code);
         providerNote = hint == null ? "" : "\n" + hint;
         String drmHint = error == null ? null : LiveDrm.hint(error.errorCode); // a protected channel the device can't unlock
@@ -889,6 +935,16 @@ public class LivePlayerActivity extends Activity {
             status.setVisibility(View.VISIBLE);
             setSource(mediaItem(alt));
             handler.postDelayed(retryRunnable, 200);
+            return;
+        }
+        if (lastDeviceFault && retries > 2) {
+            // This device's decoder gave up on the channel. More connections will not change that, and it is not the channel's fault:
+            // it is not counted as a failed channel and nothing is reported.
+            if (!failureCounted) { failureCounted = true; deviceFailedName = c.name; noteVideo("this device could not play it (" + (error == null ? "" : error.getErrorCodeName()) + ")"); }
+            failed = true;
+            try { player.setPlayWhenReady(false); player.stop(); } catch (Throwable ignored) { /* already stopped */ }
+            status.setText("This device could not play this channel's picture or sound. It may play fine on another device.\nPress OK to try again, or pick another channel.");
+            status.setVisibility(View.VISIBLE);
             return;
         }
         if (retries <= MAX_RETRIES) {
@@ -1662,6 +1718,7 @@ public class LivePlayerActivity extends Activity {
             case KeyEvent.KEYCODE_MEDIA_PAUSE:
             case KeyEvent.KEYCODE_MEDIA_PLAY:
                 if (player == null) return true;
+                cushionHold = false;
                 if (player.isPlaying()) player.pause();
                 else { player.seekToDefaultPosition(); player.play(); }
                 showBanner();
@@ -1715,6 +1772,7 @@ public class LivePlayerActivity extends Activity {
         result.putExtra(RESULT_FAILED, failedChannels);
         result.putExtra(RESULT_FAILED_NAME, failedName);
         result.putExtra(RESULT_FAILED_CODE, failedCode);
+        result.putExtra(RESULT_DEVICE_FAILED, deviceFailedName);
         setResult(RESULT_OK, result);
         finish();
     }

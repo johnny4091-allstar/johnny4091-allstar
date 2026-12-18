@@ -298,7 +298,8 @@ public class MainActivity extends Activity {
                         .put("diag", String.valueOf(data.getStringExtra(LivePlayerActivity.RESULT_DIAG) == null ? "" : data.getStringExtra(LivePlayerActivity.RESULT_DIAG)))
                         .put("failed", data.getIntExtra(LivePlayerActivity.RESULT_FAILED, 0))
                         .put("failedName", String.valueOf(data.getStringExtra(LivePlayerActivity.RESULT_FAILED_NAME)))
-                        .put("failedCode", data.getIntExtra(LivePlayerActivity.RESULT_FAILED_CODE, 0)).toString();
+                        .put("failedCode", data.getIntExtra(LivePlayerActivity.RESULT_FAILED_CODE, 0))
+                        .put("deviceFailed", data.getStringExtra(LivePlayerActivity.RESULT_DEVICE_FAILED) == null ? "" : data.getStringExtra(LivePlayerActivity.RESULT_DEVICE_FAILED)).toString();
             } catch (Exception ignored) {
                 // No stats.
             }
