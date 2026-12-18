@@ -3663,7 +3663,8 @@
     }
     // The picture trouble the player saw (what format, which decoder, which device): in the app log, so it reaches the admins with the automatic reports.
     if (stats?.diag) appLog.add('warn', 'Live TV picture: ' + stats.diag);
-    if (ch && stats?.stalls >= 3) reportChannel(ch, 'Buffering', { auto: true, group: p.group });
+    // No automatic "Buffering" report any more: three pauses in a sitting is usually the viewer's own connection or the player's own
+    // reconnects, and the TV provider was getting hundreds of them. It still shows in Admin → Playback problems (below).
     if (stats?.stalls >= 3) playLog.add({ kind: 'live-stalling', title: ch?.name || '', stalls: stats.stalls, watchedMin: stats.minutes, buffer: stats.buffer });
     if (stats?.failed > 0) {
       playLog.add({ kind: 'live-failed', title: stats.failedName || ch?.name || '', error: stats.failedCode ? `provider answered ${stats.failedCode}` : 'no picture', count: stats.failed });
@@ -3943,7 +3944,7 @@
       logo: $('.tm-info-logo', root), ch: $('.tm-info-ch', root), title: $('.tm-info-title', root),
       time: $('.tm-left', root), badge: $('.tm-badge', root), bar: $('.tm-info-bar', root), fill: $('.tm-info-bar i', root), desc: $('.tm-info-desc', root),
     };
-    let shownInfo = null, autoPv = 0;
+    let shownInfo = null, autoPv = 0, autoPvTimes = [];
     const showInfo = (ch, p) => {
       if (!ch) return;
       shownInfo = { ch, p };
@@ -3992,7 +3993,14 @@
       showInfo(el.__guide.ch, e.target.__prog || nowOf(el));
       markSelection(el, e.target.__prog);
       // On a TV the small picture follows the remote: a channel that stays selected for a moment starts playing in it.
-      if (previewOn && nav.tv) { clearTimeout(autoPv); const c = el.__guide.ch; autoPv = setTimeout(() => { if (root.isConnected && c.url && previewCh?.id !== c.id) startPreview(c); }, 1800); }
+      // Each one is a new connection at the TV provider, so it waits 4 seconds on the same channel and at most 8 follow in ten minutes;
+      // after that the picture stays where it is until the viewer presses OK. (It was 1.8 seconds with no limit: scrolling opened dozens.)
+      if (previewOn && nav.tv) { clearTimeout(autoPv); const c = el.__guide.ch; autoPv = setTimeout(() => {
+        if (!root.isConnected || !c.url || previewCh?.id === c.id) return;
+        const now = Date.now(); autoPvTimes = autoPvTimes.filter((t) => now - t < 600000);
+        if (autoPvTimes.length >= 8) return;
+        autoPvTimes.push(now); startPreview(c);
+      }, 4000); }
     });
     // Show where the remote is: the whole row, and the stretch of the time bar the programme covers.
     let selRow = null;

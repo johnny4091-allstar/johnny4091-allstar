@@ -87,7 +87,31 @@ public class LivePlayerActivity extends Activity {
 
     private static final int ACCENT = Color.parseColor("#2AD4D0");
     private static final int PANEL = Color.parseColor("#E6070C1C");
-    private static final int MAX_RETRIES = 6;
+    // Every reconnect is a new connection at the TV provider, so they are few and spaced out: three quick ones (2, 5 and 10 seconds),
+    // then four slow ones, then the viewer is asked. Before, a dead channel was tried 26 times in five minutes.
+    private static final int MAX_RETRIES = 3;
+    private static final long[] RETRY_WAIT_MS = { 2000L, 5000L, 10000L };
+    /** The breaker: a channel that keeps dropping gets at most this many automatic reconnects in ten minutes, however it fails. */
+    private static final int REOPEN_LIMIT = 6;
+    private static final long REOPEN_WINDOW_MS = 10 * 60000L;
+    private final java.util.ArrayDeque<Long> reopens = new java.util.ArrayDeque<>();
+    /** May the player open this channel again by itself? Counts the reconnect when it may. */
+    private boolean mayReopen() {
+        long now = System.currentTimeMillis();
+        while (!reopens.isEmpty() && now - reopens.peekFirst() > REOPEN_WINDOW_MS) reopens.removeFirst();
+        if (reopens.size() >= REOPEN_LIMIT) return false;
+        reopens.addLast(now);
+        return true;
+    }
+    /** Too many reconnects: stop and leave it to the viewer. */
+    private void stopReopening() {
+        handler.removeCallbacks(retryRunnable);
+        failed = true;
+        if (player != null) { try { player.setPlayWhenReady(false); player.stop(); } catch (Throwable ignored) { /* already stopped */ } }
+        if (loader != null) loader.hide();
+        status.setText("This channel keeps dropping, so Aurora has stopped reconnecting." + providerNote + statusNote + "\nPress OK to try again, or pick another channel.");
+        status.setVisibility(View.VISIBLE);
+    }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService logoLoader = Executors.newFixedThreadPool(3);
@@ -578,6 +602,7 @@ public class LivePlayerActivity extends Activity {
         playingSince = 0;
         noPictureNoted = false;
         frozenRestarted = false;
+        reopens.clear(); // the viewer chose a channel: a fresh count of automatic reconnects
         lastRendered = -1;
         loadStartedAt = System.currentTimeMillis();
         tunedAt = android.os.SystemClock.elapsedRealtime();
@@ -656,17 +681,17 @@ public class LivePlayerActivity extends Activity {
     };
 
     /** A stream can stall without any error (the provider stops sending but keeps the connection open). */
-    private static final long WATCHDOG_MS = 2000;
+    private static final long WATCHDOG_MS = 5000; // was every 2 s; the checks it makes are measured in 8 to 25 seconds, so small sticks are left alone more
     /** A channel that has a backup waits this long without a picture before switching to it (instead of the full stall time). */
     private static final long BACKUP_STALL_MS = 8000;
     private static final long NO_PICTURE_MS = 12000;
     /** Sound has been playing this long and there is still no picture: the device's own video decoder can't show this channel. */
-    private static final long SOFT_VIDEO_AFTER_MS = 5000;
+    private static final long SOFT_VIDEO_AFTER_MS = 10000; // was 5 s: a slow start was being taken for a broken picture, and the restart is a new connection
     private long playingSince = 0;
     private boolean stallSwitch = false, frameShown = false;
     /** The device's decoder gave no picture (or said it can't): let the slower software video decoder try. Only once per player. */
     /** The picture stopped for this long while the sound carries on: the device's decoder is stuck, so the software one gets a go. */
-    private static final long FROZEN_VIDEO_MS = 4000;
+    private static final long FROZEN_VIDEO_MS = 8000; // was 4 s: short freezes clear by themselves, and the restart is a new connection
     private long lastRendered = -1, renderedChangedAt = 0;
     private boolean frozenRestarted = false; // once per channel tune
     /** A picture that showed once and then stands still (seen on Fire OS 7 sticks): the frames the screen got stopped growing. */
@@ -678,7 +703,7 @@ public class LivePlayerActivity extends Activity {
         long now = System.currentTimeMillis(), n = dc.renderedOutputBufferCount;
         if (lastRendered < 0 || n != lastRendered) { lastRendered = n; renderedChangedAt = now; return; }
         if (now - renderedChangedAt > FROZEN_VIDEO_MS) {
-            escalateVideo("picture stopped moving for 4 s");
+            escalateVideo("picture stopped moving for 8 s");
             renderedChangedAt = now; // wait another stretch before looking again
         }
     }
@@ -699,6 +724,7 @@ public class LivePlayerActivity extends Activity {
         // this on a stick, so it is only for a picture that freezes again.
         if (why.startsWith("picture stopped") && !frozenRestarted) {
             frozenRestarted = true;
+            if (!mayReopen()) return; // not worth another connection: the software decoder is tried on the stream that is open
             noteVideo("restart the stream on the device decoder (" + why + ")");
             frameShown = false; playingSince = 0; lastRendered = -1; loadStartedAt = System.currentTimeMillis();
             setSource(itemFor(channels.get(index)));
@@ -706,7 +732,7 @@ public class LivePlayerActivity extends Activity {
             player.setPlayWhenReady(true);
             return;
         }
-        if (!plainTs) {
+        if (!plainTs && mayReopen()) {
             plainTs = true;
             noteVideo("retry with the plain TS parser (" + why + ")");
             android.util.Log.i("AuroraLive", "Plain TS parser: " + why);
@@ -763,7 +789,7 @@ public class LivePlayerActivity extends Activity {
             checkVideoMoving();
             if (!noPictureNoted && !frameShown && playingSince > 0 && System.currentTimeMillis() - playingSince > 10000) { noPictureNoted = true; noteVideo("sound for 10 s and still no picture"); }
             // Sound but no picture: the stick's own decoder can't show this channel (or is stuck), so try the software one.
-            if ((!plainTs || softwareVideoOff) && !frameShown && playingSince > 0 && System.currentTimeMillis() - playingSince > SOFT_VIDEO_AFTER_MS && decoderMayBeAtFault()) escalateVideo("sound for 5 s and no picture");
+            if ((!plainTs || softwareVideoOff) && !frameShown && playingSince > 0 && System.currentTimeMillis() - playingSince > SOFT_VIDEO_AFTER_MS && decoderMayBeAtFault()) escalateVideo("sound for 10 s and no picture");
             if (player.getPlayWhenReady() && player.getPlaybackState() == Player.STATE_BUFFERING
                     && bufferingSince > 0 && System.currentTimeMillis() - bufferingSince > stallLimit()) {
                 stallSwitch = backupLeft; // no picture for 8 s and a backup waiting: switch now, no second try of the dead main address
@@ -780,9 +806,9 @@ public class LivePlayerActivity extends Activity {
         }
     };
 
-    /** After the quick retries, keep trying now and then (about five minutes) in case the channel comes back. */
-    private static final int SLOW_RETRIES = 20;
-    private static final long SLOW_RETRY_MS = 15000;
+    /** After the quick retries, keep trying now and then (about two minutes) in case the channel comes back. */
+    private static final int SLOW_RETRIES = 4;
+    private static final long SLOW_RETRY_MS = 30000;
 
     /** The HTTP status the provider answered with, if that's what went wrong (0 if it was something else). */
     private static int httpCode(Throwable t) {
@@ -828,6 +854,7 @@ public class LivePlayerActivity extends Activity {
             providerNote = "\nThe backup stream " + (code != 0 ? "answered " + code : "could not be played") + (detail.isEmpty() ? "" : " (" + detail + ")") + ".";
         }
         handler.removeCallbacks(retryRunnable);
+        if (!mayReopen()) { stopReopening(); return; }
         Channel c = channels.get(index);
         String other = c.triedOther ? null : otherFormat(c.url);
         if (retries == 3 && other != null) {
@@ -868,7 +895,7 @@ public class LivePlayerActivity extends Activity {
             status.setText((retries == 1 ? "Reconnecting…" : "Reconnecting… (" + retries + ")") + (retries >= 2 ? providerNote : ""));
             status.setVisibility(View.VISIBLE);
             // A provider that says "too many connections" is also counting our retries: don't hammer it.
-            handler.postDelayed(retryRunnable, code == 429 || code == 458 ? 8000L : Math.min(1000L * retries, 5000L));
+            handler.postDelayed(retryRunnable, code == 429 || code == 458 ? 20000L : RETRY_WAIT_MS[Math.min(retries, RETRY_WAIT_MS.length) - 1]);
         } else if (retries <= MAX_RETRIES + SLOW_RETRIES) {
             if (!failureCounted) { failureCounted = true; failedChannels++; failedName = c.name; failedCode = code; askChannelStatus(c, code); }
             failed = true;
@@ -950,6 +977,8 @@ public class LivePlayerActivity extends Activity {
     /** OK while a channel is failing: try again straight away. */
     private void retryNow() {
         retries = MAX_RETRIES; // stay in the slow-retry phase if this attempt fails too
+        reopens.clear(); // the viewer asked: a fresh count
+        failed = false;
         status.setText("Trying again…");
         handler.removeCallbacks(retryRunnable);
         retryRunnable.run();
