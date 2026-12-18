@@ -404,6 +404,8 @@ The admin chooses which customers can browse and play the TV provider's movies a
 
 ## 1.92.0
 
+**The safety stop on automatic reports (1.96.0).** Everything sent to the provider without the owner pressing a button goes through one gate. A report the app makes by itself (buffering, a channel that stopped) waits for a second customer on the same channel within the hour; before, one customer's buffering was filed straight away. The same channel goes at most once in six hours. Two reports in ten minutes with a third following, six in a day, or two provider answers of "working for us" in a day trip the stop (the first start on 1.96.0 also switches automatic sending off once, so it only returns when the owner turns it on again): automatic sending switches itself off (kept in `provider.json`, so a restart does not clear it), a Discord alert goes out, Admin → Channel reports shows why, and it stays off until the owner turns it back on (`POST /provider/fuse/reset`). Reports are still kept and can be sent one by one.
+
 **Lite follows the main app's Send (1.95.0).** Update control for Aurora Lite was separate and off by default, so Lite and Lite 5 devices were offered every new build while the main app waited for Send. `GET /release?app=lite` now answers with the main app's build unless Lite's own control is switched on. All three apps share build numbers.
 
 **Channel requests sent by themselves (1.95.0).** "Send customers' channel requests to the provider automatically" in Admin → Channel reports is on unless unticked. A new request is then filed in the Report Center at once, in the customer's words, at most 15 a day; one the site refuses, or over the limit, waits for the owner as before. Requests made before the update are not sent on their own.
