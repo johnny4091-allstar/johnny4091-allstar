@@ -402,6 +402,20 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.92.0
+
+**Sending reports by hand.** "Send customers' reports to the provider automatically" is off unless ticked. While it is off nothing goes to the provider on its own: reports are kept, and the owner presses "Report to provider" on a live channel in Admin → Playback problems, or on a kept report in Admin → Channel reports (`POST /provider/send`, owner only, 40 an hour). The channel, the reason and the note can be changed before sending.
+
+**Channel reports with the provider's Report Center login.** For a provider that gives a web login to its Report Center (reports.shadowstream.org) instead of an API key: in Admin → Channel reports choose "Report Center login" and type the username and password.
+
+- The Guard signs in with that login, finds the reported channel in the Report Center's list by name, and files the report the way the site's own page does. The sign-in is reused for 20 hours.
+- The password is kept only in `data/provider.json` on this PC. Admin is told whether one is set, never what it is.
+- Reasons map to the site's own: Buffering, No picture (black screen), No sound, Wrong channel, Channel is down (won't play), Other.
+- The customer's username is not sent. The note says the report came from the Aurora app and from which device.
+- A channel that isn't in the Report Center's list is marked "the provider did not accept it" in Admin, with the reason in the Guard log.
+- "Send a test" signs in and reads this login's own reports. It files nothing.
+- The rule from before still holds: an automatic "Channel is down" is only passed on when a second customer reports the same channel within the hour.
+
 ## 1.91.2
 
 The "TV guide" line in Server health is shorter ("7,198 channels, updated 12 min ago"), so it fits its tile on the Admin overview.

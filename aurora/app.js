@@ -7625,12 +7625,40 @@
         : err.startsWith('failed:') ? `stopped and couldn't reconnect (${err.slice(7)})` : err;
     return [why, e.method, e.atSec ? `at ${Math.floor(e.atSec / 60)} min` : '', mbps].filter(Boolean).join(' · ');
   }
-  function problemRow(e) {
+  function problemRow(e, sendAt = -1) {
     const [label, cls] = PROBLEM_KINDS[e.kind];
     return `<div class="admin-row"><div class="admin-row-main"><strong>${esc(e.user || '')}</strong> · ${esc(e.title || 'Unknown')} <span class="pill ${cls}">${label}</span>
       <div class="muted">${esc(problemDetail(e))}</div>
       <div class="muted">${esc(e.device || '')}${e.version ? ' · Aurora ' + esc(e.version) : ''}</div></div>
-      <div class="admin-row-time">${esc(timeAgo(e.t))}</div></div>`;
+      <div class="admin-row-time">${esc(timeAgo(e.t))}${sendAt >= 0 && PROBLEM_REASON[e.kind] && e.title ? `<br><button class="btn btn-gray btn-small" data-psend="${sendAt}">Report to provider</button>` : ''}</div></div>`;
+  }
+  // A report sent to the TV provider by hand (guard 1.92.0). Nothing goes there unless this is pressed, or automatic sending is on.
+  const PROBLEM_REASON = { 'live-failed': 'Channel is down', 'live-stalling': 'Buffering' };
+  function openProviderSend(o, onDone) {
+    const modal = $('#modal'), content = $('#modal-content');
+    modalToken++;
+    if (modal.classList.contains('hidden')) rememberFocus('modal');
+    content.innerHTML = `<div class="m-body notice-body"><h2>Report to the provider</h2>
+      <p class="muted">Sends one report for this channel to your TV provider. Nothing is sent until you press Send.</p>
+      <label class="admin-field"><span>Channel</span><input type="text" data-ps="channel" value="${esc(o.channel)}" maxlength="120"></label>
+      <label class="admin-field"><span>What is wrong</span><select data-ps="reason">${REPORT_REASONS.map((r) => `<option${r === o.reason ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select></label>
+      <label class="admin-field"><span>Note (optional)</span><input type="text" data-ps="note" value="${esc(o.note || '')}" maxlength="300"></label>
+      <div class="live-result" data-ps-result></div>
+      <div class="m-actions"><button class="btn btn-red" data-ps-send data-autofocus>Send</button><button class="btn btn-gray" data-act="cancel">Close</button></div></div>`;
+    modal.classList.remove('hidden');
+    const out = $('[data-ps-result]', content), btn = $('[data-ps-send]', content), f = (k) => $(`[data-ps="${k}"]`, content).value.trim();
+    $('[data-act="cancel"]', content).addEventListener('click', closeModal);
+    btn.addEventListener('click', async () => {
+      if (!f('channel')) { out.className = 'live-result bad'; out.textContent = 'Type the channel name.'; return; }
+      btn.disabled = true; out.className = 'live-result'; out.innerHTML = '<div class="spinner"></div> Sending…';
+      try {
+        const r = await guard('/provider/send', { method: 'POST', body: { channel: f('channel'), channelId: o.channelId || '', reason: f('reason'), note: f('note'), reportAt: o.reportAt || 0 } });
+        out.className = 'live-result ' + (r.ok ? 'good' : 'bad');
+        out.textContent = r.ok ? `Sent. ${r.text || ''}` : `Not sent${r.status ? ` (status ${r.status})` : ''}: ${r.text || 'the provider did not accept it.'}`;
+        if (r.ok) { btn.hidden = true; onDone?.(r); } else btn.disabled = false;
+      } catch (e) { out.className = 'live-result bad'; out.textContent = "Couldn't send: " + e.message; btn.disabled = false; }
+    });
+    autoFocus(btn);
   }
   function groupProblems(events, key) {
     const m = new Map();
@@ -7649,6 +7677,8 @@
     const days = [1, 7, 14].includes(Number(new URLSearchParams(location.hash.split('?')[1] || '').get('days'))) ? Number(new URLSearchParams(location.hash.split('?')[1] || '').get('days')) : 7;
     let users, events;
     try { users = await api('/Users'); events = await playProblems(users, days); } catch (e) { if (isCurrent()) body.innerHTML = `<p class="empty-msg">${esc(adminError(e))}</p>`; return; }
+    // The button only shows for the owner, once a provider login or key is saved in Admin → Channel reports.
+    const canSend = isAdmin() && guardEnabled && !!(await guard('/provider', { quick: true }).catch(() => null))?.ready;
     if (!isCurrent()) return;
     const n = (...kinds) => events.filter((e) => kinds.includes(e.kind)).length;
     const titles = groupProblems(events, (e) => e.title).filter((g) => g.n >= 2);
@@ -7678,9 +7708,13 @@
         </div></section>` : ''}
       <section class="admin-card">
         <h2>Everything <small>Newest first</small></h2>
-        ${events.length ? `<div class="admin-list">${events.slice(0, 200).map(problemRow).join('')}</div>
+        ${events.length ? `<div class="admin-list">${events.slice(0, 200).map((e, i) => problemRow(e, canSend ? i : -1)).join('')}</div>
           <button class="btn btn-gray" data-clear-problems>Clear all</button>` : '<p class="muted">No playback problems in this period. Every device sends its problems here by itself, once it has this update.</p>'}
       </section>`;
+    $$('[data-psend]', body).forEach((b) => b.addEventListener('click', () => {
+      const e = events[Number(b.dataset.psend)];
+      if (e) openProviderSend({ channel: e.title, reason: PROBLEM_REASON[e.kind], note: problemDetail(e) }, () => { b.textContent = 'Sent'; b.disabled = true; });
+    }));
     $('[data-clear-problems]', body)?.addEventListener('click', async () => {
       if (!await confirmAction('Clear playback problems?', 'This removes the list for every customer. New problems still come in.', 'Clear')) return;
       try {
@@ -7862,7 +7896,9 @@
       check('Channel reports to the provider', async () => {
         if (!guardOn) return warn('Needs Aurora Guard.');
         const [p, r] = await Promise.all([guard('/provider'), guard('/reports').catch(() => null)]);
-        if (!p.enabled || !p.keySet) return warn('Off: customers\' reports are kept in Admin → Channel reports but not sent to the provider.');
+        const set = p.ready ?? p.keySet;
+        if (!set) return warn('Off: customers\' reports are kept in Admin → Channel reports but not sent to the provider.');
+        if (!p.enabled) return ok('Ready. Nothing is sent by itself: you send reports from Admin → Playback problems.');
         const recent = (r?.reports || []).filter((x) => Date.now() - x.at < DAY);
         const failed = recent.filter((x) => x.forwarded === 'failed').length;
         return failed ? bad(`${failed} of ${recent.length} reports today couldn't be sent. Check the key in Admin → Channel reports.`) : ok(`On${recent.length ? `, ${recent.length} sent today` : ''}`);
@@ -12952,12 +12988,24 @@
       <div class="admin-row-time">${c.count} ${c.count === 1 ? 'report' : 'reports'} · ${esc(timeAgo(c.last))}</div></div>`;
     const recRow = (r) => `<div class="admin-row" tabindex="-1"><div class="admin-row-main"><strong>${esc(r.channel)}</strong> · ${esc(r.reason)}${r.auto ? ' <span class="pill">automatic</span>' : ''}
       <div class="muted">${esc(r.user)} · ${esc(r.device)}${r.note ? ' · ' + esc(r.note) : ''} · ${r.forwarded === 'sent' ? 'sent to the provider' : r.forwarded === 'failed' ? '<span class="pill bad">the provider did not accept it</span>' : r.forwarded === 'held' ? 'kept here, waiting for a second person to report it before it goes to the provider' : 'kept here only'}</div></div>
-      <div class="admin-row-time">${esc(timeAgo(r.at))}</div></div>`;
+      <div class="admin-row-time">${esc(timeAgo(r.at))}${prov?.ready && r.forwarded !== 'sent' ? `<br><button class="btn btn-gray btn-small" data-rsend="${r.at}">Report to provider</button>` : ''}</div></div>`;
     body.innerHTML = `
       ${prov ? `<section class="admin-card">
         <h2>TV provider reporting</h2>
         <p class="muted">When a customer reports a channel (long-press it, or press Menu on the remote), or a channel keeps buffering, Aurora can pass the report to your TV provider's system. The API key is typed here once and kept only on the server PC (Aurora Guard): it is never sent to phones or TVs, and it is never shown again, only its last 4 characters.</p>
-        <label class="admin-check"><input type="checkbox" data-pv="enabled"${prov.enabled ? ' checked' : ''}> Send reports to the provider</label>
+        <label class="admin-check"><input type="checkbox" data-pv="enabled"${prov.enabled ? ' checked' : ''}> Send customers' reports to the provider automatically</label>
+        <p class="muted">Leave this off to decide yourself: reports are kept here, and you send the ones you choose with the "Report to provider" button, here or in Admin → Playback problems.</p>
+        ${sel('mode', 'How reports are sent', [['login', 'Report Center login (username and password)'], ['api', 'API key']], prov.mode || 'api')}
+        <div data-mode-box="login"${(prov.mode || 'api') === 'login' ? '' : ' hidden'}>
+          <p class="muted">For a provider that gives you a login to its Report Center website. Aurora Guard signs in with it and files each channel report there, the same way you would by hand. The password is typed here once and kept only on the Guard's PC.</p>
+          <label class="admin-field"><span>Report Center address</span>
+            <input type="url" data-pv="site" value="${esc(prov.site || 'https://reports.shadowstream.org')}" placeholder="https://reports.shadowstream.org" autocomplete="off"></label>
+          <label class="admin-field"><span>Username</span>
+            <input type="text" data-pv="loginUser" value="${esc(prov.loginUser || '')}" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+          <label class="admin-field"><span>Password ${prov.loginSet ? '<span class="pill">set</span>' : '<span class="pill warn">not set</span>'}</span>
+            <input type="password" data-pv="loginPass" value="" placeholder="${prov.loginSet ? 'Leave empty to keep the current password' : 'Type the password here'}" autocomplete="new-password"></label>
+        </div>
+        <div data-mode-box="api"${(prov.mode || 'api') === 'api' ? '' : ' hidden'}>
         <label class="admin-field"><span>Provider address (web address for reports)</span>
           <input type="url" data-pv="url" value="${esc(prov.url)}" placeholder="https://provider.example.com/api/report" autocomplete="off"></label>
         ${sel('method', 'Send as', [['POST', 'POST (with a body)'], ['GET', 'GET (details in the address)']], prov.method)}
@@ -12969,10 +13017,11 @@
         <details><summary>Body of the report (advanced)</summary>
           <p class="muted">For POST. JSON with these pieces filled in: {{channel}} {{channelId}} {{reason}} {{note}} {{device}} {{user}} {{group}} {{time}}. For GET, put them in the address instead, like ?ch={{channelId}}. Leave empty for the standard layout.</p>
           <textarea data-pv="body" rows="6" placeholder="${esc(prov.defaultBody)}" spellcheck="false">${esc(prov.body)}</textarea></details>
+        </div>
         <div class="m-actions">
           <button class="btn btn-red" data-save>Save</button>
-          <button class="btn btn-gray" data-test>Send a test report</button>
-          ${prov.keySet ? '<button class="btn btn-gray" data-removekey>Remove the key</button>' : ''}
+          <button class="btn btn-gray" data-test>${(prov.mode || 'api') === 'login' ? 'Test the login' : 'Send a test report'}</button>
+          ${prov.keySet || prov.loginSet ? '<button class="btn btn-gray" data-removekey>Remove the saved key and password</button>' : ''}
         </div>
         <div class="live-result" data-result></div>
       </section>` : ''}
@@ -12992,27 +13041,36 @@
     $('[data-save]', body)?.addEventListener('click', async () => {
       say('<div class="spinner"></div> Saving…');
       try {
-        const payload = { enabled: val('enabled').checked, url: val('url').value.trim(), method: val('method').value, keyIn: val('keyIn').value, keyName: val('keyName').value.trim(), body: val('body').value };
-        const key = val('key').value.trim();
+        const payload = { enabled: val('enabled').checked, url: val('url').value.trim(), method: val('method').value, keyIn: val('keyIn').value, keyName: val('keyName').value.trim(), body: val('body').value,
+          mode: val('mode').value, site: val('site').value.trim(), loginUser: val('loginUser').value.trim() };
+        const key = val('key').value.trim(), pass = val('loginPass').value;
         if (key) payload.key = key;
+        if (pass) payload.loginPass = pass;
+        if (payload.mode === 'login' && (!payload.loginUser || !(pass || prov.loginSet))) return say('Type the Report Center username and password first.', 'bad');
         await guard('/provider', { method: 'PUT', body: payload });
-        val('key').value = '';
-        say(key ? 'Saved, with the new key.' : 'Saved.', 'good');
+        val('key').value = ''; val('loginPass').value = '';
+        say(key || pass ? 'Saved, with the new ' + (pass ? 'password' : 'key') + '.' : 'Saved.', 'good');
         reload();
       } catch (e) { say("Couldn't save: " + esc(e.message), 'bad'); }
     });
+    val('mode')?.addEventListener('change', () => { $$('[data-mode-box]', body).forEach((x) => { x.hidden = x.dataset.modeBox !== val('mode').value; }); $('[data-test]', body).textContent = val('mode').value === 'login' ? 'Test the login' : 'Send a test report'; });
     $('[data-test]', body)?.addEventListener('click', async () => {
-      say('<div class="spinner"></div> Sending a test report… (save first if you changed anything)');
+      const loginMode = (prov.mode || 'api') === 'login';
+      say(`<div class="spinner"></div> ${loginMode ? 'Signing in to the Report Center…' : 'Sending a test report…'} (save first if you changed anything)`);
       try {
         const r = await guard('/provider/test', { method: 'POST' });
-        say(r.ok ? `The provider accepted it (status ${esc(r.status)}). ${esc(r.text || '')}` : `The provider did not accept it${r.status ? ` (status ${esc(r.status)})` : ''}: ${esc(r.text || '')}`, r.ok ? 'good' : 'bad');
+        say(r.ok && loginMode ? `It works. ${esc(r.text || '')}` : r.ok ? `The provider accepted it (status ${esc(r.status)}). ${esc(r.text || '')}` : `The provider did not accept it${r.status ? ` (status ${esc(r.status)})` : ''}: ${esc(r.text || '')}`, r.ok ? 'good' : 'bad');
       } catch (e) { say("Couldn't send: " + esc(e.message), 'bad'); }
     });
     $('[data-removekey]', body)?.addEventListener('click', async () => {
-      if (!await confirmAction('Remove the provider key?', 'Reports will stop going to the provider until you enter a key again.', 'Remove key')) { adminReports(body, isCurrent); return; }
+      if (!await confirmAction('Remove the provider key?', 'Reports will stop going to the provider until you enter a key or a login again.', 'Remove')) { adminReports(body, isCurrent); return; }
       try { await guard('/provider/key', { method: 'DELETE' }); toast('Key removed', 2000); } catch (e) { toast("Couldn't remove it: " + e.message); }
       adminReports(body, isCurrent);
     });
+    $$('[data-rsend]', body).forEach((b) => b.addEventListener('click', () => {
+      const r = rep.reports.find((x) => String(x.at) === b.dataset.rsend);
+      if (r) openProviderSend({ channel: r.channel, channelId: r.channelId, reason: r.reason, note: r.note, reportAt: r.at }, () => { b.textContent = 'Sent'; b.disabled = true; });
+    }));
     $('[data-clear]', body)?.addEventListener('click', async () => {
       try { await guard('/reports', { method: 'DELETE' }); } catch (e) { say("Couldn't clear: " + esc(e.message), 'bad'); return; }
       adminReports(body, isCurrent);
