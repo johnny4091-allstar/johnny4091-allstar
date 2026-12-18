@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.94.0';
+const VERSION = '1.95.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -406,6 +406,7 @@ const publicProvider = () => ({
   enabled: !!provider.enabled, url: provider.url, method: provider.method, keyIn: provider.keyIn, keyName: provider.keyName,
   body: provider.body, keySet: !!provider.key, keyLast4: provider.key ? provider.key.slice(-4) : '', updated: provider.updated,
   mode: provider.mode === 'login' ? 'login' : 'api', site: provider.site, loginUser: provider.loginUser, loginSet: !!provider.loginPass, // the password itself never leaves this PC
+  autoRequests: provider.autoRequests !== false, // channel requests go to the provider by themselves unless switched off (guard 1.95.0)
   ready: providerSet(), // a key or a login is saved, so a report can be sent by hand even with automatic sending off
   defaultBody: DEFAULT_REPORT_BODY,
 });
@@ -4520,8 +4521,15 @@ async function handle(req, res) {
     if (mineList.filter((q) => Date.now() - q.at < 86400000).length >= 3) return send(res, 429, { error: 'You can ask for three channels a day. Try again tomorrow.' });
     const q = { id: crypto.randomBytes(6).toString('hex'), at: Date.now(), userId: me.Id, user: me.Name, title, info, sent: 'off' };
     store.chanReqs = [q, ...(store.chanReqs || [])].slice(0, 500);
+    // Sent to the provider straight away unless that is switched off (guard 1.95.0), at most 15 a day; one that is refused waits for the owner.
+    let auto = '';
+    if (provider.autoRequests !== false && provider.mode === 'login' && providerSet() && !overLimit('crauto', 'all', 15, 86400000)) {
+      const r = await crSend(title, info);
+      if (r.ok) { q.sent = 'sent'; q.sentAt = Date.now(); q.sentTitle = title; q.rcId = r.rcId || 0; q.status = 'pending'; q.statusLabel = CR_STATUS.pending; q.auto = true; auto = ' (sent to the provider)'; }
+      else { q.error = String(r.text || '').slice(0, 200); auto = ' (the provider did not take it: waiting for you in Admin)'; log('Channel request to the provider failed:', r.status || '', q.error); }
+    }
     saveStore();
-    queueAlert(`Channel request from ${me.Name}: ${title}`);
+    queueAlert(`Channel request from ${me.Name}: ${title}${auto}`);
     return send(res, 200, { ok: true, request: crPublic(q) });
   }
   if (url.pathname === '/channel-requests/mine' && req.method === 'GET') {
@@ -7571,6 +7579,7 @@ async function handle(req, res) {
     provider.keyName = String(body.keyName || '').trim().slice(0, 60) || provider.keyName;
     provider.body = String(body.body || '').slice(0, 4000);
     provider.enabled = !!body.enabled;
+    if (body.autoRequests !== undefined) provider.autoRequests = !!body.autoRequests;
     if (typeof body.key === 'string' && body.key.trim()) provider.key = body.key.trim().slice(0, 500);
     provider.updated = Date.now();
     saveProvider();

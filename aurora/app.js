@@ -13025,7 +13025,8 @@
     }
     if (!isCurrent()) return;
     // Channel requests need guard 1.94.0; an older guard simply has no list.
-    const creq = isAdmin() ? await guard('/channel-requests', fresh ? { params: { fresh: 1 } } : undefined).catch(() => null) : null;
+    let creq = isAdmin() ? await guard('/channel-requests', fresh ? { params: { fresh: 1 } } : undefined).catch(() => null) : null;
+    if (!Array.isArray(creq?.requests)) creq = null;
     if (!isCurrent()) return;
     const sel = (id, label, options, value) => `<label class="admin-field"><span>${esc(label)}</span><select data-pv="${id}">${options.map(([v, l]) => `<option value="${esc(v)}"${v === value ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
     const chRow = (c) => `<div class="admin-row" tabindex="-1"><div class="admin-row-main"><strong>${esc(c.channel)}</strong>
@@ -13044,6 +13045,8 @@
         <p class="muted">When a customer reports a channel (long-press it, or press Menu on the remote), or a channel keeps buffering, Aurora can pass the report to your TV provider's system. The API key is typed here once and kept only on the server PC (Aurora Guard): it is never sent to phones or TVs, and it is never shown again, only its last 4 characters.</p>
         <label class="admin-check"><input type="checkbox" data-pv="enabled"${prov.enabled ? ' checked' : ''}> Send customers' reports to the provider automatically</label>
         <p class="muted">On: from now on, each report a customer makes goes to the provider by itself, and so does a live channel that will not play for 2 customers within 10 minutes. Reports from before it was switched on are not sent: use their "Report to provider" button. Off: nothing is sent unless you press that button, here or in Admin → Playback problems.</p>
+        <label class="admin-check"><input type="checkbox" data-pv="autoRequests"${prov.autoRequests !== false ? ' checked' : ''}> Send customers' channel requests to the provider automatically</label>
+        <p class="muted">On: a channel a customer asks for is filed in the Report Center under your login straight away, in the customer's own words, at most 15 a day. Off: each one waits below for you to send or decline. Needs the Report Center login.</p>
         ${sel('mode', 'How reports are sent', [['login', 'Report Center login (username and password)'], ['api', 'API key']], prov.mode || 'api')}
         <div data-mode-box="login"${(prov.mode || 'api') === 'login' ? '' : ' hidden'}>
           <p class="muted">For a provider that gives you a login to its Report Center website. Aurora Guard signs in with it and files each channel report there, the same way you would by hand. The password is typed here once and kept only on the Guard's PC.</p>
@@ -13076,7 +13079,7 @@
       </section>` : ''}
       ${creq ? `<section class="admin-card">
         <h2>Channel requests <small>${creq.requests.length ? creq.requests.filter((q) => q.sent === 'off').length + ' waiting for you' : 'from customers'}</small></h2>
-        <p class="muted">Customers ask for a missing channel from the Requests page. Nothing goes to the provider by itself: press "Send to provider" to file it in the Report Center under your login, or decline it. The customer gets the answer in their bell.${creq.ready ? '' : ' <span class="pill warn">Needs the Report Center login above</span>'}${creq.error ? ` <span class="pill bad">Could not read the answers: ${esc(creq.error)}</span>` : ''}</p>
+        <p class="muted">Customers ask for a missing channel from the Requests page. ${prov?.autoRequests !== false ? 'Automatic is on: new requests go to the provider by themselves. One that was not sent (from before, or refused) has a "Send to provider" button.' : 'Automatic is off: press "Send to provider" to file one in the Report Center under your login, or decline it.'} The customer gets the answer in their bell.${creq.ready ? '' : ' <span class="pill warn">Needs the Report Center login above</span>'}${creq.error ? ` <span class="pill bad">Could not read the answers: ${esc(creq.error)}</span>` : ''}</p>
         <div class="admin-list">${creq.requests.map((q) => { const [label, cls] = chanReqState(q); return `<div class="admin-row" tabindex="-1"><div class="admin-row-main"><strong>${esc(q.title)}</strong> <span class="pill ${cls}">${esc(q.sent === 'off' ? 'Waiting for you' : label)}</span>
           <div class="muted">${esc(q.user || '')}${q.info ? ' · ' + esc(q.info) : ''}${q.sentTitle && q.sentTitle !== q.title ? ' · sent as "' + esc(q.sentTitle) + '"' : ''}</div>${q.reply ? `<div class="report-reply">${q.sent === 'declined' ? 'You' : 'Provider'}: ${esc(q.reply)}</div>` : ''}${q.error ? `<div class="muted"><span class="pill bad">Not sent: ${esc(q.error)}</span></div>` : ''}</div>
           <div class="admin-row-time">${esc(timeAgo(q.at))}<br>${q.sent === 'off' ? `<button class="btn btn-gray btn-small" data-cr-go="${esc(q.id)}">Send to provider</button> <button class="btn btn-gray btn-small" data-cr-no="${esc(q.id)}">Decline</button>` : `<button class="btn btn-gray btn-small" data-cr-del="${esc(q.id)}">Remove</button>`}</div></div>`; }).join('') || '<p class="muted">No channel requests yet.</p>'}</div>
@@ -13103,7 +13106,7 @@
       say('<div class="spinner"></div> Saving…');
       try {
         const payload = { enabled: val('enabled').checked, url: val('url').value.trim(), method: val('method').value, keyIn: val('keyIn').value, keyName: val('keyName').value.trim(), body: val('body').value,
-          mode: val('mode').value, site: val('site').value.trim(), loginUser: val('loginUser').value.trim() };
+          mode: val('mode').value, site: val('site').value.trim(), loginUser: val('loginUser').value.trim(), autoRequests: val('autoRequests').checked };
         const key = val('key').value.trim(), pass = val('loginPass').value;
         if (key) payload.key = key;
         if (pass) payload.loginPass = pass;

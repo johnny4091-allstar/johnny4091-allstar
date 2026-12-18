@@ -404,6 +404,8 @@ The admin chooses which customers can browse and play the TV provider's movies a
 
 ## 1.92.0
 
+**Channel requests sent by themselves (1.95.0).** "Send customers' channel requests to the provider automatically" in Admin → Channel reports is on unless unticked. A new request is then filed in the Report Center at once, in the customer's words, at most 15 a day; one the site refuses, or over the limit, waits for the owner as before. Requests made before the update are not sent on their own.
+
 **Channel requests (1.94.0).** A customer asks for a missing channel from the Requests page (`POST /channel-request`, three a day for each account; `GET /channel-requests/mine` shows theirs). It is kept for the owner in Admin → Channel reports. Nothing goes to the provider by itself: "Send to provider" files it in the Report Center as a channel request under the saved login (`POST /api/content-requests`; the customer's name is not sent, and the words can be changed first), or the owner declines it with a note. The provider's answer (Added, Already there, Declined) is read back every 30 minutes while a request is open and the customer is told once in their bell.
 
 **Report status tracking (1.94.0).** With a Report Center login, the guard reads that login's own report list every ten minutes while any sent report is still open (`GET /api/fix-requests/mine`, nothing is written). Each kept report gets the provider's status (Received, Working on it, Fixed, Working for us, Can't fix ...) and its short answer, shown in Admin → Channel reports. A customer who reported a channel by hand gets the answer once in their bell; automatic reports tell nobody. Reports sent from Playback problems are kept too, so they can be followed.
