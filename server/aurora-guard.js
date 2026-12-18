@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.91.0';
+const VERSION = '1.91.1';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -1297,19 +1297,32 @@ async function guideParse(source, address, now) {
   }
   return { text: lines.join('\n') + '\n', channels: keys.size, programmes: count };
 }
+// The provider's bytes, unzipped. A guide can come gzipped as a file, gzipped by the web server, or both, so up to two layers are
+// taken off, each recognised by its first two bytes. The answer is read piece by piece in order (guard 1.91.1: peeking at the first
+// piece with a "data" listener let the pieces after it slip away, which broke the unzipping: "invalid block type").
+async function* guideBytes(source) {
+  let stage = source;
+  for (let depth = 0; depth < 2; depth++) {
+    const it = stage[Symbol.asyncIterator]();
+    const first = await it.next();
+    if (first.done) return;
+    const head = first.value;
+    const rest = (async function* () { yield head; for (;;) { const n = await it.next(); if (n.done) return; yield n.value; } })();
+    if (!(head.length >= 2 && head[0] === 0x1f && head[1] === 0x8b)) { yield* rest; return; }
+    const gun = zlib.createGunzip(), src = require('stream').Readable.from(rest, { objectMode: false });
+    src.on('error', (e) => gun.destroy(e));
+    src.pipe(gun);
+    stage = gun;
+  }
+  yield* stage;
+}
 async function guideDownload(address, allowPrivate) {
   const opened = await relayOpen(address, { 'User-Agent': 'VLC/3.0.20 LibVLC/3.0.20', Accept: '*/*', 'Accept-Encoding': 'gzip', Connection: 'close' }, allowPrivate);
   const up = opened.up;
   if ((up.statusCode || 0) >= 400) { up.resume(); throw new Error(`The provider answered ${up.statusCode}`); }
-  const first = await new Promise((resolve, reject) => { up.once('data', resolve); up.once('end', () => resolve(Buffer.alloc(0))); up.once('error', reject); });
-  if (first.length) up.unshift(first);
-  const gz = (first[0] === 0x1f && first[1] === 0x8b) || /gzip/i.test(String(up.headers['content-encoding'] || ''));
   const deadline = setTimeout(() => up.destroy(new Error('The provider took more than 10 minutes to send its guide')), 10 * 60000);
-  const gun = gz ? zlib.createGunzip() : null;
-  // An error on either stream must end this download, never reach the process as an unhandled error (that would stop the whole guard).
-  up.on('error', (e) => { if (gun) gun.destroy(e); });
-  if (gun) up.pipe(gun);
-  try { return await guideParse(gun || up, address, Date.now()); }
+  up.on('error', () => { /* reported through the reading below; never an unhandled error that would stop the guard */ });
+  try { return await guideParse(guideBytes(up), address, Date.now()); }
   finally { clearTimeout(deadline); up.destroy(); }
 }
 function guideStart(address, allowPrivate) {
