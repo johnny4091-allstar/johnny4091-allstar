@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.91.1';
+const VERSION = '1.91.2';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -2396,7 +2396,7 @@ async function hlChecks() {
   const pt = hlStat.providerOk + hlStat.providerFail;
   if (!pt || Date.now() - hlStat.providerAt > 600000) add('ok', 'TV provider', 'No Live TV through the server in the last 10 minutes', 'Idle');
   else add(hlStat.providerFail > hlStat.providerOk ? 'bad' : hlStat.providerFail ? 'warn' : 'ok', 'TV provider', `${hlStat.providerOk} of ${pt} requests answered in the last 10 minutes`, hlStat.providerFail > hlStat.providerOk ? 'Trouble' : hlStat.providerFail ? 'Some failed' : 'Online');
-  for (const [, g] of guideKeep) if (g.at) { add('ok', 'TV guide (kept for the apps)', `${g.channels.toLocaleString()} channels, ${g.programmes.toLocaleString()} shows, got it ${Math.max(0, Math.round((Date.now() - g.at) / 60000))} minutes ago`, 'Kept'); break; }
+  for (const [, g] of guideKeep) if (g.at) { add('ok', 'TV guide', `${g.channels.toLocaleString()} channels, updated ${Math.max(0, Math.round((Date.now() - g.at) / 60000))} min ago`, 'Kept'); break; }
   const ltn = liveTroubleNow();
   if (ltn) add('warn', 'Live TV channels', ltn.names.length ? `Reported down: ${ltn.names.slice(0, 6).join(', ')}${ltn.names.length > 6 ? ` and ${ltn.names.length - 6} more` : ''} (customers see a notice)` : 'The provider is failing many requests (customers see a notice)', 'Trouble');
   let open = 0; for (const set of relay.perUser.values()) open += set.size;

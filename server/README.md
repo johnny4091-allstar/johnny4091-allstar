@@ -402,6 +402,10 @@ The admin chooses which customers can browse and play the TV provider's movies a
 - `POST /vod/all` skips administrators and resellers, and creates no record when turning it off.
 - A reseller trial made on a plan that includes the provider's titles gets them.
 
+## 1.91.2
+
+The "TV guide" line in Server health is shorter ("7,198 channels, updated 12 min ago"), so it fits its tile on the Admin overview.
+
 ## 1.91.1
 
 Fixes "TV guide could not be kept: invalid block type" (also "invalid stored block lengths", "invalid code lengths set") in Guard activity. The Guard lost pieces of the provider's guide while checking whether it was zipped, so unzipping failed and the apps fell back to downloading the guide themselves. The answer is now read in order, and a guide that is zipped twice (as a file and again by the web server) is handled.
