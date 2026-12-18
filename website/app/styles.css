@@ -3254,3 +3254,12 @@ html.kbd-nav .tm-guide .tm-group:focus small { color: rgba(4, 16, 31, .78) !impo
 .gift-form textarea { width: 100%; box-sizing: border-box; font: inherit; padding: .6rem .8rem; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .16); background: rgba(255, 255, 255, .06); color: #fff; resize: vertical; }
 .gift-form .admin-field input, .gift-form .admin-field select { max-width: none; width: 100%; }
 .gift-link { margin-top: .4rem; padding: .45rem .7rem; border-radius: 10px; border: 1px dashed var(--accent); font: 600 .82rem ui-monospace, monospace; word-break: break-all; user-select: all; }
+
+/* Admin Overview: the status tiles as an even grid whose text stays inside its tile (a long line used to run over the tiles beside it), and plain line icons on the quick actions. */
+.sys-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: .7rem; }
+.sys { flex: none; align-items: flex-start; min-width: 0; overflow: hidden; }
+.sys u { margin-top: .32rem; }
+.sys > div { flex: 1; min-width: 0; }
+.sys b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sys small { white-space: normal; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.35; overflow-wrap: anywhere; }
+.qa i { display: inline-flex; line-height: 0; } .qa i svg { display: block; }
