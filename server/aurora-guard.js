@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.95.0';
+const VERSION = '1.96.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -407,6 +407,7 @@ const publicProvider = () => ({
   body: provider.body, keySet: !!provider.key, keyLast4: provider.key ? provider.key.slice(-4) : '', updated: provider.updated,
   mode: provider.mode === 'login' ? 'login' : 'api', site: provider.site, loginUser: provider.loginUser, loginSet: !!provider.loginPass, // the password itself never leaves this PC
   autoRequests: provider.autoRequests !== false, // channel requests go to the provider by themselves unless switched off (guard 1.95.0)
+  fuse: provider.fuse ? { at: provider.fuse.at, why: provider.fuse.why } : null, // automatic sending stopped itself (guard 1.96.0)
   ready: providerSet(), // a key or a login is saved, so a report can be sent by hand even with automatic sending off
   defaultBody: DEFAULT_REPORT_BODY,
 });
@@ -530,12 +531,45 @@ async function trackReports(force) {
         store.reportNotes = store.reportNotes.slice(0, 400);
       }
     }
-    if (changed) saveStore();
+    if (changed) { saveStore(); fuseCheckFalse(); }
   } catch (e) { rcTrack.error = rcScrub(e.message); } finally { rcTrack.busy = false; }
 }
 const providerSet = () => !!(provider.mode === 'login' ? provider.loginUser && provider.loginPass && provider.site : provider.url && provider.key);
 // "enabled" means customers' reports go to the provider by themselves. Off, they are kept and the admin sends the ones they choose.
 const providerReady = () => !!(provider.enabled && providerSet());
+// ---------- The safety stop on automatic sending (guard 1.96.0) ----------
+// Everything that goes to the provider without the owner pressing a button passes through here. The same channel goes at most once in six
+// hours. Three in ten minutes, twelve in a day, or three answers of "working for us" in a day mean the reports are not to be trusted:
+// automatic sending stops itself, the owner is told, and it stays stopped until they turn it back on in Admin. Reports are still kept.
+const FUSE_BURST = 3, FUSE_BURST_MS = 10 * 60000, FUSE_DAY = 12, FUSE_SAME_MS = 6 * 3600000, FUSE_FALSE = 3;
+const fuseLog = { sent: [], chans: new Map() };
+function fuseTrip(why) {
+  if (provider.fuse) return;
+  provider.fuse = { at: Date.now(), why: String(why).slice(0, 200) };
+  try { saveProvider(); } catch { /* still stopped in memory */ }
+  log('Automatic sending to the provider stopped itself:', why);
+  queueAlert(`Automatic reports to the TV provider stopped themselves: ${why} Nothing more is sent until you turn it back on in Admin → Channel reports.`);
+}
+// May this automatic send go? { ok } or { ok: false, why } (why is shown on the kept report).
+function fuseGate(channel) {
+  if (provider.fuse) return { ok: false, why: 'the safety stop is on' };
+  const now = Date.now(), key = rcNorm(channel);
+  fuseLog.sent = fuseLog.sent.filter((t) => now - t < 86400000);
+  if (key && now - (fuseLog.chans.get(key) || 0) < FUSE_SAME_MS) return { ok: false, why: 'this channel was already sent in the last 6 hours' };
+  if (fuseLog.sent.filter((t) => now - t < FUSE_BURST_MS).length >= FUSE_BURST) { fuseTrip(`${FUSE_BURST} reports went out within 10 minutes and another one followed.`); return { ok: false, why: 'the safety stop is on' }; }
+  if (fuseLog.sent.length >= FUSE_DAY) { fuseTrip(`${FUSE_DAY} reports went out in one day.`); return { ok: false, why: 'the safety stop is on' }; }
+  fuseLog.sent.push(now);
+  if (key) { fuseLog.chans.set(key, now); if (fuseLog.chans.size > 800) fuseLog.chans.delete(fuseLog.chans.keys().next().value); }
+  return { ok: true };
+}
+// The provider keeps answering "working for us": the reports are false alarms.
+function fuseCheckFalse() {
+  if (provider.fuse || !provider.enabled) return;
+  const since = Math.max(Date.now() - 86400000, provider.fuseResetAt || 0);
+  const n = (store.reports || []).filter((x) => x.status === 'no_issue' && x.at > since && x.user !== 'Admin').length;
+  if (n >= FUSE_FALSE) fuseTrip(`the provider tested ${n} reported channels in a day and they were working.`);
+}
+function fuseReset() { provider.fuse = null; provider.fuseResetAt = Date.now(); fuseLog.sent = []; saveProvider(); }
 // ---------- Channel requests (guard 1.94.0) ----------
 // A customer asks for a channel that is missing. It is kept for the owner, who sends it to the Report Center ("Request New Content")
 // or declines it; nothing goes to the provider by itself. The provider's answer is read back like a report's and told to the customer.
@@ -2102,10 +2136,8 @@ function liveTroubleAutoReport(name) {
     const users = [...e.users.values()].filter((t) => now - t <= LT_WINDOW).length;
     if (users < Math.max(2, Number(cfg.liveIssueUsers) || 2)) return;
     if (now - (autoDown.sent.get(key) || 0) < 6 * 3600000) return;
-    const today = new Date().toDateString();
-    if (autoDown.day !== today) { autoDown.day = today; autoDown.n = 0; }
-    if (autoDown.n >= 25) return;
-    autoDown.n++; autoDown.sent.set(key, now);
+    if (!fuseGate(e.name).ok) return; // the safety stop, or this channel already went out
+    autoDown.sent.set(key, now);
     if (autoDown.sent.size > 500) autoDown.sent.delete(autoDown.sent.keys().next().value);
     const note = `Reported automatically: would not play for ${users} customers within 10 minutes.`;
     sendToProvider({ channel: e.name, channelId: '', reason: 'Channel is down', note, device: '', user: 'Aurora', group: '', time: new Date().toISOString() }).then((r) => {
@@ -3594,6 +3626,7 @@ function describeChange(req, url, subject) {
   if (p === '/connections' && m === 'PUT') return `Set the TV provider connection limit to ${b.limit}${b.alertAt ? `, warn at ${b.alertAt}` : ''}`;
   if (p === '/provider' && m === 'PUT') return 'Changed the TV provider reporting settings';
   if (p === '/provider/key' && m === 'DELETE') return 'Removed the TV provider key';
+  if (p === '/provider/fuse/reset') return 'Turned automatic sending to the TV provider back on after it stopped itself';
   if ((r = p.match(/^\/channel-requests\/[a-f0-9]{12}(?:\/(send|decline))?$/))) return m === 'DELETE' ? 'Removed a channel request' : r[1] === 'send' ? `Sent a channel request to the TV provider: ${String(b.title || '').slice(0, 60)}` : 'Declined a channel request';
   if (p === '/provider/send' && m === 'POST') return `Sent a report to the TV provider by hand: ${String(b.channel || '').slice(0, 60)} (${REASONS.includes(b.reason) ? b.reason : 'Other'})`;
   if (p === '/reports' && m === 'DELETE') return 'Cleared the channel reports';
@@ -4525,7 +4558,7 @@ async function handle(req, res) {
     store.chanReqs = [q, ...(store.chanReqs || [])].slice(0, 500);
     // Sent to the provider straight away unless that is switched off (guard 1.95.0), at most 15 a day; one that is refused waits for the owner.
     let auto = '';
-    if (provider.autoRequests !== false && provider.mode === 'login' && providerSet() && !overLimit('crauto', 'all', 15, 86400000)) {
+    if (provider.autoRequests !== false && provider.mode === 'login' && providerSet() && !provider.fuse && !overLimit('crauto', 'all', 15, 86400000)) {
       const r = await crSend(title, info);
       if (r.ok) { q.sent = 'sent'; q.sentAt = Date.now(); q.sentTitle = title; q.rcId = r.rcId || 0; q.status = 'pending'; q.statusLabel = CR_STATUS.pending; q.auto = true; auto = ' (sent to the provider)'; }
       else { q.error = String(r.text || '').slice(0, 200); auto = ' (the provider did not take it: waiting for you in Admin)'; log('Channel request to the provider failed:', r.status || '', q.error); }
@@ -4563,10 +4596,13 @@ async function handle(req, res) {
     // A channel that stopped loading for one viewer (an automatic "Channel is down") isn't sent to the TV provider until a
     // second person reports it within the hour: one bad connection must not look like a dead channel.
     const hourAgo = Date.now() - 3600000, sameChannel = (x) => (channelId && x.channelId === channelId) || x.channel.toLowerCase() === channel.toLowerCase();
-    const held = body.auto && reason === 'Channel is down' && !(store.reports || []).some((x) => x.at > hourAgo && x.user !== me.Name && sameChannel(x));
+    // Since 1.96.0 this holds for every automatic report (buffering too): one customer's slow internet was being filed as a broken channel.
+    const held = body.auto && !(store.reports || []).some((x) => x.at > hourAgo && x.user !== me.Name && sameChannel(x));
     const forwarding = providerReady();
     if (held && forwarding) entry.forwarded = 'held'; // only meaningful when reports are being passed on
-    if (!held && forwarding) {
+    const gate = !held && forwarding ? fuseGate(channel) : null;
+    if (gate && !gate.ok) { entry.forwarded = 'stopped'; entry.stopWhy = gate.why; }
+    if (gate && gate.ok) {
       const r = await sendToProvider({ channel, channelId, reason, note: note || (body.auto ? 'Reported automatically after repeated buffering' : ''), device: entry.device, user: me.Name, group: entry.group, time: new Date().toISOString() });
       entry.forwarded = r.ok ? 'sent' : 'failed';
       if (r.ok && r.rcName) { entry.rcName = r.rcName; entry.rcId = r.rcId || 0; }
@@ -7598,6 +7634,7 @@ async function handle(req, res) {
     log('Provider key removed');
     return send(res, 200, publicProvider());
   }
+  if (url.pathname === '/provider/fuse/reset' && req.method === 'POST') { fuseReset(); recordAction({ type: 'provider', why: 'automatic sending to the provider turned back on after it stopped itself' }); saveStore(); return send(res, 200, publicProvider()); }
   if (url.pathname === '/provider/test' && req.method === 'POST') {
     if (provider.mode === 'login') return send(res, 200, await testLogin());
     const r = await sendToProvider({ channel: 'Aurora test channel', channelId: 'test', reason: 'Other', note: 'Test report from Aurora. Please ignore.', device: 'Aurora admin', user: 'admin', group: 'Test', time: new Date().toISOString() });

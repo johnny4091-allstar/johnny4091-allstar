@@ -7940,6 +7940,7 @@
         const [p, r] = await Promise.all([guard('/provider'), guard('/reports').catch(() => null)]);
         const set = p.ready ?? p.keySet;
         if (!set) return warn('Off: customers\' reports are kept in Admin → Channel reports but not sent to the provider.');
+        if (p.fuse) return bad(`Automatic sending stopped itself: ${p.fuse.why} Turn it back on in Admin → Channel reports.`);
         if (!p.enabled) return ok('Ready. Nothing is sent by itself: you send reports from Admin → Playback problems.');
         const recent = (r?.reports || []).filter((x) => Date.now() - x.at < DAY);
         const failed = recent.filter((x) => x.forwarded === 'failed').length;
@@ -13039,14 +13040,20 @@
     const stPill = (r) => r.status ? ` <span class="pill ${stCls(r.status)}">${esc(r.statusLabel || r.status)}</span>` : r.forwarded === 'sent' && rep.tracking?.on ? ' <span class="pill">waiting for the provider</span>' : '';
     const recRow = (r) => `<div class="admin-row" tabindex="-1"><div class="admin-row-main"><strong>${esc(r.channel)}</strong> · ${esc(r.reason)}${r.auto ? ' <span class="pill">automatic</span>' : ''}${stPill(r)}${r.reply ? `
       <div class="report-reply">Provider: ${esc(r.reply)}</div>` : ''}
-      <div class="muted">${esc(r.user)} · ${esc(r.device)}${r.note ? ' · ' + esc(r.note) : ''} · ${r.forwarded === 'sent' ? 'sent to the provider' : r.forwarded === 'failed' ? '<span class="pill bad">the provider did not accept it</span>' : r.forwarded === 'held' ? 'kept here, waiting for a second person to report it before it goes to the provider' : 'kept here only'}</div></div>
+      <div class="muted">${esc(r.user)} · ${esc(r.device)}${r.note ? ' · ' + esc(r.note) : ''} · ${r.forwarded === 'sent' ? 'sent to the provider' : r.forwarded === 'failed' ? '<span class="pill bad">the provider did not accept it</span>' : r.forwarded === 'held' ? 'kept here, waiting for a second person to report it before it goes to the provider' : r.forwarded === 'stopped' ? 'kept here, not sent: ' + esc(r.stopWhy || 'the safety stop is on') : 'kept here only'}</div></div>
       <div class="admin-row-time">${esc(timeAgo(r.at))}${prov?.ready && r.forwarded !== 'sent' ? `<br><button class="btn btn-gray btn-small" data-rsend="${r.at}">Report to provider</button>` : ''}</div></div>`;
     body.innerHTML = `
+      ${prov?.fuse ? `<section class="admin-card fuse-card">
+        <h2>Automatic sending has stopped itself</h2>
+        <p><strong>${esc(new Date(prov.fuse.at).toLocaleString())}:</strong> ${esc(prov.fuse.why)}</p>
+        <p class="muted">Nothing more goes to the provider by itself. Reports and channel requests are still kept below, and you can send any one of them with its "Report to provider" button. Look at the latest reports first: if they are false alarms, leave this off.</p>
+        <div class="m-actions"><button class="btn btn-red" data-fuse-reset>Turn automatic sending back on</button></div>
+      </section>` : ''}
       ${prov ? `<section class="admin-card">
         <h2>TV provider reporting</h2>
         <p class="muted">When a customer reports a channel (long-press it, or press Menu on the remote), or a channel keeps buffering, Aurora can pass the report to your TV provider's system. The API key is typed here once and kept only on the server PC (Aurora Guard): it is never sent to phones or TVs, and it is never shown again, only its last 4 characters.</p>
         <label class="admin-check"><input type="checkbox" data-pv="enabled"${prov.enabled ? ' checked' : ''}> Send customers' reports to the provider automatically</label>
-        <p class="muted">On: from now on, each report a customer makes goes to the provider by itself, and so does a live channel that will not play for 2 customers within 10 minutes. Reports from before it was switched on are not sent: use their "Report to provider" button. Off: nothing is sent unless you press that button, here or in Admin → Playback problems.</p>
+        <p class="muted">On: from now on, a report a customer makes themselves goes to the provider, and so does a live channel that will not play for 2 customers within 10 minutes. A report the app makes by itself (buffering, a channel that stopped) only goes when a second customer has the same channel within the hour. The same channel goes at most once in 6 hours. Safety stop: after 3 reports in 10 minutes, 12 in a day, or 3 answers of "working for us" in a day, automatic sending switches itself off and tells you. Reports from before it was switched on are not sent: use their "Report to provider" button. Off: nothing is sent unless you press that button, here or in Admin → Playback problems.</p>
         <label class="admin-check"><input type="checkbox" data-pv="autoRequests"${prov.autoRequests !== false ? ' checked' : ''}> Send customers' channel requests to the provider automatically</label>
         <p class="muted">On: a channel a customer asks for is filed in the Report Center under your login straight away, in the customer's own words, at most 15 a day. Off: each one waits below for you to send or decline. Needs the Report Center login.</p>
         ${sel('mode', 'How reports are sent', [['login', 'Report Center login (username and password)'], ['api', 'API key']], prov.mode || 'api')}
@@ -13174,6 +13181,11 @@
       try { await guard(`/channel-requests/${b.dataset.crDel}`, { method: 'DELETE' }); } catch (e) { toast("Couldn't remove it: " + e.message); }
       adminReports(body, isCurrent);
     }));
+    $('[data-fuse-reset]', body)?.addEventListener('click', async () => {
+      if (!await confirmAction('Turn automatic sending back on?', 'Reports go to your TV provider by themselves again. It stops itself again if too many go out.', 'Turn on')) return;
+      try { await guard('/provider/fuse/reset', { method: 'POST' }); toast('Automatic sending is back on', 2000); } catch (e) { toast("Couldn't do that: " + e.message); }
+      adminReports(body, isCurrent);
+    });
     $('[data-track]', body)?.addEventListener('click', (e) => { e.target.disabled = true; e.target.textContent = 'Checking…'; adminReports(body, isCurrent, true); });
     $$('[data-rsend]', body).forEach((b) => b.addEventListener('click', () => {
       const r = rep.reports.find((x) => String(x.at) === b.dataset.rsend);

@@ -3274,3 +3274,7 @@ html.kbd-nav .tm-guide .tm-group:focus small { color: rgba(4, 16, 31, .78) !impo
 /* Request a TV channel (Requests page) and the list under it */
 .cr-open { margin-left: auto; }
 .cr-head { margin: 1.1rem 0 .4rem; font-size: 1rem; }
+
+/* Automatic sending to the provider stopped itself (Admin → Channel reports) */
+.fuse-card { border: 1px solid #c0392b; background: rgba(192,57,43,.12); }
+.fuse-card h2 { color: #ffb3bb; }
