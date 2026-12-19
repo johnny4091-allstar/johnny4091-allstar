@@ -541,16 +541,9 @@ public class LivePlayerActivity extends Activity {
                     status.setVisibility(View.GONE);
                     // Playing from a backup: say so on the channel banner, once.
                     if (!channels.isEmpty() && channels.get(index).altUsed > 0 && !backupShown) { backupShown = true; showBanner(); }
-                    // The second pause on this channel (and every one after): wait for a bigger cushion before carrying on.
-                    if (stalledMidPlay) {
-                        stalledMidPlay = false;
-                        if (channelStalls >= 2 && !cushionHold && player.getPlayWhenReady() && player.getTotalBufferedDuration() < CUSHION_MS) {
-                            cushionHold = true;
-                            cushionSince = System.currentTimeMillis();
-                            player.setPlayWhenReady(false);
-                            showLoader(true);
-                        }
-                    }
+                    // (Holding a live channel paused to save up a cushion was taken out again: paused, a live stream falls behind what the
+                    // provider still has, and the player then jumps back and plays the same stretch again.)
+                    stalledMidPlay = false;
                 } else if (state == Player.STATE_BUFFERING) {
                     if (bufferingSince == 0) bufferingSince = System.currentTimeMillis();
                 } else if (state == Player.STATE_ENDED) {
@@ -567,6 +560,14 @@ public class LivePlayerActivity extends Activity {
 
             @Override
             public void onPlayerError(PlaybackException error) {
+                // Fell behind what the provider still keeps of a live channel: jump to "now" on the stream that is open, no new connection.
+                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW && player != null && mayReopen()) {
+                    noteVideo("fell behind the live stream, jumped to now");
+                    player.seekToDefaultPosition();
+                    player.prepare();
+                    player.setPlayWhenReady(true);
+                    return;
+                }
                 // The device's video decoder refused or failed on this channel: let the software video decoder have a go, then reconnect.
                 if (softwareVideoOff && error instanceof androidx.media3.exoplayer.ExoPlaybackException) {
                     androidx.media3.exoplayer.ExoPlaybackException ee = (androidx.media3.exoplayer.ExoPlaybackException) error;
