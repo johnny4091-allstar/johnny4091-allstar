@@ -13286,13 +13286,20 @@
         const chips = [3, 7, 14, 30].map((d) => `<button class="chip${d === days ? ' active' : ''}" data-cdays="${d}" aria-pressed="${d === days}">${d} days</button>`).join('');
         if (!r.total) { card.innerHTML = `<div class="chip-row">${chips}</div><p class="muted">Nothing counted yet. Aurora Guard counts each minute of a movie or show while it plays, so give it a day or two after updating.</p>`; }
         else {
+          // Whose limit it was (guard 1.97.0), under the "over the quality limit" line and on each device.
+          const LIMIT_TEXT = { own: ['The customer picked a lower quality', 'They chose it in Settings → Streaming quality. Their choice.'], speed: ['The speed test said the connection was too slow', 'On Auto, the app measured the connection and the file was bigger than it. "Play as they are" in Admin → Playback switches this off.'],
+            admin: ['Your limit in Admin → Playback', 'The highest quality you allow for everyone.'], unknown: ['Not known', 'A device on an older app that does not say yet, an iPhone or Apple TV, or Emby\'s own limit on the account.'] };
+          const limitMin = (r.limits || []).reduce((n, x) => n + x.min, 0);
+          const limitRows = (r.limits || []).length ? `<div class="limit-split">${r.limits.map((x) => `<div><strong>${esc((LIMIT_TEXT[x.name] || [x.name])[0])}</strong> <span class="muted">${esc(hours(x.min))} · ${pct(x.min, limitMin)}%</span><div class="muted">${esc((LIMIT_TEXT[x.name] || ['', ''])[1])}</div></div>`).join('')}</div>` : '';
+          const limitPill = (x) => { const l = (x.limits || [])[0]; if (!l) return ''; const n = x.limitBps ? ` (${mbps(x.limitBps)})` : '';
+            return `<div><span class="pill ${l.name === 'own' ? 'warn' : l.name === 'speed' ? 'good' : l.name === 'admin' ? 'bad' : ''}">${esc(l.name === 'own' ? 'customer\'s own quality' + n : l.name === 'speed' ? 'speed test' + (x.limitBps ? `: about ${mbps(x.limitBps)}` : '') : l.name === 'admin' ? 'your limit' + n : 'limit not known')}</span></div>`; };
           const row = (name, min, tip) => `<div class="admin-row"><div class="admin-row-main">${esc(name)}${tip ? `<div class="muted">${esc(tip)}</div>` : ''}</div><div class="admin-row-time">${esc(hours(min))} · ${pct(min, r.conv)}%</div></div>`;
           card.innerHTML = `<div class="chip-row">${chips}</div>
             <p class="muted">Last ${r.days} days: <strong>${esc(hours(r.total))}</strong> of movies and shows. <span class="pill good">${pct(r.direct, r.total)}% direct</span>
               <span class="pill">${pct(r.repack, r.total)}% repackaged only</span> <span class="pill ${r.conv ? 'warn' : 'good'}">${pct(r.conv, r.total)}% converted (${esc(hours(r.conv))})</span></p>
-            ${r.conv ? `<h3>Why they were converted</h3><div class="admin-list">${r.reasons.map((x) => row(reasonText(x.name), x.min, REASON_TIPS[x.name])).join('')}</div>
+            ${r.conv ? `<h3>Why they were converted</h3><div class="admin-list">${r.reasons.map((x) => row(reasonText(x.name), x.min, REASON_TIPS[x.name]) + (x.name === 'ContainerBitrateExceedsLimit' ? limitRows : '')).join('')}</div>
             ${r.audio.length || r.video.length || r.containers.length ? `<h3>What the converted files were</h3><p class="muted">Sound: ${esc(r.audio.map((x) => codecName(x.name) + ' ' + hours(x.min)).join(', ') || 'none')}<br>Picture: ${esc(r.video.map((x) => codecName(x.name) + ' ' + hours(x.min)).join(', ') || 'none')}<br>File type: ${esc(r.containers.map((x) => String(x.name).toUpperCase() + ' ' + hours(x.min)).join(', ') || 'none')}</p>` : ''}
-            <h3>Which devices</h3><div class="admin-list">${r.devices.filter((x) => x.conv > 0).map((x) => `<div class="admin-row"><div class="admin-row-main">${esc(x.name)}<div class="muted">${esc(x.reasons.map((y) => reasonText(y.name)).join('; '))}</div></div><div class="admin-row-time">${pct(x.conv, x.total)}% of ${esc(hours(x.total))}</div></div>`).join('') || '<p class="muted">None.</p>'}</div>` : '<p class="muted">Nothing was converted in this time.</p>'}`;
+            <h3>Which devices</h3><div class="admin-list">${r.devices.filter((x) => x.conv > 0).map((x) => `<div class="admin-row"><div class="admin-row-main">${esc(x.name)}${limitPill(x)}<div class="muted">${esc(x.reasons.map((y) => reasonText(y.name)).join('; '))}</div></div><div class="admin-row-time">${pct(x.conv, x.total)}% of ${esc(hours(x.total))}</div></div>`).join('') || '<p class="muted">None.</p>'}</div>` : '<p class="muted">Nothing was converted in this time.</p>'}`;
         }
         $$('[data-cdays]', card).forEach((b) => b.addEventListener('click', () => { days = Number(b.dataset.cdays); draw(); }));
       };
@@ -14601,6 +14608,13 @@
       const bitrate = noCap || asIs ? (qualityCap() || QUALITY_OPTIONS[0].bitrate) : await playbackBitrate();
       if (stale()) return;
       player.bitrate = bitrate;
+      // Tell the Guard whose limit this is (the customer's own quality choice, the admin's, or the speed test), so Admin → Usage can say
+      // why a file was converted to fit. Only the reason and the number are sent.
+      if (guardEnabled && !player.isLive) {
+        const cap = qualityCap(), top = QUALITY_OPTIONS[0].bitrate;
+        const why = !autoQuality() ? (cap && cap < ownBitrate() ? 'admin' : 'own') : cap && bitrate >= cap ? 'admin' : bitrate < top ? 'speed' : 'none';
+        guard('/play-limit', { method: 'POST', quick: true, body: { deviceId: state.deviceId, why, bitrate }, params: { userId: state.userId } }).catch(() => { /* an older Guard */ });
+      }
       const params = { UserId: state.userId, IsPlayback: true, AutoOpenLiveStream: true, MaxStreamingBitrate: bitrate };
       if (audioIndex != null) params.AudioStreamIndex = audioIndex;
       if (subtitleIndex != null) params.SubtitleStreamIndex = subtitleIndex;
