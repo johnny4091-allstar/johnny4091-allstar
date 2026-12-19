@@ -480,12 +480,16 @@
       try {
         if (!ac && !build()) return;
         var ctx = ac;
-        if (ctx.state === 'suspended') ctx.resume();
+        // close() and resume() answer with a promise: a failure there is not caught by try/catch and showed up in the app log as an error.
+        var quiet = function (p) { if (p && p.catch) p.catch(function () { /* nothing to do */ }); };
+        var shut = function () { try { if (ctx.state !== 'closed') quiet(ctx.close()); } catch (e) { /* ignore */ } };
+        if (ctx.state === 'closed') return;
+        if (ctx.state === 'suspended') quiet(ctx.resume());
         var lag = Math.min((performance.now() - born) / 1000, 0.6);
         playToday(Math.max(ctx.currentTime + 0.02, ctx.currentTime + 0.05 - lag)); // never a start time in the past (a negative one makes Web Audio throw)
         // A browser that won't start it before the first tap: give up quietly rather than play it late.
-        setTimeout(function () { if (ctx.state === 'suspended') { try { ctx.close(); } catch (e) { /* ignore */ } } }, 1500);
-        document.addEventListener('visibilitychange', function () { if (document.hidden) { try { ctx.close(); } catch (e) { /* ignore */ } } }, { once: true });
+        setTimeout(function () { if (ctx.state === 'suspended') shut(); }, 1500);
+        document.addEventListener('visibilitychange', function () { if (document.hidden) shut(); }, { once: true });
       } catch (e) { /* no audio support */ }
     },
     // 'running' once the sound really started (a browser may hold it until a tap).
