@@ -83,7 +83,15 @@
     add(level, msg) {
       try {
         const list = this.read();
-        const entry = { t: Date.now(), level, msg: brand(msg).slice(0, 600) };
+        const text = brand(msg).slice(0, 600), last = list[list.length - 1];
+        // The same line again within a minute (a browser error can fire dozens of times in a second) is counted on the first one, not repeated.
+        if (last && last.level === level && (last.base || last.msg) === text && Date.now() - last.t < 60000) {
+          last.base = text; last.n = (last.n || 1) + 1; last.t = Date.now(); last.msg = `${text} (×${last.n})`;
+          localStorage.setItem(this.KEY, JSON.stringify(list.slice(-this.MAX)));
+          if (level === 'error' || level === 'warn') appLogUp.schedule();
+          return;
+        }
+        const entry = { t: Date.now(), level, msg: text };
         list.push(entry);
         localStorage.setItem(this.KEY, JSON.stringify(list.slice(-this.MAX)));
         if (level === 'error' || level === 'warn') { problems.note(entry); appLogUp.schedule(); }
@@ -3348,9 +3356,14 @@
     status.classList.add('hidden');
     wakeOsd();
   }
+  // mpegts.js keeps reading the picture's buffer from its own timers; stopped in this order it lets go of the video element first, so it
+  // cannot keep asking a buffer that is already gone (seen as dozens of "SourceBuffer has been removed" errors in a customer's app log).
+  function stopMpegts(mp) {
+    for (const step of ['pause', 'unload', 'detachMediaElement', 'destroy']) { try { mp[step]?.(); } catch { /* already gone */ } }
+  }
   function killLiveEngines(h = player) {
     if (h.hls) { try { h.hls.destroy(); } catch { /* gone */ } h.hls = null; }
-    if (h.mpegts) { try { h.mpegts.destroy(); } catch { /* gone */ } h.mpegts = null; }
+    if (h.mpegts) { stopMpegts(h.mpegts); h.mpegts = null; }
   }
   function attachLive(video, target, ua, stale, holder = player) {
     return new Promise((resolve, reject) => {
@@ -15089,7 +15102,7 @@
       }
     }
     if (player.hls) { player.hls.destroy(); player.hls = null; }
-    if (player.mpegts) { try { player.mpegts.destroy(); } catch { /* gone */ } player.mpegts = null; }
+    if (player.mpegts) { stopMpegts(player.mpegts); player.mpegts = null; }
     player.iptvWeb = null;
     $('#player').classList.remove('iptv-web');
     video.pause();
