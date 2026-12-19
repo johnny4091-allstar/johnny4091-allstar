@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.96.0';
+const VERSION = '1.97.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -3664,6 +3664,14 @@ function addUsage(userId, name, title, minutes) {
 // Why movies and shows get converted (guard 1.76.0). Each minute a movie or show is playing, it is counted as direct (the device plays the file
 // as it is, or Emby only repackages it) or converted (Emby re-encodes the picture or the sound), and a converted minute is also counted under
 // every reason Emby gives, the device, and the file's container, picture and sound formats. Kept by day for about two months.
+// Which limit a device asked for when it started a movie or show (guard 1.97.0): the customer's own quality choice, the admin's limit, or
+// the app's speed test. The app says so at the start of playback; kept in memory only, by account and device, for half a day.
+const LIMIT_WHY = ['own', 'admin', 'speed', 'none'];
+const playLimits = new Map();
+function playLimitOf(s) {
+  const now = Date.now(), fresh = (e) => (e && now - e.at < 12 * 3600000 ? e : null);
+  return fresh(playLimits.get(`${s.UserId}|${s.DeviceId}`)) || fresh(playLimits.get(`${s.UserId}|`));
+}
 function tallyConversion(s, minutes) {
   if (!(minutes > 0)) return;
   const it = s.NowPlayingItem;
@@ -3682,6 +3690,12 @@ function tallyConversion(s, minutes) {
   d.conv = round2(d.conv + minutes);
   const reasons = Array.isArray(ti?.TranscodeReasons) && ti.TranscodeReasons.length ? [...new Set(ti.TranscodeReasons.map(String))] : ['Unknown'];
   for (const r of reasons) { bump(d.reasons, r.slice(0, 40), minutes); if (dev) bump(dev.reasons, r.slice(0, 40), minutes); }
+  // Converted to stay under a limit: note whose limit it was.
+  if (reasons.some((r) => r === 'ContainerBitrateExceedsLimit' || r === 'VideoBitrateNotSupported')) {
+    const lim = playLimitOf(s), why = lim && lim.why !== 'none' ? lim.why : 'unknown';
+    bump(d.limits || (d.limits = {}), why, minutes);
+    if (dev) { bump(dev.limits || (dev.limits = {}), why, minutes); if (lim && lim.bps) dev.limitBps = lim.bps; }
+  }
   if (dev) dev.conv = round2(dev.conv + minutes);
   const streams = it.MediaStreams || it.MediaSources?.[0]?.MediaStreams || [];
   const v = streams.find((x) => x.Type === 'Video'), a = streams.find((x) => x.Type === 'Audio' && x.IsDefault) || streams.find((x) => x.Type === 'Audio');
@@ -3691,24 +3705,26 @@ function tallyConversion(s, minutes) {
   if (ctn) bump(d.containers, ctn, minutes);
 }
 function conversionReport(days) {
-  const out = { days, total: 0, direct: 0, repack: 0, conv: 0, reasons: {}, devices: {}, video: {}, audio: {}, containers: {} };
+  const out = { days, total: 0, direct: 0, repack: 0, conv: 0, reasons: {}, devices: {}, video: {}, audio: {}, containers: {}, limits: {} };
   for (let i = 0; i < days; i++) {
     const d = (store.convert || {})[dayKey(Date.now() - i * 86400000)];
     if (!d) continue;
     for (const k of ['total', 'direct', 'repack', 'conv']) out[k] = round2(out[k] + (d[k] || 0));
-    for (const g of ['reasons', 'video', 'audio', 'containers']) for (const [k, v] of Object.entries(d[g] || {})) out[g][k] = round2((out[g][k] || 0) + v);
+    for (const g of ['reasons', 'video', 'audio', 'containers', 'limits']) for (const [k, v] of Object.entries(d[g] || {})) out[g][k] = round2((out[g][k] || 0) + v);
     for (const [k, v] of Object.entries(d.devices || {})) {
-      const e = out.devices[k] || (out.devices[k] = { total: 0, conv: 0, reasons: {} });
+      const e = out.devices[k] || (out.devices[k] = { total: 0, conv: 0, reasons: {}, limits: {}, limitBps: 0 });
       e.total = round2(e.total + v.total); e.conv = round2(e.conv + v.conv);
+      for (const [r, m] of Object.entries(v.limits || {})) e.limits[r] = round2((e.limits[r] || 0) + m);
+      if (v.limitBps && !e.limitBps) e.limitBps = v.limitBps; // days are read newest first
       for (const [r, m] of Object.entries(v.reasons || {})) e.reasons[r] = round2((e.reasons[r] || 0) + m);
     }
   }
   const top = (o, n) => Object.entries(o).sort((x, y) => y[1] - x[1]).slice(0, n).map(([name, min]) => ({ name, min }));
   return {
     days, total: out.total, direct: out.direct, repack: out.repack, conv: out.conv,
-    reasons: top(out.reasons, 12), video: top(out.video, 8), audio: top(out.audio, 8), containers: top(out.containers, 8),
+    reasons: top(out.reasons, 12), limits: top(out.limits, 5), video: top(out.video, 8), audio: top(out.audio, 8), containers: top(out.containers, 8),
     devices: Object.entries(out.devices).filter(([, v]) => v.total > 0).sort((x, y) => y[1].conv - x[1].conv).slice(0, 15)
-      .map(([name, v]) => ({ name, total: v.total, conv: v.conv, reasons: top(v.reasons, 3) })),
+      .map(([name, v]) => ({ name, total: v.total, conv: v.conv, reasons: top(v.reasons, 3), limits: top(v.limits, 2), limitBps: v.limitBps || 0 })),
   };
 }
 
@@ -5219,6 +5235,20 @@ async function handle(req, res) {
   }
 
   // ----- Playback quality (guard 1.32.0): the app reports how each viewing went; kept for 14 days per customer -----
+  // The app says which limit it is asking for as a movie or show starts (guard 1.97.0). Nothing else is kept.
+  if (url.pathname === '/play-limit' && req.method === 'POST') {
+    const me = await userOfToken(token, url.searchParams.get('userId'));
+    if (!me) return send(res, 401, { error: 'Not signed in' });
+    if (overLimit('play-limit', me.Id, 240, 3600000)) return send(res, 429, { error: 'Too many.' });
+    let body;
+    try { body = await readBody(req, 2048); } catch (e) { return send(res, 400, { error: e.message }); }
+    const why = LIMIT_WHY.includes(body.why) ? body.why : 'none', bps = Math.max(0, Math.min(200000000, Math.round(Number(body.bitrate)) || 0));
+    const rec = { why, bps, at: Date.now() };
+    playLimits.set(`${me.Id}|${String(body.deviceId || '').slice(0, 80)}`, rec);
+    playLimits.set(`${me.Id}|`, rec);
+    if (playLimits.size > 4000) playLimits.delete(playLimits.keys().next().value);
+    return send(res, 200, { ok: true });
+  }
   if (url.pathname === '/quality' && req.method === 'POST') {
     const me = await userOfToken(token, url.searchParams.get('userId'));
     if (!me) return send(res, 401, { error: 'Not signed in' });
