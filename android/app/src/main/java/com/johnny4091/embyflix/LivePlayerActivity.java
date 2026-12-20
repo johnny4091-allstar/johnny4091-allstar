@@ -111,7 +111,7 @@ public class LivePlayerActivity extends Activity {
         failed = true;
         if (player != null) { try { player.setPlayWhenReady(false); player.stop(); } catch (Throwable ignored) { /* already stopped */ } }
         if (loader != null) loader.hide();
-        status.setText("This channel keeps dropping, so Aurora has stopped reconnecting." + providerNote + statusNote + "\nPress OK to try again, or pick another channel.");
+        status.setText((playedSinceTune ? "This channel keeps dropping, so Aurora has stopped reconnecting." : "This channel isn't working right now.") + providerNote + statusNote + "\nPress OK to try again, or pick another channel.");
         status.setVisibility(View.VISIBLE);
     }
 
@@ -143,18 +143,8 @@ public class LivePlayerActivity extends Activity {
     }
     // A slow connection is left to buffer: the stream is only opened again when nothing at all has arrived for a while.
     private long seenNetBytes = -1, bytesChangedAt = 0;
-    // A channel that paused twice gets a bigger cushion before it carries on, instead of pausing again and again.
-    private static final long CUSHION_MS = 15000, CUSHION_MAX_WAIT_MS = 25000;
-    private int channelStalls;
-    private boolean stalledMidPlay, cushionHold;
-    private long cushionSince;
-    private void endCushion() {
-        if (!cushionHold) return;
-        cushionHold = false;
-        if (player == null) return;
-        if (player.getPlaybackState() == Player.STATE_READY && loader != null) loader.hide();
-        player.setPlayWhenReady(true);
-    }
+    /** The channel has played since it was chosen (so a later failure is "keeps dropping", not "isn't working"). */
+    private boolean playedSinceTune;
     private long bufferingSince;
     private boolean stopped;
     private String group = "";
@@ -521,8 +511,6 @@ public class LivePlayerActivity extends Activity {
                 boolean midPlay = wasReady;
                 if (state == Player.STATE_BUFFERING && wasReady) {
                     stalls++;
-                    channelStalls++;
-                    stalledMidPlay = true;
                     // Stopping to buffer every few seconds with a fast connection is usually the video decoder starving, not the network.
                     long nowMs = System.currentTimeMillis();
                     stallTimes.addLast(nowMs);
@@ -541,9 +529,7 @@ public class LivePlayerActivity extends Activity {
                     status.setVisibility(View.GONE);
                     // Playing from a backup: say so on the channel banner, once.
                     if (!channels.isEmpty() && channels.get(index).altUsed > 0 && !backupShown) { backupShown = true; showBanner(); }
-                    // (Holding a live channel paused to save up a cushion was taken out again: paused, a live stream falls behind what the
-                    // provider still has, and the player then jumps back and plays the same stretch again.)
-                    stalledMidPlay = false;
+                    playedSinceTune = true;
                 } else if (state == Player.STATE_BUFFERING) {
                     if (bufferingSince == 0) bufferingSince = System.currentTimeMillis();
                 } else if (state == Player.STATE_ENDED) {
@@ -641,7 +627,7 @@ public class LivePlayerActivity extends Activity {
         noPictureNoted = false;
         frozenRestarted = false;
         reopens.clear(); // the viewer chose a channel: a fresh count of automatic reconnects
-        channelStalls = 0; stalledMidPlay = false; cushionHold = false; lastDeviceFault = false;
+        playedSinceTune = false; lastDeviceFault = false;
         lastRendered = -1;
         loadStartedAt = System.currentTimeMillis();
         tunedAt = android.os.SystemClock.elapsedRealtime();
@@ -694,7 +680,6 @@ public class LivePlayerActivity extends Activity {
         // A real reconnect: load the channel afresh. (prepare() alone does nothing while the player is still "buffering" on a
         // stream that went silent.) And start timing again, so if it stays silent the watchdog tries again, then switches format.
         bufferingSince = System.currentTimeMillis();
-        cushionHold = false; stalledMidPlay = false;
         setSource(itemFor(channels.get(index)));
         player.prepare();
         player.setPlayWhenReady(true);
@@ -829,7 +814,6 @@ public class LivePlayerActivity extends Activity {
             checkVideoMoving();
             long nowW = System.currentTimeMillis(), arrived = netBytes.get();
             if (arrived != seenNetBytes) { seenNetBytes = arrived; bytesChangedAt = nowW; }
-            if (cushionHold && (player.getPlaybackState() != Player.STATE_READY || player.getTotalBufferedDuration() >= CUSHION_MS || nowW - cushionSince > CUSHION_MAX_WAIT_MS)) endCushion();
             // Still arriving, only slowly: keep buffering. Nothing for a while (or far too long either way): open the stream again.
             long bufferingFor = bufferingSince > 0 ? nowW - bufferingSince : 0;
             boolean silent = nowW - bytesChangedAt >= Math.min(10000L, stallLimit()) || bufferingFor > 3 * stallLimit();
@@ -1719,7 +1703,6 @@ public class LivePlayerActivity extends Activity {
             case KeyEvent.KEYCODE_MEDIA_PAUSE:
             case KeyEvent.KEYCODE_MEDIA_PLAY:
                 if (player == null) return true;
-                cushionHold = false;
                 if (player.isPlaying()) player.pause();
                 else { player.seekToDefaultPosition(); player.play(); }
                 showBanner();
