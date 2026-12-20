@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.97.0';
+const VERSION = '1.97.1';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -425,6 +425,12 @@ function fillTemplate(tpl, values, mode) {
 const RC_ISSUE = { Buffering: 'buffering', 'No picture': 'black_screen', 'No sound': 'audio_issue', 'Wrong channel': 'wrong_content', 'Channel is down': 'not_working', Other: 'other' };
 const rcNorm = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 let rcSession = { token: '', until: 0, site: '', user: '' };
+// After the Report Center refuses the sign-in, the Guard stops signing in by itself (status checks, automatic reports and requests) for
+// six hours, or until the owner saves the settings, presses Test or Check now, or sends something by hand. Before, a refused or banned
+// login was tried again at every check, up to about 190 times a day. (guard 1.97.1)
+const rcQuiet = { until: 0, why: '' };
+const rcQuietNow = () => rcQuiet.until > Date.now();
+const rcWake = () => { rcQuiet.until = 0; rcQuiet.why = ''; };
 const rcSite = () => String(provider.site || '').trim().replace(/\/+$/, '');
 const rcScrub = (t) => { let o = String(t || ''); for (const secret of [provider.loginPass, rcSession.token]) if (secret) o = o.split(secret).join('***'); return o.slice(0, 200); };
 async function rcCall(method, path, body, token) {
@@ -437,6 +443,7 @@ async function rcLogin(force) {
   if (!/^https:\/\//i.test(rcSite())) return { ok: false, status: 0, text: 'The Report Center address must start with https://.' };
   if (!provider.loginUser || !provider.loginPass) return { ok: false, status: 0, text: 'The Report Center username or password is not set.' };
   const r = await rcCall('POST', '/auth/login', { username: provider.loginUser, password: provider.loginPass });
+  if (r.status === 401 || r.status === 403) { rcQuiet.until = Date.now() + 6 * 3600000; rcQuiet.why = 'The Report Center did not accept the username and password.'; }
   if (r.status !== 200 || !r.data.token) { rcSession = { token: '', until: 0, site: '', user: '' }; return { ok: false, status: r.status, text: r.status === 401 || r.status === 403 ? 'The Report Center did not accept the username and password.' : rcScrub(r.error || `The Report Center answered ${r.status || 'nothing'}`) }; }
   rcSession = { token: String(r.data.token), until: Date.now() + 20 * 3600000, site: rcSite(), user: provider.loginUser };
   return { ok: true, token: rcSession.token };
@@ -498,8 +505,9 @@ function reportNoteText(e) {
   if (e.status === 'no_issue') return { level: 'info', title: `Checked: ${ch}`, text: e.reply || 'The channel you reported was tested and is playing. Back out of it and open it again.' };
   return { level: 'warn', title: `Update on ${ch}: ${e.statusLabel || e.status}`, text: e.reply || 'This is the answer to the problem you reported.' };
 }
-async function trackReports(force) {
+async function trackReports(force, byOwner) {
   if (provider.mode !== 'login' || !providerSet() || rcTrack.busy) return;
+  if (byOwner) rcWake(); else if (rcQuietNow()) return;
   const now = Date.now(), list = store.reports || [];
   const watching = list.filter((x) => x.forwarded === 'sent' && now - x.at < 14 * 86400000 && (!x.status || RC_OPEN.includes(x.status)));
   if (!watching.length || (!force && now - rcTrack.at < 5 * 60000)) return;
@@ -508,6 +516,9 @@ async function trackReports(force) {
     const r = await rcAuthed('GET', '/fix-requests/mine');
     if (r.fail || r.status !== 200) { rcTrack.error = rcScrub(r.fail ? r.fail.text : (r.error || `The Report Center answered ${r.status}`)); return; }
     rcTrack.error = '';
+    // The provider has paused reports from this login: stop sending anything by itself and tell the owner.
+    const block = r.data.report_block;
+    if (block) fuseTrip('The Report Center has paused reports from this login' + (typeof block === 'string' ? ': ' + rcScrub(block) : block.message || block.reason ? ': ' + rcScrub(block.message || block.reason) : '.'));
     const theirs = (Array.isArray(r.data.requests) ? r.data.requests : []).filter((q) => q && q.status);
     let changed = false;
     for (const e of watching) {
@@ -553,6 +564,7 @@ function fuseTrip(why) {
 // May this automatic send go? { ok } or { ok: false, why } (why is shown on the kept report).
 function fuseGate(channel) {
   if (provider.fuse) return { ok: false, why: 'the safety stop is on' };
+  if (rcQuietNow() && provider.mode === 'login') return { ok: false, why: 'the Report Center refused the sign-in; nothing is sent by itself for a while' };
   const now = Date.now(), key = rcNorm(channel);
   fuseLog.sent = fuseLog.sent.filter((t) => now - t < 86400000);
   if (key && now - (fuseLog.chans.get(key) || 0) < FUSE_SAME_MS) return { ok: false, why: 'this channel was already sent in the last 6 hours' };
@@ -566,7 +578,7 @@ function fuseGate(channel) {
 function fuseCheckFalse() {
   if (provider.fuse || !provider.enabled) return;
   const since = Math.max(Date.now() - 86400000, provider.fuseResetAt || 0);
-  const n = (store.reports || []).filter((x) => x.status === 'no_issue' && x.at > since && x.user !== 'Admin').length;
+  const n = (store.reports || []).filter((x) => x.status === 'no_issue' && x.at > since && x.user !== 'Admin' && !x.byHand).length;
   if (n >= FUSE_FALSE) fuseTrip(`the provider tested ${n} reported channels in a day and they were working.`);
 }
 // The first start on 1.96.0 switches automatic sending off once: the provider was flooded with false reports, so it only comes back
@@ -605,8 +617,9 @@ async function crSend(title, info) {
     return { ok: true, status: r.status, text: 'Sent.', rcId: Number(d.id || d.request_id || (d.request && d.request.id)) || 0 };
   } catch (e) { return { ok: false, status: 0, text: rcScrub(e.message) }; }
 }
-async function trackChanReqs(force) {
+async function trackChanReqs(force, byOwner) {
   if (provider.mode !== 'login' || !providerSet() || crTrack.busy) return;
+  if (byOwner) rcWake(); else if (rcQuietNow()) return;
   const now = Date.now();
   const watching = (store.chanReqs || []).filter((q) => q.sent === 'sent' && now - (q.sentAt || q.at) < 60 * 86400000 && (!q.status || CR_OPEN.includes(q.status)));
   if (!watching.length || (!force && now - crTrack.at < 5 * 60000)) return;
@@ -1971,7 +1984,7 @@ function giftClaim(g, username, ip) {
 // A customer who is stuck opens Settings, Get help in the Aurora app and reads out a six-digit code. An administrator types it in Admin, Support
 // and then sees pictures of that Aurora app (about one a second, sent by the app) and presses its remote: the key presses wait here until the app
 // asks for them. Only the Aurora app is seen and steered, never the rest of the device. Nothing is kept: sessions live in memory, a code works for
-// ten minutes until someone connects, a session ends after 30 minutes or 45 seconds of silence from the app, and either side can end it at once.
+// 30 minutes until someone connects, a session ends after 60 minutes or 45 seconds of silence from the app, and either side can end it at once.
 const helpSessions = new Map(); // code -> session
 const HELP_CODE_MS = 30 * 60000, HELP_MAX_MS = 60 * 60000, HELP_QUIET_MS = 45000;
 const HELP_KEYS = new Set(['up', 'down', 'left', 'right', 'select', 'back', 'home', 'livetv', 'settings']);
@@ -4582,7 +4595,7 @@ async function handle(req, res) {
     store.chanReqs = [q, ...(store.chanReqs || [])].slice(0, 500);
     // Sent to the provider straight away unless that is switched off (guard 1.95.0), at most 15 a day; one that is refused waits for the owner.
     let auto = '';
-    if (provider.autoRequests !== false && provider.mode === 'login' && providerSet() && !provider.fuse && !overLimit('crauto', 'all', 15, 86400000)) {
+    if (provider.autoRequests !== false && provider.mode === 'login' && providerSet() && !provider.fuse && !rcQuietNow() && !overLimit('crauto', 'all', 15, 86400000)) {
       const r = await crSend(title, info);
       if (r.ok) { q.sent = 'sent'; q.sentAt = Date.now(); q.sentTitle = title; q.rcId = r.rcId || 0; q.status = 'pending'; q.statusLabel = CR_STATUS.pending; q.auto = true; auto = ' (sent to the provider)'; }
       else { q.error = String(r.text || '').slice(0, 200); auto = ' (the provider did not take it: waiting for you in Admin)'; log('Channel request to the provider failed:', r.status || '', q.error); }
@@ -7649,6 +7662,7 @@ async function handle(req, res) {
     if (body.loginUser !== undefined) provider.loginUser = String(body.loginUser || '').trim().slice(0, 80);
     if (typeof body.loginPass === 'string' && body.loginPass) provider.loginPass = body.loginPass.slice(0, 200);
     rcSession = { token: '', until: 0, site: '', user: '' }; // sign in afresh with whatever was saved
+    rcWake();
     provider.url = u;
     if (body.method) provider.method = body.method;
     if (body.keyIn) provider.keyIn = body.keyIn;
@@ -7674,13 +7688,14 @@ async function handle(req, res) {
   }
   if (url.pathname === '/provider/fuse/reset' && req.method === 'POST') { fuseReset(); recordAction({ type: 'provider', why: 'automatic sending to the provider turned back on after it stopped itself' }); saveStore(); return send(res, 200, publicProvider()); }
   if (url.pathname === '/provider/test' && req.method === 'POST') {
+    rcWake();
     if (provider.mode === 'login') return send(res, 200, await testLogin());
     const r = await sendToProvider({ channel: 'Aurora test channel', channelId: 'test', reason: 'Other', note: 'Test report from Aurora. Please ignore.', device: 'Aurora admin', user: 'admin', group: 'Test', time: new Date().toISOString() });
     return send(res, 200, r);
   }
   // Channel requests for the owner: the list, send one to the provider (the words can be changed first), decline, remove.
   if (url.pathname === '/channel-requests' && req.method === 'GET') {
-    await Promise.race([trackChanReqs(url.searchParams.get('fresh') === '1').catch(() => {}), new Promise((done) => setTimeout(done, 6000))]);
+    await Promise.race([trackChanReqs(url.searchParams.get('fresh') === '1', url.searchParams.get('fresh') === '1').catch(() => {}), new Promise((done) => setTimeout(done, 6000))]);
     return send(res, 200, { requests: (store.chanReqs || []).slice(0, 100).map((q) => crPublic(q, true)), ready: provider.mode === 'login' && providerSet(), checkedAt: crTrack.at, error: crTrack.error });
   }
   const chq = url.pathname.match(/^\/channel-requests\/([a-f0-9]{12})(?:\/(send|decline))?$/);
@@ -7715,9 +7730,10 @@ async function handle(req, res) {
     if (!providerSet()) return send(res, 200, { ok: false, status: 0, text: 'No provider login or key is saved yet. Add it in Admin → Channel reports.' });
     if (overLimit('provsend', 'admin', 40, 3600000)) return send(res, 429, { error: 'Too many reports in an hour. Try again later.' });
     const reason = REASONS.includes(body.reason) ? body.reason : 'Other';
+    rcWake(); // the owner asked for this one
     const r = await sendToProvider({ channel, channelId: String(body.channelId || '').slice(0, 120), reason, note: String(body.note || '').slice(0, 300), device: '', user: 'admin', group: '', time: new Date().toISOString() });
     const at = Number(body.reportAt), kept = at ? (store.reports || []).find((x) => x.at === at && x.channel === channel) : null;
-    if (kept) { kept.forwarded = r.ok ? 'sent' : 'failed'; kept.providerStatus = r.status; if (r.ok && r.rcName) { kept.rcName = r.rcName; kept.rcId = r.rcId || 0; } saveStore(); }
+    if (kept) { kept.forwarded = r.ok ? 'sent' : 'failed'; kept.byHand = true; kept.providerStatus = r.status; if (r.ok && r.rcName) { kept.rcName = r.rcName; kept.rcId = r.rcId || 0; } saveStore(); }
     else if (r.ok) { // sent from Playback problems: kept too, so its status can be followed
       store.reports = [{ at: Date.now(), channel, channelId: '', reason, note: String(body.note || '').slice(0, 300), user: 'Admin', device: 'sent by hand', group: '', auto: false, forwarded: 'sent', providerStatus: r.status, rcName: r.rcName || '', rcId: r.rcId || 0 }, ...(store.reports || [])].slice(0, 1000);
       saveStore();
@@ -7727,7 +7743,7 @@ async function handle(req, res) {
   }
   if (url.pathname === '/reports' && req.method === 'GET') {
     // Fresh statuses for the page, but never a long wait for them.
-    await Promise.race([trackReports(url.searchParams.get('fresh') === '1').catch(() => {}), new Promise((done) => setTimeout(done, 6000))]);
+    await Promise.race([trackReports(url.searchParams.get('fresh') === '1', url.searchParams.get('fresh') === '1').catch(() => {}), new Promise((done) => setTimeout(done, 6000))]);
     const list = store.reports || [];
     const byChannel = new Map();
     for (const r of list) {
@@ -7739,7 +7755,7 @@ async function handle(req, res) {
     const channels = [...byChannel.values()].map((e) => ({ ...e, users: e.users.size })).sort((a, b) => b.count - a.count || b.last - a.last).slice(0, 50);
     const counts = {};
     for (const r of list) if (r.status && Date.now() - r.at < 14 * 86400000) counts[r.statusLabel || r.status] = (counts[r.statusLabel || r.status] || 0) + 1;
-    return send(res, 200, { reports: list.slice(0, 100), channels, total: list.length, tracking: { on: provider.mode === 'login' && providerSet(), checkedAt: rcTrack.at, error: rcTrack.error, counts } });
+    return send(res, 200, { reports: list.slice(0, 100), channels, total: list.length, tracking: { on: provider.mode === 'login' && providerSet(), checkedAt: rcTrack.at, error: rcTrack.error, counts, quietUntil: rcQuietNow() ? rcQuiet.until : 0 } });
   }
   if (url.pathname === '/reports' && req.method === 'DELETE') { store.reports = []; saveStore(); return send(res, 200, { ok: true }); }
 
@@ -8070,7 +8086,7 @@ function start() {
   setTimeout(() => sweepIdleDevices().catch(() => {}), (Number(cfg.idleSweepStartSeconds) || 300) * 1000); setInterval(() => sweepIdleDevices().catch(() => {}), 6 * 3600000).unref();
   setTimeout(() => watchRequests().catch(() => {}), 90000); setInterval(() => watchRequests().catch(() => {}), 10 * 60000).unref();
   fuseFirstRun();
-  setTimeout(() => trackReports(true).catch(() => {}), 120000); setInterval(() => trackReports(true).catch(() => {}), 10 * 60000).unref();
+  setTimeout(() => trackReports(true).catch(() => {}), 120000); setInterval(() => trackReports(true).catch(() => {}), 30 * 60000).unref();
   setTimeout(() => trackChanReqs(true).catch(() => {}), 150000); setInterval(() => trackChanReqs(true).catch(() => {}), 30 * 60000).unref();
   setTimeout(() => syncAllImports().catch(() => {}), 120000); setInterval(() => syncAllImports().catch(() => {}), 6 * 3600000).unref();
   setTimeout(() => maybeSendSummary().catch(() => {}), 20000); setInterval(() => maybeSendSummary().catch(() => {}), 60000);
