@@ -1,0 +1,899 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Content Manager · Aurora</title>
+<meta name="theme-color" content="#2a2a2a">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<script src="/config.js"></script>
+<style>
+/* Aurora Content Manager: Radarr (movies) and Sonarr (TV) for Aurora's administrators, laid out like Radarr and Sonarr themselves.
+   Everything goes through Aurora Guard (/arr/...): the addresses and API keys stay on the Guard PC. */
+:root { color-scheme:dark; --bg:#202020; --hd:#2a2a2a; --tb:#262626; --card:#2a2a2a; --line:#3a3a3a; --hr:#858585; --ink:#fff; --txt:#ccc; --dim:#909090;
+  --ok:#27c24c; --bad:#f05050; --q:#5d9cec; --warn:#ffa500; --acc:#ffc230; --f:Roboto,'Segoe UI','Helvetica Neue',Arial,sans-serif; }
+body.tv { --acc:#35c5f4; }
+* { box-sizing:border-box; min-width:0; }
+[hidden] { display:none !important; }
+html,body { margin:0; background:var(--bg); color:var(--txt); font:14px/1.45 var(--f); }
+body { overflow-x:clip; min-height:100vh; }
+a { color:var(--acc); }
+button { font:inherit; }
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
+/* sign in */
+.login { max-width:380px; margin:12vh auto; padding:24px max(16px,env(safe-area-inset-left,0px)); display:grid; gap:12px; }
+.login h1 { font:300 28px var(--f); color:#fff; margin:0; display:flex; gap:12px; align-items:center; }
+.login p { margin:0; color:#aaa; }
+.in { width:100%; background:#333; border:1px solid #555; color:#eee; border-radius:4px; padding:10px 12px; font:16px var(--f); }
+.err { color:var(--bad); }
+/* header */
+.hd { position:sticky; top:0; z-index:20; background:var(--hd); height:60px; display:flex; align-items:center; gap:12px; padding:0 max(12px,env(safe-area-inset-right,0px)) 0 max(12px,env(safe-area-inset-left,0px)); }
+.logo { width:38px; height:38px; flex:none; cursor:pointer; }
+.ib { all:unset; cursor:pointer; display:grid; place-items:center; width:40px; height:40px; color:#fff; border-radius:4px; flex:none; }
+.ib:hover { background:#333; }
+.ib svg { width:22px; height:22px; }
+.sbox { flex:1; max-width:440px; display:flex; align-items:center; gap:8px; border-bottom:1px solid #ddd; padding:4px 2px; color:#fff; position:relative; }
+.sbox svg { width:20px; height:20px; flex:none; }
+.sbox input { all:unset; flex:1; min-width:0; width:100%; font:18px var(--f); color:#fff; }
+.sbox input::placeholder { color:#fff; opacity:.9; }
+.sdrop { position:absolute; top:100%; left:0; right:0; background:#333; box-shadow:0 8px 24px rgba(0,0,0,.6); z-index:30; max-height:60vh; overflow:auto; }
+.sdrop button { all:unset; cursor:pointer; display:flex; gap:10px; align-items:center; padding:8px 12px; width:100%; box-sizing:border-box; color:#ddd; }
+.sdrop button:hover,.sdrop button.sel { background:#444; }
+.sdrop img { width:32px; height:48px; object-fit:cover; border-radius:2px; background:#444; flex:none; }
+.me { margin-left:auto; position:relative; }
+.umenu { position:absolute; right:0; top:44px; background:#2a2a2a; box-shadow:0 8px 24px rgba(0,0,0,.6); min-width:200px; padding:6px 0; z-index:31; }
+.umenu div { padding:10px 18px; color:#aaa; font-size:13px; border-bottom:1px solid #3a3a3a; }
+.umenu button { all:unset; cursor:pointer; display:block; padding:12px 18px; color:#ddd; width:100%; box-sizing:border-box; }
+.umenu button:hover { background:#333; }
+/* layout */
+.body { display:flex; align-items:flex-start; }
+.side { width:220px; flex:none; background:#2a2a2a; position:sticky; top:60px; height:calc(100vh - 60px); overflow:auto; padding:6px 0 20px; }
+.side .apps { display:flex; margin:6px 12px 10px; border:1px solid #444; border-radius:4px; overflow:hidden; }
+.side .apps a { flex:1; text-align:center; padding:8px 0; color:#ccc; text-decoration:none; font-weight:500; }
+.side .apps a.on { background:var(--acc); color:#111; }
+.side a.it { display:flex; align-items:center; gap:12px; padding:10px 20px; color:#e1e2e3; text-decoration:none; border-left:3px solid transparent; }
+.side a.it.c { padding:6px 20px 6px 52px; color:#bbb; font-size:13px; }
+.side a.it.on { color:var(--acc); border-left-color:var(--acc); }
+.side a.it:hover { background:#333; }
+.side svg { width:18px; height:18px; }
+main { flex:1; min-width:0; padding-bottom:calc(40px + env(safe-area-inset-bottom,0px)); }
+@media (max-width:1000px) { .side { position:fixed; top:60px; left:0; bottom:0; height:auto; z-index:25; box-shadow:8px 0 24px rgba(0,0,0,.6); transform:translateX(-105%); transition:transform .15s; }
+  body.menu-open .side { transform:none; } }
+@media (min-width:1001px) { #menu { display:none; } }
+/* toolbar */
+.tbw { position:sticky; top:60px; z-index:15; background:var(--tb); }
+.tb { display:flex; gap:2px; padding:8px 6px; overflow-x:auto; scrollbar-width:none; }
+.tbb { all:unset; cursor:pointer; flex:1 0 60px; min-width:60px; max-width:100px; display:flex; flex-direction:column; align-items:center; gap:4px; padding:4px 6px; color:#e1e2e3; font-size:13px; line-height:1.15; text-align:center; border-radius:4px; }
+.tbb:hover { background:#333; }
+.tbb svg { width:28px; height:28px; }
+.tbb.more svg { color:var(--acc); }
+.tbb.more { position:relative; }
+.tbb.more::after { content:""; position:absolute; right:8px; top:10px; border:5px solid transparent; border-top-color:var(--acc); }
+.tbb.busy svg { animation:spin 1s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+.tb .grow { flex:1; }
+.menu { position:absolute; right:6px; top:100%; z-index:16; background:#2a2a2a; box-shadow:0 8px 24px rgba(0,0,0,.6); min-width:190px; padding:6px 0; }
+.menu button { all:unset; cursor:pointer; display:flex; gap:14px; align-items:center; padding:12px 20px; font-size:16px; color:#ddd; width:100%; box-sizing:border-box; }
+.menu button:hover { background:#333; }
+.menu svg { width:20px; height:20px; }
+/* hero */
+.hero { position:relative; padding:22px max(18px,env(safe-area-inset-right,0px)) 28px max(18px,env(safe-area-inset-left,0px)); color:#fff; overflow:hidden; min-height:200px; }
+.hero .bd { position:absolute; inset:0; background-size:cover; background-position:center; opacity:.45; }
+.hero::after { content:""; position:absolute; inset:0; background:linear-gradient(180deg,rgba(0,0,0,.25),rgba(32,32,32,.92)); }
+.hero > .hrow { position:relative; z-index:1; display:grid; grid-template-columns:auto minmax(0,1fr); gap:4px 16px; align-items:start; }
+.hposter { display:none; width:200px; aspect-ratio:2/3; object-fit:cover; border-radius:4px; box-shadow:0 0 18px rgba(0,0,0,.6); background:#333; }
+.mon { all:unset; cursor:pointer; color:#fff; }
+.mon svg { width:36px; height:46px; }
+.title { font:300 clamp(28px,5.5vw,46px)/1.1 var(--f); margin:0; white-space:nowrap; overflow:hidden; }
+.det { grid-column:1/-1; }
+.yr { font:300 21px var(--f); display:flex; gap:14px; align-items:center; margin:6px 0 10px; flex-wrap:wrap; }
+.yr a { color:#fff; display:inline-flex; } .yr svg { width:22px; height:22px; }
+.rt { display:flex; gap:16px; align-items:center; font:300 21px var(--f); margin-bottom:14px; flex-wrap:wrap; }
+.tmdb { font:900 13px/0.9 var(--f); color:#90cea1; display:inline-grid; grid-template-columns:auto 30px; gap:1px 2px; align-items:center; margin-right:6px; vertical-align:middle; }
+.tmdb i { height:9px; border-radius:5px; background:linear-gradient(90deg,#90cea1,#01b4e4); } .tmdb b { color:#01b4e4; }
+.imdb { background:#f5c518; color:#000; font:900 15px var(--f); padding:1px 5px; border-radius:3px; margin-right:6px; }
+.lbl { font-size:12px; color:#ddd; opacity:.8; }
+.val { font:300 19px var(--f); margin-bottom:12px; overflow-wrap:anywhere; }
+.stats { display:flex; gap:8px 28px; flex-wrap:wrap; }
+.status { border-left:4px solid var(--ok); padding-left:4px; }
+.status.miss { border-color:var(--bad); } .status.dl { border-color:var(--q); } .status.un { border-color:#888; }
+.ov { font-size:16px; line-height:1.55; margin:8px 0 0; max-width:75ch; }
+@media (min-width:900px) { .hposter { display:block; } .hero > .hrow { grid-template-columns:200px auto minmax(0,1fr); } .hrow .hposter { grid-row:1/4; } .det { grid-column:2/-1; } }
+/* sections */
+.pg { padding:0 max(16px,env(safe-area-inset-right,0px)) 0 max(16px,env(safe-area-inset-left,0px)); }
+.sec h2 { font:400 23px var(--f); color:#ddd; margin:26px 0 12px; padding:0 0 6px; border-bottom:1px solid var(--hr); display:flex; gap:10px; align-items:center; }
+.tbl { border:1px solid var(--line); border-radius:4px; overflow-x:auto; background:#252525; }
+table { border-collapse:collapse; width:100%; font-size:14px; }
+th { text-align:left; font-weight:500; color:#eee; padding:11px 10px; border-bottom:1px solid var(--line); white-space:nowrap; background:#2c2c2c; }
+td { padding:9px 10px; border-bottom:1px solid #333; white-space:nowrap; color:#ddd; vertical-align:middle; }
+td.wrap { white-space:normal; overflow-wrap:anywhere; min-width:220px; }
+tr:last-child td { border-bottom:0; }
+.box { border:1px solid var(--line); border-radius:4px; padding:14px; font-size:15px; color:#ddd; background:#252525; }
+.car { position:relative; }
+.people { display:flex; gap:12px; overflow-x:auto; scroll-snap-type:x mandatory; padding-bottom:6px; scrollbar-width:none; }
+.pc { flex:0 0 160px; scroll-snap-align:start; background:#2a2a2a; border-radius:4px; overflow:hidden; text-align:center; font-size:13px; color:#ddd; }
+.ph { aspect-ratio:2/3; background:#3a3a3a; display:grid; place-items:center; font:300 20px var(--f); color:#eee; position:relative; padding:8px; }
+.ph img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.pc p { margin:6px 4px 10px; line-height:1.4; }
+.arr { all:unset; cursor:pointer; position:absolute; top:35%; z-index:2; width:40px; height:64px; display:grid; place-items:center; color:#fff; }
+.arr svg { width:28px; height:54px; filter:drop-shadow(0 0 4px rgba(0,0,0,.9)); }
+.arr.l { left:2px; } .arr.r { right:2px; }
+.tag { display:inline-block; padding:1px 6px; border-radius:2px; font-size:12px; font-weight:500; background:#5d9cec; color:#fff; white-space:nowrap; }
+.tag.ok { background:var(--ok); } .tag.miss { background:var(--bad); } .tag.gr { background:#666; } .tag.warn { background:var(--warn); color:#111; } .tag.nzb { background:#00853d; } .tag.tor { background:#d9534f; }
+.rej { color:var(--bad); font-weight:700; cursor:help; font-size:16px; }
+.ia { all:unset; cursor:pointer; color:#ddd; padding:4px; border-radius:3px; display:inline-grid; place-items:center; }
+.ia:hover { background:#3a3a3a; color:#fff; } .ia svg { width:17px; height:17px; }
+.ia.done { color:var(--ok); }
+/* library */
+.lib { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:14px; padding:16px max(16px,env(safe-area-inset-right,0px)) 16px max(16px,env(safe-area-inset-left,0px)); }
+.pt { display:block; background:#2a2a2a; border-radius:4px; overflow:hidden; box-shadow:0 0 10px rgba(0,0,0,.5); text-decoration:none; color:#ccc; }
+.pt .pp { aspect-ratio:2/3; position:relative; background:#333; display:flex; align-items:flex-end; padding:8px; font:500 14px var(--f); color:#fff; text-shadow:0 1px 3px #000; }
+.pt .pp img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.pt .pb { height:5px; background:#555; }
+.pt .pb i { display:block; height:100%; background:var(--ok); }
+.pt .pb i.miss { background:var(--bad); } .pt .pb i.dl { background:var(--q); } .pt .pb i.un { background:#909090; }
+.pt .pn { padding:6px 8px 7px; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.chips { display:flex; gap:6px; flex-wrap:wrap; padding:14px max(16px,env(safe-area-inset-right,0px)) 0 max(16px,env(safe-area-inset-left,0px)); }
+.chip { all:unset; cursor:pointer; font-size:13px; padding:6px 12px; border-radius:3px; background:#333; color:#ccc; }
+.chip.on { background:var(--acc); color:#111; }
+.legend { display:flex; gap:16px; flex-wrap:wrap; padding:0 16px 16px; font-size:13px; color:#aaa; }
+.legend i { display:inline-block; width:12px; height:12px; border-radius:2px; margin-right:6px; vertical-align:-1px; }
+/* rows */
+.rows { display:grid; gap:10px; }
+.row { background:#2a2a2a; border-radius:4px; padding:12px 14px; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px 14px; align-items:center; }
+.row .t { color:#fff; font-size:15px; overflow-wrap:anywhere; }
+.row .m { color:#aaa; font-size:13px; overflow-wrap:anywhere; }
+.row .acts { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+.bar { height:6px; border-radius:3px; background:#3a3a3a; overflow:hidden; margin-top:6px; } .bar i { display:block; height:100%; background:var(--q); }
+.addr { display:grid; grid-template-columns:90px minmax(0,1fr); gap:14px; background:#2a2a2a; border-radius:4px; padding:12px; }
+.addr img,.addr .np { width:90px; aspect-ratio:2/3; object-fit:cover; border-radius:3px; background:#3a3a3a; }
+.addr h3 { margin:0; color:#fff; font:400 18px var(--f); }
+.addr .ov { font-size:14px; color:#bbb; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; margin:4px 0 8px; }
+.opts { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.opts select { background:#333; border:1px solid #555; color:#ddd; border-radius:4px; padding:7px 8px; font:14px var(--f); max-width:100%; }
+.opts label { display:flex; gap:6px; align-items:center; color:#ccc; }
+/* buttons, modal, toast */
+.btn { all:unset; cursor:pointer; padding:8px 16px; border-radius:4px; background:#393f45; color:#ddd; font-size:14px; text-align:center; white-space:nowrap; }
+.btn:hover { filter:brightness(1.15); }
+.btn.p { background:#5d9cec; color:#fff; } .btn.d { background:#f05050; color:#fff; } .btn.ok { background:var(--ok); color:#fff; } .btn.sm { padding:5px 10px; font-size:13px; }
+.btn:disabled,.btn[aria-disabled=true] { opacity:.55; cursor:default; }
+.modal { position:fixed; inset:0; z-index:40; background:rgba(0,0,0,.65); display:flex; align-items:flex-start; justify-content:center; padding:max(24px,env(safe-area-inset-top,0px)) 10px 24px; overflow:auto; }
+.mbox { background:#2a2a2a; border-radius:6px; width:min(1000px,100%); box-shadow:0 10px 40px rgba(0,0,0,.6); }
+.mbox.sm { width:min(560px,100%); }
+.mh { padding:16px 20px; border-bottom:1px solid #444; font-size:18px; color:#fff; display:flex; gap:10px; align-items:center; overflow-wrap:anywhere; }
+.mb { padding:16px 20px; display:grid; gap:14px; }
+.mf { padding:14px 20px; border-top:1px solid #444; display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap; }
+.frm { display:grid; grid-template-columns:minmax(120px,200px) minmax(0,1fr); gap:12px 16px; align-items:center; }
+.frm label { color:#ddd; text-align:right; }
+.frm .hint { grid-column:2; color:#999; font-size:13px; margin-top:-8px; }
+@media (max-width:560px) { .frm { grid-template-columns:minmax(0,1fr); } .frm label { text-align:left; } .frm .hint { grid-column:1; } }
+.frm select,.frm input[type=text],.frm input[type=password] { background:#333; border:1px solid #555; color:#ddd; border-radius:4px; padding:8px 10px; font:16px var(--f); width:100%; }
+.chk { width:22px; height:22px; accent-color:var(--acc); }
+.toast { position:fixed; left:50%; bottom:calc(18px + env(safe-area-inset-bottom,0px)); transform:translateX(-50%); background:#333; border-left:4px solid var(--acc); color:#fff; padding:12px 16px; border-radius:4px; z-index:50; max-width:calc(100% - 32px); box-shadow:0 8px 24px rgba(0,0,0,.6); }
+.toast.bad { border-left-color:var(--bad); }
+.load { padding:40px 16px; text-align:center; color:#aaa; }
+.load::before { content:""; display:block; width:34px; height:34px; margin:0 auto 12px; border:3px solid #444; border-top-color:var(--acc); border-radius:50%; animation:spin .8s linear infinite; }
+.msg { margin:30px 16px; padding:20px; border:1px dashed #555; border-radius:6px; color:#ccc; text-align:center; }
+.warnbox { padding:12px 14px; border-radius:4px; border-left:4px solid var(--warn); background:#2f2a1d; color:#f1dcae; }
+.warnbox.bad { border-left-color:var(--bad); background:#2d1d1d; color:#f3c4c4; }
+.res { font-size:14px; border-left:4px solid var(--ok); background:#1f2a20; padding:10px 12px; color:#cfe9d4; }
+.res.bad { border-color:var(--bad); background:#2d1d1d; color:#f3c4c4; }
+.cc { background:#2a2a2a; border-radius:6px; border-top:4px solid var(--c); padding:16px; display:grid; gap:12px; }
+.cc h3 { margin:0; display:flex; align-items:center; gap:10px; font:500 19px var(--f); color:#fff; }
+.cc .logo { width:28px; height:28px; }
+.pill { margin-left:auto; font-size:12px; font-weight:500; padding:2px 10px; border-radius:3px; background:#444; color:#ddd; }
+.pill.on { background:var(--ok); color:#fff; }
+.season { border:1px solid var(--line); border-radius:4px; margin-bottom:12px; background:#252525; }
+.sh { display:flex; align-items:center; gap:12px; padding:10px 12px; flex-wrap:wrap; cursor:pointer; }
+.sh .n { font:400 19px var(--f); color:#fff; }
+.cnt { font-size:12px; padding:2px 8px; border-radius:3px; background:var(--ok); color:#fff; }
+.cnt.part { background:var(--bad); } .cnt.none { background:#666; }
+.sh .r { margin-left:auto; display:flex; gap:4px; }
+.day h3 { font:500 15px var(--f); color:#fff; margin:18px 0 8px; }
+.disk { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; background:#2a2a2a; border-radius:4px; padding:12px 14px; }
+.disk .bar { grid-column:1/-1; height:8px; } .disk .bar i { background:var(--ok); } .disk .bar i.low { background:var(--bad); }
+.more-btn { display:block; margin:16px auto; }
+.ext { color:#fff; }
+@media (prefers-reduced-motion:reduce) { *,*::before { animation:none !important; transition:none !important; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M20 11a8 8 0 0 0-14.5-4.6M4 4v4h4M4 13a8 8 0 0 0 14.5 4.6M20 20v-4h-4"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="m15 15 6 6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="4.5" fill="currentColor"/><path d="M3.5 21c0-5 3.8-8 8.5-8s8.5 3 8.5 8z" fill="currentColor"/></symbol>
+  <symbol id="i-tree" viewBox="0 0 24 24"><g fill="currentColor"><rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="16" width="6" height="5" rx="1"/><rect x="9" y="16" width="6" height="5" rx="1"/><rect x="16" y="16" width="6" height="5" rx="1"/></g><path d="M12 7v9M5 16v-4h14v4" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M14 2v5h5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="8" y="12" width="6" height="5" rx="1" fill="currentColor"/><path d="m14 14.5 3-2v5z" fill="currentColor"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24"><g fill="currentColor"><circle cx="5" cy="12" r="2.4"/><circle cx="12" cy="12" r="2.4"/><circle cx="19" cy="12" r="2.4"/></g></symbol>
+  <symbol id="i-bm" viewBox="0 0 20 26"><path d="M2 1h16v24l-8-5-8 5z" fill="currentColor" stroke="currentColor" stroke-linejoin="round"/></symbol>
+  <symbol id="i-bmo" viewBox="0 0 20 26"><path d="M2 1h16v24l-8-5-8 5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 3h7v7M21 3l-9 9M18 14v6H4V6h6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/></symbol>
+  <symbol id="i-hist" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4M12 8v4.5l3 2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M21 6.5a5 5 0 0 1-6.6 4.7L6 19.6a2 2 0 1 1-2.8-2.8l8.4-8.4A5 5 0 0 1 17.5 2l-3 3 1 3 3 1z" fill="currentColor"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M10 10v8M14 10v8" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z" fill="currentColor"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-tv" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="m8 2 4 4 4-4" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 10h18M8 3v4M16 3v4" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3 2 21h20z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 10v5M12 18v.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-pc" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 20h8M12 16v4" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-rss" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.2" fill="currentColor"/><path d="M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m6 6 12 12" stroke="currentColor" stroke-width="2.2"/></symbol>
+</svg>
+
+<div id="login" class="login" hidden>
+  <h1><svg class="logo" viewBox="0 0 40 40" aria-hidden="true"><path d="M9 5.5c0-2.3 2.5-3.7 4.5-2.6l21 12.8c1.9 1.2 1.9 4 0 5.2l-21 12.8C11.5 34.8 9 33.4 9 31.1z" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round"/><path d="M16 13v14l11-7z" fill="#ffc230"/></svg>Content Manager</h1>
+  <p>Movies and TV for Aurora's administrators. Sign in with your Aurora username and password.</p>
+  <input class="in" id="lu" type="text" autocomplete="username" placeholder="Username" aria-label="Username">
+  <input class="in" id="lp" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password">
+  <button class="btn p" id="go" type="button">Sign in</button>
+  <div class="err" id="lerr" hidden></div>
+</div>
+
+<div id="app" hidden>
+  <header class="hd">
+    <span id="logo"></span>
+    <button class="ib" id="menu" aria-label="Menu"><svg><use href="#i-menu"/></svg></button>
+    <label class="sbox"><svg><use href="#i-search"/></svg><input id="q" type="search" placeholder="Search" aria-label="Search the library" autocomplete="off"><div class="sdrop" id="sdrop" hidden></div></label>
+    <div class="me"><button class="ib" id="mebtn" aria-label="Account"><svg><use href="#i-user"/></svg></button><div class="umenu" id="umenu" hidden></div></div>
+  </header>
+  <div class="body">
+    <nav class="side" id="side" aria-label="Menu"></nav>
+    <main id="main"></main>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var G = ((window.AURORA_SITE || {}).guardUrl || '').replace(/\/+$/, '');
+  var $ = function (s, r) { return (r || document).querySelector(s); }, $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var session = null;
+  try { session = JSON.parse(localStorage.getItem('aurora.cm.session') || 'null'); } catch (e) { session = null; }
+  var state = { radarr: { connected: false }, sonarr: { connected: false }, commands: [], pinSet: false };
+  var meta = {}, lib = {}, queueOf = {}, route = { seg: '', parts: [] }, viewToken = 0, poll = null, libRedraw = null;
+  var NAME = { radarr: 'Radarr', sonarr: 'Sonarr' };
+
+  // ---------- helpers ----------
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function ic(n) { return '<svg><use href="#i-' + n + '"/></svg>'; }
+  function size(b) { b = Number(b) || 0; if (!b) return '0 B'; var u = ['B', 'KiB', 'MiB', 'GiB', 'TiB'], i = 0; while (b >= 1024 && i < 4) { b /= 1024; i++; } return (b >= 100 || i < 2 ? b.toFixed(0) : b.toFixed(1)) + ' ' + u[i]; }
+  function day(d) { if (!d) return ''; var x = new Date(d); return isNaN(x) ? '' : x.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); }
+  function when(d) { if (!d) return ''; var x = new Date(d); if (isNaN(x)) return ''; var s = (Date.now() - x) / 1000; if (s < 60) return 'just now'; if (s < 3600) return Math.round(s / 60) + ' min ago'; if (s < 86400) return Math.round(s / 3600) + ' h ago'; return x.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' + x.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); }
+  function runtime(m) { m = Number(m) || 0; if (!m) return ''; return m >= 60 ? Math.floor(m / 60) + 'h ' + (m % 60) + 'm' : m + 'm'; }
+  function toast(t, bad) { var o = $('.toast'); if (o) o.remove(); var d = document.createElement('div'); d.className = 'toast' + (bad ? ' bad' : ''); d.setAttribute('role', 'status'); d.textContent = t; document.body.appendChild(d); setTimeout(function () { d.remove(); }, bad ? 6000 : 3500); }
+  function appOf(seg) { return seg === 'tv' ? 'sonarr' : 'radarr'; }
+  function segOf(app) { return app === 'sonarr' ? 'tv' : 'movies'; }
+  function cur() { return appOf(route.seg); }
+  function image(item, type, w) {
+    var im = (item && item.images || []).filter(function (x) { return x.coverType === type; })[0], u = im && (im.remoteUrl || '');
+    if (!u || !/^https:\/\//.test(u)) return '';
+    return u.replace('/t/p/original/', '/t/p/' + (w || 'w342') + '/');
+  }
+  function img(u, cls, alt) { return u ? '<img src="' + esc(u) + '" alt="' + esc(alt || '') + '" loading="lazy" referrerpolicy="no-referrer"' + (cls ? ' class="' + cls + '"' : '') + ' onerror="this.remove()">' : ''; }
+
+  // ---------- talking to the Guard ----------
+  function errText(j, status) {
+    if (Array.isArray(j)) return j.map(function (x) { return x.errorMessage || x.message || ''; }).filter(Boolean).join(' ') || ('Error ' + status);
+    return (j && (j.error || j.message)) || ('Error ' + status);
+  }
+  function api(m, p, body, retried) {
+    var h = { 'X-Emby-Token': session ? session.token : '' }; if (body !== undefined) h['Content-Type'] = 'application/json';
+    if (m !== 'GET' && session) p += (p.indexOf('?') >= 0 ? '&' : '?') + 'by=' + encodeURIComponent(session.name || '');
+    return fetch(G + p, { method: m, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined, cache: 'no-store' }).then(function (r) {
+      return r.text().then(function (t) {
+        var j = null; try { j = t ? JSON.parse(t) : {}; } catch (e) { j = { error: t.slice(0, 200) }; }
+        if (r.status === 401 && session && p.indexOf('/admin-login') !== 0) { signOut('Your sign-in ended. Sign in again.'); throw new Error('signed out'); }
+        if (r.status === 423 && j && j.pinRequired && !retried) return askPin().then(function () { return api(m, p.replace(/[?&]by=[^&]*$/, ''), body, true); });
+        if (r.status >= 400) { var e = new Error(errText(j, r.status)); e.status = r.status; e.notConnected = !!(j && j.notConnected); throw e; }
+        return j;
+      });
+    }, function () { throw new Error('Could not reach Aurora Guard. Check that it is running.'); });
+  }
+  function arr(app, m, sub, body, note) { return api(m, '/arr/' + app + '/api/' + sub + (note ? (sub.indexOf('?') >= 0 ? '&' : '?') + 'note=' + encodeURIComponent(note) : ''), body); }
+  function command(app, name, extra, note) { return arr(app, 'POST', 'command', Object.assign({ name: name }, extra || {}), note).then(function () { toast(note + ': started'); }, function (e) { toast(e.message, true); }); }
+  function getMeta(app) {
+    if (meta[app]) return meta[app];
+    meta[app] = Promise.all([arr(app, 'GET', 'qualityprofile'), arr(app, 'GET', 'rootfolder'), arr(app, 'GET', 'system/status')]).then(function (r) {
+      var m = { profiles: r[0] || [], folders: r[1] || [], status: r[2] || {}, langs: [] };
+      if (app === 'sonarr' && /^3\./.test(String(m.status.version || ''))) return arr(app, 'GET', 'languageprofile').then(function (l) { m.langs = l || []; return m; }, function () { return m; });
+      return m;
+    });
+    meta[app].catch(function () { meta[app] = null; });
+    return meta[app];
+  }
+  function getLib(app, fresh) {
+    var c = lib[app];
+    if (c && !fresh && Date.now() - c.at < 60000) return Promise.resolve(c.list);
+    return arr(app, 'GET', app === 'radarr' ? 'movie' : 'series').then(function (list) { list.sort(function (a, b) { return String(a.sortTitle || a.title).localeCompare(String(b.sortTitle || b.title)); }); lib[app] = { at: Date.now(), list: list }; return list; });
+  }
+  function getQueue(app) {
+    return arr(app, 'GET', 'queue?page=1&pageSize=200' + (app === 'radarr' ? '&includeMovie=true' : '&includeSeries=true&includeEpisode=true')).then(function (q) { queueOf[app] = (q && q.records) || []; return queueOf[app]; }, function () { return queueOf[app] || []; });
+  }
+  function profileName(app, id) { var m = meta[app + 'Sync']; var p = m && m.profiles.filter(function (x) { return x.id === id; })[0]; return p ? p.name : ''; }
+
+  // ---------- modal and PIN ----------
+  function modal(title, body, foot, small) {
+    closeModal();
+    var d = document.createElement('div'); d.className = 'modal'; d.id = 'modal';
+    d.innerHTML = '<div class="mbox' + (small ? ' sm' : '') + '" role="dialog" aria-label="' + esc(title) + '"><div class="mh">' + esc(title) + '<button class="ib" data-close aria-label="Close" style="margin-left:auto">' + ic('x') + '</button></div><div class="mb">' + body + '</div>' + (foot ? '<div class="mf">' + foot + '</div>' : '') + '</div>';
+    d.addEventListener('click', function (e) { if (e.target === d || e.target.closest('[data-close]')) closeModal(); });
+    document.body.appendChild(d);
+    var f = d.querySelector('input,select,.btn.p,.btn.d'); if (f) f.focus();
+    return d;
+  }
+  function closeModal() { var m = $('#modal'); if (m) m.remove(); }
+  function askPin() {
+    return new Promise(function (resolve, reject) {
+      var d = modal('Admin PIN', '<p style="margin:0">This needs the Admin PIN.</p><div class="frm"><label for="pin">Admin PIN</label><input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></div><div class="err" id="pinerr" hidden></div>',
+        '<button class="btn" data-close>Cancel</button><button class="btn p" id="pinok">Unlock</button>', true);
+      var done = false;
+      function go() {
+        api('POST', '/reseller-pin/unlock', { pin: $('#pin', d).value }, true).then(function () { done = true; closeModal(); resolve(); }, function (e) { var x = $('#pinerr', d); x.hidden = false; x.textContent = e.message; });
+      }
+      $('#pinok', d).onclick = go; $('#pin', d).onkeydown = function (e) { if (e.key === 'Enter') go(); };
+      var obs = new MutationObserver(function () { if (!document.body.contains(d)) { obs.disconnect(); if (!done) reject(new Error('The Admin PIN was not entered.')); } });
+      obs.observe(document.body, { childList: true });
+    });
+  }
+
+  // ---------- frame ----------
+  var LOGO = {
+    radarr: '<svg class="logo" viewBox="0 0 40 40" aria-label="Movies"><path d="M9 5.5c0-2.3 2.5-3.7 4.5-2.6l21 12.8c1.9 1.2 1.9 4 0 5.2l-21 12.8C11.5 34.8 9 33.4 9 31.1z" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round"/><path d="M16 13v14l11-7z" fill="#ffc230"/></svg>',
+    sonarr: '<svg class="logo" viewBox="0 0 40 40" aria-label="TV"><circle cx="20" cy="20" r="17" fill="none" stroke="#fff" stroke-width="3.5"/><circle cx="20" cy="20" r="11" fill="none" stroke="#35c5f4" stroke-width="3" stroke-dasharray="17 6"/><circle cx="20" cy="20" r="4.5" fill="#35c5f4"/></svg>'
+  };
+  function side() {
+    var s = route.seg, a = route.parts[0] || '', it = function (href, icon, label, on, child) { return '<a class="it' + (child ? ' c' : '') + (on ? ' on' : '') + '" href="#/' + href + '">' + (child ? '' : ic(icon)) + esc(label) + '</a>'; };
+    var lb = s === 'tv' ? 'Series' : 'Movies';
+    $('#side').innerHTML = (s === 'setup' ? '' : '<div class="apps"><a href="#/movies" class="' + (s === 'movies' ? 'on' : '') + '">Movies</a><a href="#/tv" class="' + (s === 'tv' ? 'on' : '') + '">TV</a></div>') +
+      (s === 'setup' ? it('movies', 'film', 'Movies', false) + it('tv', 'tv', 'TV', false) :
+        it(s, s === 'tv' ? 'tv' : 'film', lb, !a || /^\d+$/.test(a)) + it(s + '/add', '', 'Add New', a === 'add', 1) +
+        it(s + '/calendar', 'cal', 'Calendar', a === 'calendar') +
+        it(s + '/queue', 'clock', 'Activity', a === 'queue') + it(s + '/queue', '', 'Queue', a === 'queue', 1) + it(s + '/history', '', 'History', a === 'history', 1) + it(s + '/blocklist', '', 'Blocklist', a === 'blocklist', 1) +
+        it(s + '/missing', 'warn', 'Wanted', a === 'missing') + it(s + '/missing', '', 'Missing', a === 'missing', 1) + it(s + '/cutoff', '', 'Cutoff Unmet', a === 'cutoff', 1) +
+        it(s + '/system', 'pc', 'System', a === 'system')) +
+      it('setup', 'cog', 'Settings', s === 'setup');
+  }
+  function toolbar(buttons, menu) {
+    return '<div class="tbw"><div class="tb">' + buttons.map(function (b) { return '<button class="tbb' + (b[3] ? ' more' : '') + '" data-tb="' + b[0] + '">' + ic(b[1]) + '<span>' + b[2] + '</span></button>'; }).join('') + '</div>' +
+      (menu ? '<div class="menu" id="tbmenu" hidden>' + menu.map(function (m) { return '<button data-tb="' + m[0] + '">' + ic(m[1]) + esc(m[2]) + '</button>'; }).join('') + '</div>' : '') + '</div>';
+  }
+  function show(html) { $('#main').innerHTML = html; window.scrollTo(0, 0); }
+  function loading(t) { return '<div class="load">' + esc(t || 'Loading…') + '</div>'; }
+  function failMsg(e, app) {
+    if (e && e.notConnected) return '<div class="msg">' + esc(NAME[app]) + ' is not connected yet.<br><br>' + (state.pinSet ? 'The owner connects it in <a href="#/setup">Settings</a> (it asks for the Admin PIN).' : '<a href="#/setup">Connect it in Settings</a>.') + '</div>';
+    return '<div class="msg">' + esc((e && e.message) || 'Something went wrong.') + '</div>';
+  }
+  function handlers(map) {
+    $('#main').onclick = function (e) {
+      var b = e.target.closest('[data-tb]');
+      if (b) { var k = b.getAttribute('data-tb'); if (k === 'more') { var mm = $('#tbmenu'); mm.hidden = !mm.hidden; return; } var m2 = $('#tbmenu'); if (m2) m2.hidden = true; if (map[k]) map[k](b); return; }
+      var a = e.target.closest('[data-act]'); if (a && map[a.getAttribute('data-act')]) map[a.getAttribute('data-act')](a, e);
+    };
+  }
+
+  // ---------- library ----------
+  function movieState(m, q) {
+    if (q && q.some(function (x) { return x.movieId === m.id; })) return ['dl', 'Downloading'];
+    if (m.hasFile) return ['', 'Downloaded'];
+    if (!m.monitored) return ['un', 'Unmonitored'];
+    if (!m.isAvailable) return ['un', m.status === 'inCinemas' ? 'In Cinemas' : 'Not Available'];
+    return ['miss', 'Missing'];
+  }
+  function seriesState(s) {
+    var st = s.statistics || {}, have = st.episodeFileCount || 0, all = st.episodeCount || 0, pct = all ? Math.round(100 * have / all) : 0;
+    return { pct: all ? pct : 100, cls: pct >= 100 || !all ? '' : s.monitored ? 'miss' : 'un', have: have, all: all };
+  }
+  var libFilter = { radarr: 'all', sonarr: 'all' }, libShow = 120;
+  function viewLibrary(app) {
+    var t = ++viewToken, isM = app === 'radarr', seg = segOf(app);
+    show(toolbar(isM ? [['updall', 'refresh', 'Update All'], ['rss', 'rss', 'RSS Sync'], ['searchall', 'search', 'Search Missing'], ['add', 'plus', 'Add New']] : [['updall', 'refresh', 'Update All'], ['rss', 'rss', 'RSS Sync'], ['searchall', 'search', 'Search Missing'], ['add', 'plus', 'Add New']]) + loading('Loading the library…'));
+    handlers({
+      updall: function () { command(app, isM ? 'RefreshMovie' : 'RefreshSeries', {}, isM ? 'Update all movies' : 'Update all series'); },
+      rss: function () { command(app, 'RssSync', {}, 'RSS Sync'); },
+      searchall: function () { command(app, isM ? 'MissingMoviesSearch' : 'MissingEpisodeSearch', {}, 'Search for everything missing'); },
+      add: function () { location.hash = '#/' + seg + '/add'; },
+      filter: function (b) { libFilter[app] = b.getAttribute('data-f'); draw(); },
+      moreLib: function () { libShow += 240; draw(); }
+    });
+    var list = [], q = [];
+    function draw() {
+      var f = libFilter[app], term = ($('#q').value || '').trim().toLowerCase();
+      var shown = list.filter(function (x) {
+        if (term && String(x.title).toLowerCase().indexOf(term) < 0) return false;
+        if (isM) { var s = movieState(x, q)[0]; return f === 'all' || (f === 'miss' && s === 'miss') || (f === 'ok' && x.hasFile) || (f === 'dl' && s === 'dl') || (f === 'un' && !x.monitored); }
+        var ss = seriesState(x); return f === 'all' || (f === 'miss' && ss.cls === 'miss') || (f === 'ok' && !ss.cls) || (f === 'un' && !x.monitored);
+      });
+      var chips = (isM ? [['all', 'All'], ['miss', 'Missing'], ['dl', 'Downloading'], ['ok', 'Downloaded'], ['un', 'Unmonitored']] : [['all', 'All'], ['miss', 'Missing episodes'], ['ok', 'Complete'], ['un', 'Unmonitored']])
+        .map(function (c) { return '<button class="chip' + (f === c[0] ? ' on' : '') + '" data-act="filter" data-f="' + c[0] + '">' + c[1] + '</button>'; }).join('');
+      var cards = shown.slice(0, libShow).map(function (x) {
+        var bar = '';
+        if (isM) { var s = movieState(x, q); bar = '<div class="pb"><i class="' + s[0] + '" style="width:100%"></i></div>'; }
+        else { var ss = seriesState(x); bar = '<div class="pb"><i class="' + ss.cls + '" style="width:' + ss.pct + '%"></i></div>'; }
+        return '<a class="pt" href="#/' + seg + '/' + x.id + '"><div class="pp">' + esc(x.title) + img(image(x, 'poster'), '', x.title) + '</div>' + bar + '<div class="pn">' + esc(x.title) + (x.year ? ' (' + x.year + ')' : '') + '</div></a>';
+      }).join('');
+      var body = '<div class="chips">' + chips + '<span style="margin-left:auto;color:#999;font-size:13px;align-self:center">' + shown.length + ' of ' + list.length + '</span></div>' +
+        (shown.length ? '<div class="lib">' + cards + '</div>' + (shown.length > libShow ? '<button class="btn more-btn" data-act="moreLib">Show more</button>' : '') : '<div class="msg">' + (list.length ? 'Nothing matches.' : 'The library is empty. <a href="#/' + seg + '/add">Add something</a>.') + '</div>') +
+        '<div class="legend">' + (isM ? '<span><i style="background:var(--ok)"></i>Downloaded</span><span><i style="background:var(--bad)"></i>Missing</span><span><i style="background:var(--q)"></i>Downloading</span><span><i style="background:#909090"></i>Not available or unmonitored</span>' : '<span><i style="background:var(--ok)"></i>All episodes</span><span><i style="background:var(--bad)"></i>Missing episodes</span><span><i style="background:#909090"></i>Unmonitored</span>') + '</div>';
+      var tw = $('.tbw', $('#main')); $('#main').innerHTML = ''; $('#main').appendChild(tw); $('#main').insertAdjacentHTML('beforeend', body);
+    }
+    libRedraw = function () { if (t === viewToken) draw(); };
+    Promise.all([getLib(app), isM ? getQueue(app) : Promise.resolve([])]).then(function (r) { if (t !== viewToken) return; list = r[0]; q = r[1]; draw(); }, function (e) { if (t === viewToken) { var tw = $('.tbw'); $('#main').innerHTML = ''; if (tw) $('#main').appendChild(tw); $('#main').insertAdjacentHTML('beforeend', failMsg(e, app)); } });
+  }
+  
+  // ---------- movie page (Radarr) ----------
+  function people(list, kind) {
+    if (!list.length) return '<div class="box">No ' + kind + ' listed.</div>';
+    return '<div class="car"><button class="arr l" data-act="scrl" data-d="-1" aria-label="Previous"><svg viewBox="0 0 20 40"><path d="M16 3 4 20l12 17" fill="none" stroke="currentColor" stroke-width="2"/></svg></button><button class="arr r" data-act="scrl" data-d="1" aria-label="Next"><svg viewBox="0 0 20 40"><path d="m4 3 12 17L4 37" fill="none" stroke="currentColor" stroke-width="2"/></svg></button><div class="people">' +
+      list.slice(0, 40).map(function (p) { return '<div class="pc"><div class="ph">' + esc(p.personName) + img(image(p, 'headshot', 'w185'), '', p.personName) + '</div><p>' + esc(p.personName) + '<br>' + esc(p.character || p.job || '') + '</p></div>'; }).join('') + '</div></div>';
+  }
+  function hero(o, extra) {
+    return '<div class="hero"><div class="bd" style="background-image:url(&quot;' + esc(image(o, 'fanart', 'w1280')) + '&quot;)"></div><div class="hrow">' + img(image(o, 'poster'), 'hposter', o.title) +
+      '<button class="mon" data-act="monitor" aria-label="' + (o.monitored ? 'Monitored. Press to stop monitoring' : 'Not monitored. Press to monitor') + '" title="' + (o.monitored ? 'Monitored' : 'Unmonitored') + '">' + ic(o.monitored ? 'bm' : 'bmo') + '</button><h1 class="title">' + esc(o.title) + '</h1>' +
+      '<div class="det">' + extra + '</div></div></div>';
+  }
+  function viewMovie(id) {
+    var app = 'radarr', t = ++viewToken, mv = null;
+    show(toolbar([['scan', 'refresh', 'Refresh &amp; Scan'], ['search', 'search', 'Search Movie'], ['inter', 'user', 'Interactive Search'], ['rename', 'tree', 'Preview Rename'], ['files', 'file', 'Manage Files'], ['more', 'dots', 'More', 1]],
+      [['history', 'hist', 'History'], ['edit', 'wrench', 'Edit'], ['delete', 'trash', 'Delete']]) + loading());
+    function note(w) { return w + ': ' + mv.title + (mv.year ? ' (' + mv.year + ')' : ''); }
+    handlers({
+      scan: function () { command(app, 'RefreshMovie', { movieIds: [mv.id] }, note('Refresh & Scan')); },
+      search: function () { command(app, 'MoviesSearch', { movieIds: [mv.id] }, note('Search Movie')); },
+      inter: function () { interactive(app, 'movieId=' + mv.id, mv.title + (mv.year ? ' (' + mv.year + ')' : '')); },
+      rename: function () { renameDialog(app, 'movieId=' + mv.id, mv, { movieId: mv.id }); },
+      files: function () { var f = $('#files'); if (f) f.scrollIntoView({ behavior: 'smooth' }); },
+      history: function () { itemHistory(app, 'history/movie?movieId=' + mv.id, mv.title); },
+      edit: function () { editDialog(app, mv, load); },
+      delete: function () { deleteDialog(app, mv); },
+      monitor: function () { var o = Object.assign({}, mv, { monitored: !mv.monitored }); arr(app, 'PUT', 'movie/' + mv.id, o, (o.monitored ? 'Monitored ' : 'Stopped monitoring ') + mv.title).then(function (r) { mv = r; lib[app] = null; draw(); toast(o.monitored ? 'Monitored' : 'Unmonitored'); }, function (e) { toast(e.message, true); }); },
+      delfile: function (b) { fileDelete(app, 'moviefile/' + b.getAttribute('data-id'), b.getAttribute('data-name'), load); },
+      scrl: scrl
+    });
+    var files = [], credits = [], q = [];
+    function draw() {
+      if (!mv) return;
+      var st = movieState(mv, q), r = mv.ratings || {}, tm = r.tmdb && r.tmdb.value != null ? Math.round(r.tmdb.value * 10) + '%' : '', im = r.imdb && r.imdb.value ? r.imdb.value.toFixed(1) : '';
+      var ext = mv.tmdbId ? '<a href="https://www.themoviedb.org/movie/' + encodeURIComponent(mv.tmdbId) + '" target="_blank" rel="noopener" aria-label="Open on TMDB">' + ic('ext') + '</a>' : '';
+      var det = '<div class="yr"><span>' + esc(mv.year || '') + '</span><span>' + esc(runtime(mv.runtime)) + '</span>' + ext + '</div>' +
+        (tm || im ? '<div class="rt">' + (tm ? '<span><span class="tmdb">TM<i></i><i></i><b>DB</b></span>' + tm + '</span>' : '') + (im ? '<span><span class="imdb">IMDb</span>' + im + '</span>' : '') + '</div>' : '') +
+        '<div class="lbl">Path</div><div class="val">' + esc(mv.path) + '</div><div class="stats"><div><div class="lbl">Status</div><div class="val status ' + st[0] + '">' + esc(st[1]) + '</div></div><div><div class="lbl">Quality Profile</div><div class="val">' + esc(profileName(app, mv.qualityProfileId)) + '</div></div><div><div class="lbl">Size</div><div class="val">' + size(mv.sizeOnDisk) + '</div></div></div>' +
+        '<p class="ov">' + esc(mv.overview || '') + '</p>';
+      var rows = files.map(function (f) {
+        var mi = f.mediaInfo || {}; return '<tr><td>' + esc(f.relativePath) + '</td><td>' + esc((f.languages || []).map(function (l) { return l.name; }).join(', ')) + '</td><td><span class="tag">' + esc(f.quality && f.quality.quality ? f.quality.quality.name : '') + '</span></td><td>' + esc(mi.videoCodec || '') + '</td><td>' + esc([mi.audioCodec, mi.audioChannels].filter(Boolean).join(' ')) + '</td><td>' + size(f.size) + '</td><td>' + esc(f.releaseGroup || '') + '</td><td><button class="ia" data-act="delfile" data-id="' + f.id + '" data-name="' + esc(f.relativePath) + '" aria-label="Delete file" title="Delete file">' + ic('trash') + '</button></td></tr>';
+      }).join('');
+      var cast = credits.filter(function (c) { return c.type === 'cast'; }), crew = credits.filter(function (c) { return c.type === 'crew'; });
+      var alt = (mv.alternateTitles || []).filter(function (a) { return a.title; });
+      var tw = $('.tbw'); $('#main').innerHTML = ''; $('#main').appendChild(tw);
+      $('#main').insertAdjacentHTML('beforeend', hero(mv, det) + '<div class="pg"><section class="sec" id="files"><h2>Files</h2>' + (files.length ? '<div class="tbl"><table><thead><tr><th>Relative Path</th><th>Language</th><th>Quality</th><th>Video Codec</th><th>Audio Info</th><th>Size</th><th>Release Group</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="box">No files yet.</div>') +
+        '<div class="box" style="margin-top:14px">No extra files to manage.</div></section><section class="sec"><h2>Cast</h2>' + people(cast, 'cast') + '</section><section class="sec"><h2>Crew</h2>' + people(crew, 'crew') + '</section>' +
+        '<section class="sec"><h2>Titles</h2>' + (alt.length ? '<div class="tbl"><table><thead><tr><th>Title</th><th>Source</th></tr></thead><tbody>' + alt.map(function (a) { return '<tr><td>' + esc(a.title) + '</td><td>' + esc(a.sourceType || '') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="box">No alternative titles.</div>') + '</section></div>');
+    }
+    function load() {
+      return Promise.all([arr(app, 'GET', 'movie/' + id), arr(app, 'GET', 'moviefile?movieId=' + id), arr(app, 'GET', 'credit?movieId=' + id).catch(function () { return []; }), getQueue(app), getMeta(app).then(function (m) { meta[app + 'Sync'] = m; })]).then(function (r) {
+        if (t !== viewToken) return; mv = r[0]; files = r[1] || []; credits = r[2] || []; q = r[3]; document.title = mv.title + ' · Content Manager'; draw();
+      }, function (e) { if (t === viewToken) { var tw = $('.tbw'); $('#main').innerHTML = ''; $('#main').appendChild(tw); $('#main').insertAdjacentHTML('beforeend', failMsg(e, app)); } });
+    }
+    load();
+  }
+  function scrl(b) { var row = b.parentElement.querySelector('.people'); row.scrollBy({ left: Number(b.getAttribute('data-d')) * 172, behavior: 'smooth' }); }
+
+  // ---------- series page (Sonarr) ----------
+  function viewSeries(id) {
+    var app = 'sonarr', t = ++viewToken, sr = null, eps = [], files = {}, open = {};
+    show(toolbar([['scan', 'refresh', 'Refresh &amp; Scan'], ['search', 'search', 'Search Monitored'], ['rename', 'tree', 'Preview Rename'], ['files', 'file', 'Manage Episodes'], ['history', 'hist', 'History'], ['more', 'dots', 'More', 1]],
+      [['edit', 'wrench', 'Edit'], ['delete', 'trash', 'Delete']]) + loading());
+    function note(w) { return w + ': ' + sr.title; }
+    handlers({
+      scan: function () { command(app, 'RefreshSeries', { seriesId: sr.id }, note('Refresh & Scan')); },
+      search: function () { command(app, 'SeriesSearch', { seriesId: sr.id }, note('Search Monitored')); },
+      rename: function () { renameDialog(app, 'seriesId=' + sr.id, sr, { seriesId: sr.id }); },
+      files: function () { episodeFiles(); },
+      history: function () { itemHistory(app, 'history/series?seriesId=' + sr.id + '&includeEpisode=true', sr.title); },
+      edit: function () { editDialog(app, sr, load); },
+      delete: function () { deleteDialog(app, sr); },
+      monitor: function () { var o = Object.assign({}, sr, { monitored: !sr.monitored }); arr(app, 'PUT', 'series/' + sr.id, o, (o.monitored ? 'Monitored ' : 'Stopped monitoring ') + sr.title).then(function (r) { sr = r; lib[app] = null; draw(); }, function (e) { toast(e.message, true); }); },
+      toggle: function (b, e) { if (e.target.closest('button')) return; var n = b.getAttribute('data-n'); open[n] = !open[n]; draw(); },
+      smon: function (b) { var n = Number(b.getAttribute('data-n')), o = JSON.parse(JSON.stringify(sr)); o.seasons.forEach(function (s) { if (s.seasonNumber === n) s.monitored = !s.monitored; }); var on = o.seasons.filter(function (s) { return s.seasonNumber === n; })[0].monitored;
+        arr(app, 'PUT', 'series/' + sr.id, o, (on ? 'Monitored ' : 'Stopped monitoring ') + sr.title + ' season ' + n).then(function (r) { sr = r; draw(); }, function (e) { toast(e.message, true); }); },
+      ssearch: function (b) { var n = Number(b.getAttribute('data-n')); command(app, 'SeasonSearch', { seriesId: sr.id, seasonNumber: n }, note('Search season ' + n)); },
+      sinter: function (b) { var n = b.getAttribute('data-n'); interactive(app, 'seriesId=' + sr.id + '&seasonNumber=' + n, sr.title + ' - Season ' + n); },
+      emon: function (b) { var e = eps.filter(function (x) { return x.id === Number(b.getAttribute('data-id')); })[0]; arr(app, 'PUT', 'episode/monitor', { episodeIds: [e.id], monitored: !e.monitored }, (e.monitored ? 'Stopped monitoring ' : 'Monitored ') + sr.title + ' ' + code(e)).then(function () { e.monitored = !e.monitored; draw(); }, function (x) { toast(x.message, true); }); },
+      esearch: function (b) { var e = eps.filter(function (x) { return x.id === Number(b.getAttribute('data-id')); })[0]; command(app, 'EpisodeSearch', { episodeIds: [e.id] }, note('Search ' + code(e))); },
+      einter: function (b) { var e = eps.filter(function (x) { return x.id === Number(b.getAttribute('data-id')); })[0]; interactive(app, 'episodeId=' + e.id, sr.title + ' ' + code(e)); }
+    });
+    function code(e) { return 'S' + String(e.seasonNumber).padStart(2, '0') + 'E' + String(e.episodeNumber).padStart(2, '0'); }
+    function episodeFiles() {
+      var list = Object.keys(files).map(function (k) { return files[k]; });
+      var d = modal('Manage Episodes - ' + sr.title, list.length ? '<div class="tbl"><table><thead><tr><th>Relative Path</th><th>Quality</th><th>Size</th><th></th></tr></thead><tbody>' + list.map(function (f) { return '<tr><td class="wrap">' + esc(f.relativePath) + '</td><td><span class="tag">' + esc(f.quality && f.quality.quality ? f.quality.quality.name : '') + '</span></td><td>' + size(f.size) + '</td><td><button class="ia" data-del="' + f.id + '" data-name="' + esc(f.relativePath) + '" aria-label="Delete file">' + ic('trash') + '</button></td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="box">No episode files yet.</div>', '<button class="btn" data-close>Close</button>');
+      d.addEventListener('click', function (e) { var b = e.target.closest('[data-del]'); if (b) fileDelete(app, 'episodefile/' + b.getAttribute('data-del'), b.getAttribute('data-name'), load); });
+    }
+    function draw() {
+      if (!sr) return;
+      var r = sr.ratings || {};
+      var det = '<div class="yr"><span>' + esc(sr.year || '') + (sr.status === 'continuing' ? ' -' : sr.ended || sr.status === 'ended' ? '' : '') + '</span><span>' + esc(sr.runtime ? sr.runtime + ' Minutes' : '') + '</span><span>' + esc(sr.network || '') + '</span>' + (sr.tvdbId ? '<a href="https://thetvdb.com/?tab=series&id=' + encodeURIComponent(sr.tvdbId) + '" target="_blank" rel="noopener" aria-label="Open on TVDB">' + ic('ext') + '</a>' : '') + '</div>' +
+        (r.value ? '<div class="rt"><span>' + Math.round(r.value * 10) + '%</span></div>' : '') +
+        '<div class="lbl">Path</div><div class="val">' + esc(sr.path) + '</div><div class="stats"><div><div class="lbl">Status</div><div class="val status ' + (sr.status === 'ended' ? 'un' : '') + '">' + esc(sr.status === 'ended' ? 'Ended' : sr.status === 'upcoming' ? 'Upcoming' : 'Continuing') + '</div></div><div><div class="lbl">Quality Profile</div><div class="val">' + esc(profileName(app, sr.qualityProfileId)) + '</div></div><div><div class="lbl">Size</div><div class="val">' + size((sr.statistics || {}).sizeOnDisk) + '</div></div></div>' +
+        '<p class="ov">' + esc(sr.overview || '') + '</p>';
+      var seasons = (sr.seasons || []).slice().sort(function (a, b) { return b.seasonNumber - a.seasonNumber; });
+      if (seasons.length && seasons[seasons.length - 1].seasonNumber === 0) seasons.push(seasons.pop()); // Specials last
+      var now = Date.now();
+      var html = seasons.map(function (s) {
+        var ss = s.statistics || {}, have = ss.episodeFileCount || 0, all = ss.episodeCount || 0, isOpen = open[s.seasonNumber] != null ? open[s.seasonNumber] : s === seasons[0];
+        var list = eps.filter(function (e) { return e.seasonNumber === s.seasonNumber; }).sort(function (a, b) { return b.episodeNumber - a.episodeNumber; });
+        return '<div class="season"><div class="sh" data-act="toggle" data-n="' + s.seasonNumber + '"><button class="mon" data-act="smon" data-n="' + s.seasonNumber + '" aria-label="' + (s.monitored ? 'Season monitored' : 'Season not monitored') + '">' + ic(s.monitored ? 'bm' : 'bmo').replace('<svg>', '<svg style="width:20px;height:26px">') + '</button><span class="n">' + (s.seasonNumber ? 'Season ' + s.seasonNumber : 'Specials') + '</span><span class="cnt' + (have < all ? ' part' : !all ? ' none' : '') + '">' + have + ' / ' + all + '</span><span class="lbl">' + size(ss.sizeOnDisk) + '</span>' +
+          '<span class="r"><button class="ia" data-act="ssearch" data-n="' + s.seasonNumber + '" aria-label="Search season" title="Search season">' + ic('search') + '</button><button class="ia" data-act="sinter" data-n="' + s.seasonNumber + '" aria-label="Interactive search" title="Interactive search">' + ic('user') + '</button></span></div>' +
+          (isOpen ? '<div class="tbl" style="border:0;border-top:1px solid var(--line);border-radius:0"><table><thead><tr><th></th><th>#</th><th>Title</th><th>Air Date</th><th>Status</th><th></th></tr></thead><tbody>' + (list.length ? list.map(function (e) {
+            var f = e.hasFile && files[e.episodeFileId], future = e.airDateUtc && new Date(e.airDateUtc) > now;
+            var stt = e.hasFile ? '<span class="tag">' + esc(f && f.quality && f.quality.quality ? f.quality.quality.name : 'Downloaded') + '</span>' : future || !e.airDateUtc ? '<span class="tag gr">' + (e.airDateUtc ? 'Unaired' : 'TBA') + '</span>' : e.monitored ? '<span class="tag miss">Missing</span>' : '<span class="tag gr">Unmonitored</span>';
+            return '<tr><td><button class="ia" data-act="emon" data-id="' + e.id + '" aria-label="' + (e.monitored ? 'Episode monitored' : 'Episode not monitored') + '">' + ic(e.monitored ? 'bm' : 'bmo').replace('<svg>', '<svg style="width:13px;height:17px">') + '</button></td><td>' + e.episodeNumber + '</td><td style="white-space:normal;min-width:160px">' + esc(e.title || 'TBA') + '</td><td>' + esc(day(e.airDateUtc)) + '</td><td>' + stt + '</td><td><button class="ia" data-act="esearch" data-id="' + e.id + '" aria-label="Search episode" title="Search">' + ic('search') + '</button><button class="ia" data-act="einter" data-id="' + e.id + '" aria-label="Interactive search" title="Interactive search">' + ic('user') + '</button></td></tr>';
+          }).join('') : '<tr><td colspan="6">No episodes.</td></tr>') + '</tbody></table></div>' : '') + '</div>';
+      }).join('');
+      var tw = $('.tbw'); $('#main').innerHTML = ''; $('#main').appendChild(tw);
+      $('#main').insertAdjacentHTML('beforeend', hero(sr, det) + '<div class="pg"><section class="sec"><h2>Seasons</h2>' + (html || '<div class="box">No seasons.</div>') + '</section></div>');
+    }
+    function load() {
+      return Promise.all([arr(app, 'GET', 'series/' + id), arr(app, 'GET', 'episode?seriesId=' + id), arr(app, 'GET', 'episodefile?seriesId=' + id), getMeta(app).then(function (m) { meta[app + 'Sync'] = m; })]).then(function (r) {
+        if (t !== viewToken) return; sr = r[0]; eps = r[1] || []; files = {}; (r[2] || []).forEach(function (f) { files[f.id] = f; }); document.title = sr.title + ' · Content Manager'; draw();
+      }, function (e) { if (t === viewToken) { var tw = $('.tbw'); $('#main').innerHTML = ''; $('#main').appendChild(tw); $('#main').insertAdjacentHTML('beforeend', failMsg(e, app)); } });
+    }
+    load();
+  }
+
+  // ---------- dialogs ----------
+  function interactive(app, query, label) {
+    var d = modal('Interactive Search - ' + label, loading('Searching your indexers… this can take a minute.'), '<button class="btn" data-close>Close</button>');
+    arr(app, 'GET', 'release?' + query).then(function (list) {
+      if (!document.body.contains(d)) return;
+      list = list || [];
+      var rows = list.map(function (r, i) {
+        var q = r.quality && r.quality.quality ? r.quality.quality.name : '', tor = r.protocol === 'torrent', rej = (r.rejections || []).join('\n');
+        return '<tr><td><span class="tag ' + (tor ? 'tor' : 'nzb') + '">' + (tor ? 'torrent' : 'nzb') + '</span></td><td>' + esc(r.age != null ? (r.age === 0 ? Math.round(r.ageHours || 0) + ' hours' : r.age + ' days') : '') + '</td><td class="wrap">' + esc(r.title) + '</td><td>' + esc(r.indexer || '') + '</td><td>' + size(r.size) + '</td>' +
+          '<td>' + (tor ? esc((r.seeders || 0) + ' / ' + (r.leechers || 0)) : '') + '</td><td>' + esc((r.languages || []).map(function (l) { return l.name; }).join(', ')) + '</td><td><span class="tag">' + esc(q) + '</span></td><td>' + esc(r.customFormatScore != null ? (r.customFormatScore > 0 ? '+' : '') + r.customFormatScore : '') + '</td>' +
+          '<td>' + (r.rejected ? '<span class="rej" title="' + esc(rej) + '" aria-label="' + esc(rej) + '">!</span>' : '') + '</td><td><button class="ia" data-grab="' + i + '" aria-label="Download" title="' + (r.rejected ? 'Download anyway' : 'Download') + '">' + ic('dl') + '</button></td></tr>';
+      }).join('');
+      $('.mb', d).innerHTML = list.length ? '<div class="tbl"><table><thead><tr><th>Source</th><th>Age</th><th>Title</th><th>Indexer</th><th>Size</th><th>Peers</th><th>Language</th><th>Quality</th><th>Score</th><th></th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div><p class="lbl" style="margin:0">A red ! means ' + NAME[app] + ' would not pick it by itself; hover or tap it to see why. The arrow downloads it anyway.</p>' : '<div class="box">No results found.</div>';
+      d.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-grab]'); if (!b || b.classList.contains('done')) return;
+        var r = list[Number(b.getAttribute('data-grab'))], q = r.quality && r.quality.quality ? r.quality.quality.name : '';
+        b.classList.add('done'); b.innerHTML = ic('refresh');
+        arr(app, 'POST', 'release', r, 'Grabbed ' + q + ' for ' + label).then(function () { b.innerHTML = ic('dl'); b.title = 'Sent'; toast('Sent to the download client: ' + r.title); }, function (x) { b.classList.remove('done'); b.innerHTML = ic('dl'); toast(x.message, true); });
+      });
+    }, function (e) { if (document.body.contains(d)) $('.mb', d).innerHTML = '<div class="warnbox bad">' + esc(e.message) + '</div>'; });
+  }
+  function renameDialog(app, query, item, ids) {
+    var d = modal('Rename - ' + item.title, loading(), '<button class="btn" data-close>Cancel</button><button class="btn p" id="org" disabled>Organize</button>');
+    arr(app, 'GET', 'rename?' + query).then(function (list) {
+      list = list || [];
+      $('.mb', d).innerHTML = list.length ? '<p style="margin:0">All paths are relative to: ' + esc(item.path) + '</p>' + list.map(function (r) { return '<div class="box"><div style="color:var(--bad);overflow-wrap:anywhere">- ' + esc(r.existingPath) + '</div><div style="color:var(--ok);overflow-wrap:anywhere">+ ' + esc(r.newPath) + '</div></div>'; }).join('') : '<div class="box">Nothing to rename: the files already have the right names.</div>';
+      var org = $('#org', d); org.disabled = !list.length;
+      org.onclick = function () {
+        var fileIds = list.map(function (r) { return r.movieFileId || r.episodeFileId; }).filter(Boolean);
+        arr(app, 'POST', 'command', Object.assign({ name: 'RenameFiles', files: fileIds }, ids), 'Renamed ' + fileIds.length + ' file' + (fileIds.length === 1 ? '' : 's') + ' of ' + item.title).then(function () { closeModal(); toast('Renaming ' + fileIds.length + ' file' + (fileIds.length === 1 ? '' : 's')); }, function (e) { toast(e.message, true); });
+      };
+    }, function (e) { $('.mb', d).innerHTML = '<div class="warnbox bad">' + esc(e.message) + '</div>'; });
+  }
+  var EVENT = { grabbed: 'Grabbed', downloadFolderImported: 'Imported', downloadFailed: 'Download failed', movieFileDeleted: 'File deleted', episodeFileDeleted: 'File deleted', movieFileRenamed: 'Renamed', episodeFileRenamed: 'Renamed', downloadIgnored: 'Ignored', movieFolderImported: 'Folder imported', seriesFolderImported: 'Folder imported' };
+  function historyRows(app, recs, withTitle) {
+    return '<div class="tbl"><table><thead><tr><th>Event</th>' + (withTitle ? '<th>' + (app === 'radarr' ? 'Movie' : 'Series') + '</th>' : '') + '<th>Source Title</th><th>Quality</th><th>Date</th><th>Details</th></tr></thead><tbody>' + recs.map(function (h) {
+      var dd = h.data || {}, ev = EVENT[h.eventType] || h.eventType, bad = /fail/i.test(h.eventType), what = h.movie ? h.movie.title : h.series ? h.series.title + (h.episode ? ' S' + String(h.episode.seasonNumber).padStart(2, '0') + 'E' + String(h.episode.episodeNumber).padStart(2, '0') : '') : '';
+      return '<tr><td><span class="tag ' + (bad ? 'miss' : h.eventType === 'grabbed' ? '' : 'ok') + '">' + esc(ev) + '</span></td>' + (withTitle ? '<td style="white-space:normal">' + esc(what) + '</td>' : '') + '<td class="wrap">' + esc(h.sourceTitle || '') + '</td><td><span class="tag">' + esc(h.quality && h.quality.quality ? h.quality.quality.name : '') + '</span></td><td>' + esc(when(h.date)) + '</td><td style="white-space:normal">' + esc(dd.indexer || dd.downloadClient || dd.message || dd.reason || '') + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+  }
+  function itemHistory(app, sub, title) {
+    var d = modal('History - ' + title, loading(), '<button class="btn" data-close>Close</button>');
+    arr(app, 'GET', sub).then(function (list) { list = Array.isArray(list) ? list : (list && list.records) || []; $('.mb', d).innerHTML = list.length ? historyRows(app, list, app === 'sonarr') : '<div class="box">No history yet.</div>'; }, function (e) { $('.mb', d).innerHTML = '<div class="warnbox bad">' + esc(e.message) + '</div>'; });
+  }
+  function opts(list, sel, val, lab) { return list.map(function (x) { return '<option value="' + esc(x[val]) + '"' + (String(x[val]) === String(sel) ? ' selected' : '') + '>' + esc(x[lab]) + '</option>'; }).join(''); }
+  function editDialog(app, it, reload) {
+    getMeta(app).then(function (m) {
+      var isM = app === 'radarr';
+      var d = modal('Edit - ' + it.title, '<div class="frm"><label for="e-mon">Monitored</label><input id="e-mon" type="checkbox" class="chk"' + (it.monitored ? ' checked' : '') + '>' +
+        (isM ? '<label for="e-av">Minimum Availability</label><select id="e-av">' + [['announced', 'Announced'], ['inCinemas', 'In Cinemas'], ['released', 'Released']].map(function (x) { return '<option value="' + x[0] + '"' + (it.minimumAvailability === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>'
+          : '<label for="e-st">Series Type</label><select id="e-st">' + [['standard', 'Standard'], ['daily', 'Daily'], ['anime', 'Anime']].map(function (x) { return '<option value="' + x[0] + '"' + (it.seriesType === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select><label for="e-sf">Season Folder</label><input id="e-sf" type="checkbox" class="chk"' + (it.seasonFolder ? ' checked' : '') + '>') +
+        '<label for="e-q">Quality Profile</label><select id="e-q">' + opts(m.profiles, it.qualityProfileId, 'id', 'name') + '</select>' +
+        '<label for="e-p">Path</label><input id="e-p" type="text" value="' + esc(it.path) + '"><span class="hint">Changing the path moves the files there.</span></div>',
+        '<button class="btn" data-close>Cancel</button><button class="btn p" id="esave">Save</button>', true);
+      $('#esave', d).onclick = function () {
+        var o = Object.assign({}, it, { monitored: $('#e-mon', d).checked, qualityProfileId: Number($('#e-q', d).value), path: $('#e-p', d).value.trim() });
+        if (isM) o.minimumAvailability = $('#e-av', d).value; else { o.seriesType = $('#e-st', d).value; o.seasonFolder = $('#e-sf', d).checked; }
+        var moved = o.path !== it.path;
+        arr(app, 'PUT', (isM ? 'movie/' : 'series/') + it.id + (moved ? '?moveFiles=true' : ''), o, 'Edited ' + it.title + (moved ? ' (moved to ' + o.path + ')' : '')).then(function () { closeModal(); lib[app] = null; toast('Saved'); reload(); }, function (e) { toast(e.message, true); });
+      };
+    }, function (e) { toast(e.message, true); });
+  }
+  function deleteDialog(app, it) {
+    var isM = app === 'radarr';
+    var d = modal('Delete - ' + it.title, '<div class="frm"><label for="d-f">Delete Files</label><input id="d-f" type="checkbox" class="chk"><span class="hint">Removes the ' + (isM ? 'movie folder and its files' : 'series folder and every episode file') + ' from the disk: ' + esc(it.path) + '</span>' +
+      '<label for="d-x">Add List Exclusion</label><input id="d-x" type="checkbox" class="chk"><span class="hint">Stops it from being added again by an import list.</span></div>' + (state.pinSet ? '<p class="lbl" style="margin:0">Deleting asks for the Admin PIN.</p>' : ''),
+      '<button class="btn" data-close>Close</button><button class="btn d" id="ddel">Delete</button>', true);
+    $('#ddel', d).onclick = function () {
+      var files = $('#d-f', d).checked, ex = $('#d-x', d).checked;
+      arr(app, 'DELETE', (isM ? 'movie/' : 'series/') + it.id + '?deleteFiles=' + files + (isM ? '&addImportExclusion=' : '&addImportListExclusion=') + ex, undefined, 'Deleted ' + it.title + (files ? ' with its files' : ' (files kept)')).then(function () {
+        closeModal(); lib[app] = null; toast('Deleted ' + it.title); location.hash = '#/' + segOf(app);
+      }, function (e) { toast(e.message, true); });
+    };
+  }
+  function fileDelete(app, sub, name, reload) {
+    var d = modal('Delete file', '<p style="margin:0;overflow-wrap:anywhere">Delete this file from the disk?<br><b>' + esc(name) + '</b></p>' + (state.pinSet ? '<p class="lbl" style="margin:0">Deleting asks for the Admin PIN.</p>' : ''), '<button class="btn" data-close>Cancel</button><button class="btn d" id="fdel">Delete</button>', true);
+    $('#fdel', d).onclick = function () { arr(app, 'DELETE', sub, undefined, 'Deleted the file ' + name).then(function () { closeModal(); toast('File deleted'); reload(); }, function (e) { toast(e.message, true); }); };
+  }
+
+  // ---------- add new ----------
+  function viewAdd(app) {
+    var t = ++viewToken, isM = app === 'radarr', seg = segOf(app), found = [];
+    var term = decodeURIComponent((route.parts[1] || '')).trim();
+    show('<div class="pg"><section class="sec"><h2>Add New ' + (isM ? 'Movie' : 'Series') + '</h2><div class="opts"><input class="in" id="aq" type="search" placeholder="' + (isM ? 'Movie name, or tmdb:123 / imdb:tt0123' : 'Series name, or tvdb:123') + '" value="' + esc(term) + '" style="flex:1;min-width:200px" aria-label="Search for something to add"><button class="btn p" data-act="go">Search</button></div></section><div class="rows" id="ares" style="margin-top:14px"></div></div>');
+    handlers({
+      go: function () { var v = $('#aq').value.trim(); if (v) { history.replaceState(null, '', '#/' + seg + '/add/' + encodeURIComponent(v)); search(v); } },
+      add: function (b) { add(Number(b.getAttribute('data-i')), b); }
+    });
+    $('#aq').onkeydown = function (e) { if (e.key === 'Enter') $('[data-act=go]').click(); };
+    function search(v) {
+      $('#ares').innerHTML = loading('Searching…');
+      Promise.all([arr(app, 'GET', (isM ? 'movie' : 'series') + '/lookup?term=' + encodeURIComponent(v)), getMeta(app)]).then(function (r) {
+        if (t !== viewToken) return; found = r[0] || []; var m = r[1];
+        var folder = (m.folders[0] || {}).path || '';
+        $('#ares').innerHTML = found.length ? found.slice(0, 30).map(function (x, i) {
+          var have = x.id > 0;
+          return '<div class="addr">' + (image(x, 'poster') ? img(image(x, 'poster', 'w185'), '', x.title) : '<div class="np"></div>') + '<div><h3>' + esc(x.title) + (x.year ? ' <span style="color:#999">(' + x.year + ')</span>' : '') + '</h3>' +
+            '<div class="lbl">' + esc([isM ? (x.runtime ? runtime(x.runtime) : '') : x.network, isM ? '' : (x.seasons ? x.seasons.filter(function (s) { return s.seasonNumber > 0; }).length + ' seasons' : ''), x.status].filter(Boolean).join(' · ')) + '</div><p class="ov">' + esc(x.overview || '') + '</p>' +
+            (have ? '<a class="btn" href="#/' + seg + '/' + x.id + '">Already in your library: open it</a>' :
+              '<div class="opts"><select data-o="root" aria-label="Root folder">' + opts(m.folders, folder, 'path', 'path') + '</select><select data-o="q" aria-label="Quality profile">' + opts(m.profiles, (m.profiles[0] || {}).id, 'id', 'name') + '</select>' +
+              (isM ? '<select data-o="mon" aria-label="Monitor"><option value="movieOnly">Movie only</option><option value="none">None</option></select><select data-o="av" aria-label="Minimum availability"><option value="announced">Announced</option><option value="inCinemas">In Cinemas</option><option value="released" selected>Released</option></select>'
+                : '<select data-o="mon" aria-label="Monitor"><option value="all">All Episodes</option><option value="future">Future Episodes</option><option value="missing">Missing Episodes</option><option value="existing">Existing Episodes</option><option value="firstSeason">First Season</option><option value="latestSeason">Latest Season</option><option value="none">None</option></select><select data-o="type" aria-label="Series type"><option value="standard">Standard</option><option value="daily">Daily</option><option value="anime">Anime</option></select><label><input type="checkbox" class="chk" data-o="sf" checked> Season Folder</label>') +
+              '<label><input type="checkbox" class="chk" data-o="go" checked> Start search for missing</label><button class="btn ok" data-act="add" data-i="' + i + '">Add ' + esc(x.title) + '</button></div>') + '</div></div>';
+        }).join('') : '<div class="msg">Nothing found for "' + esc(v) + '".</div>';
+      }, function (e) { if (t === viewToken) $('#ares').innerHTML = failMsg(e, app); });
+    }
+    function add(i, b) {
+      var x = found[i], box = b.closest('.addr'), g = function (k) { return box.querySelector('[data-o=' + k + ']'); };
+      var o = Object.assign({}, x, { qualityProfileId: Number(g('q').value), rootFolderPath: g('root').value, monitored: g('mon').value !== 'none', tags: x.tags || [] });
+      if (isM) { o.minimumAvailability = g('av').value; o.addOptions = { searchForMovie: g('go').checked, monitor: g('mon').value }; }
+      else { o.seriesType = g('type').value; o.seasonFolder = g('sf').checked; o.addOptions = { monitor: g('mon').value, searchForMissingEpisodes: g('go').checked, searchForCutoffUnmetEpisodes: false };
+        var mm = meta[app + 'Sync']; if (mm && mm.langs && mm.langs.length) o.languageProfileId = mm.langs[0].id; }
+      b.setAttribute('aria-disabled', 'true');
+      arr(app, 'POST', isM ? 'movie' : 'series', o, 'Added ' + x.title + (x.year ? ' (' + x.year + ')' : '') + (g('go').checked ? ' and searched for it' : '')).then(function (r) { lib[app] = null; toast('Added ' + x.title); location.hash = '#/' + seg + '/' + r.id; }, function (e) { b.removeAttribute('aria-disabled'); toast(e.message, true); });
+    }
+    getMeta(app).then(function (m) { meta[app + 'Sync'] = m; }, function () {});
+    if (term) search(term); else $('#aq').focus();
+  }
+
+  // ---------- activity ----------
+  function viewQueue(app) {
+    var t = ++viewToken, isM = app === 'radarr';
+    show(toolbar([['refresh', 'refresh', 'Refresh'], ['rss', 'rss', 'RSS Sync']]) + '<div class="pg"><section class="sec"><h2>Queue</h2><div id="qbody">' + loading() + '</div></section></div>');
+    handlers({
+      refresh: function () { command(app, 'RefreshMonitoredDownloads', {}, 'Refresh the queue'); load(); },
+      rss: function () { command(app, 'RssSync', {}, 'RSS Sync'); },
+      rm: function (b) { remove(b, false); }, rmb: function (b) { remove(b, true); }
+    });
+    var recs = [];
+    function remove(b, block) {
+      var r = recs.filter(function (x) { return x.id === Number(b.getAttribute('data-id')); })[0]; if (!r) return;
+      var name = r.title || '';
+      arr(app, 'DELETE', 'queue/' + r.id + '?removeFromClient=true&blocklist=' + block, undefined, (block ? 'Removed and blocked ' : 'Removed ') + name + ' from the queue').then(function () { toast(block ? 'Removed and blocked. ' + NAME[app] + ' will look for another release.' : 'Removed'); load(); }, function (e) { toast(e.message, true); });
+    }
+    function load() {
+      arr(app, 'GET', 'queue?page=1&pageSize=100&sortKey=timeleft&sortDirection=ascending' + (isM ? '&includeMovie=true&includeUnknownMovieItems=true' : '&includeSeries=true&includeEpisode=true&includeUnknownSeriesItems=true')).then(function (q) {
+        if (t !== viewToken) return; recs = (q && q.records) || [];
+        $('#qbody').innerHTML = recs.length ? '<div class="rows">' + recs.map(function (r) {
+          var pct = r.size ? Math.max(0, Math.min(100, Math.round(100 * (1 - (r.sizeleft || 0) / r.size)))) : 0, what = isM ? (r.movie ? r.movie.title + (r.movie.year ? ' (' + r.movie.year + ')' : '') : '') : (r.series ? r.series.title + (r.episode ? ' S' + String(r.episode.seasonNumber).padStart(2, '0') + 'E' + String(r.episode.episodeNumber).padStart(2, '0') + (r.episode.title ? ' - ' + r.episode.title : '') : '') : '');
+          var msgs = (r.statusMessages || []).map(function (s) { return (s.messages || []).join(' ') || s.title; }).filter(Boolean).join(' · ');
+          var warn = r.trackedDownloadStatus === 'warning' || r.trackedDownloadStatus === 'error' || /importBlocked|failedPending/.test(r.trackedDownloadState || '');
+          return '<div class="row"><div><div class="t">' + esc(what || r.title) + '</div><div class="m">' + esc(r.title) + '</div><div class="m">' + esc([r.quality && r.quality.quality ? r.quality.quality.name : '', size(r.size), r.timeleft ? r.timeleft + ' left' : '', r.downloadClient, r.indexer].filter(Boolean).join(' · ')) + ' <span class="tag ' + (warn ? 'warn' : r.status === 'completed' ? 'ok' : '') + '">' + esc(r.trackedDownloadState || r.status || '') + '</span></div>' +
+            '<div class="bar"><i style="width:' + pct + '%"></i></div>' + (msgs ? '<div class="warnbox" style="margin-top:8px">' + esc(msgs) + '</div>' : '') + '</div>' +
+            '<div class="acts"><button class="btn sm" data-act="rm" data-id="' + r.id + '">Remove</button><button class="btn sm d" data-act="rmb" data-id="' + r.id + '">Remove and block</button></div></div>';
+        }).join('') + '</div>' : '<div class="box">Nothing is downloading.</div>';
+      }, function (e) { if (t === viewToken) $('#qbody').innerHTML = failMsg(e, app); });
+    }
+    load();
+    poll = setInterval(function () { if (t === viewToken && !document.hidden) load(); }, 10000);
+  }
+  function viewHistory(app) {
+    var t = ++viewToken, page = 1, mine = route.parts[1] === 'admins';
+    show('<div class="pg"><div class="chips" style="padding-left:0"><a class="chip' + (mine ? '' : ' on') + '" href="#/' + segOf(app) + '/history">All</a><a class="chip' + (mine ? ' on' : '') + '" href="#/' + segOf(app) + '/history/admins">By your admins</a></div><section class="sec"><h2>History</h2><div id="hbody">' + loading() + '</div></section></div>');
+    handlers({ more: function () { page++; load(true); } });
+    var all = [];
+    function load(more) {
+      if (mine) return api('GET', '/arr/log').then(function (j) {
+        if (t !== viewToken) return; var l = (j.log || []).filter(function (x) { return x.app === app; });
+        $('#hbody').innerHTML = l.length ? '<div class="tbl"><table><thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead><tbody>' + l.map(function (x) { return '<tr><td>' + esc(when(x.at)) + '</td><td>' + esc(x.by) + '</td><td style="white-space:normal">' + esc(x.what) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="box">Nothing changed through Content Manager yet.</div>';
+      }, function (e) { $('#hbody').innerHTML = failMsg(e, app); });
+      arr(app, 'GET', 'history?page=' + page + '&pageSize=50&sortKey=date&sortDirection=descending' + (app === 'radarr' ? '&includeMovie=true' : '&includeSeries=true&includeEpisode=true')).then(function (h) {
+        if (t !== viewToken) return; all = all.concat((h && h.records) || []);
+        $('#hbody').innerHTML = all.length ? historyRows(app, all, true) + (h && h.totalRecords > all.length ? '<button class="btn more-btn" data-act="more">Show more</button>' : '') : '<div class="box">No history yet.</div>';
+      }, function (e) { if (t === viewToken) $('#hbody').innerHTML = failMsg(e, app); });
+    }
+    load();
+  }
+  function viewBlocklist(app) {
+    var t = ++viewToken;
+    show('<div class="pg"><section class="sec"><h2>Blocklist</h2><p class="lbl" style="margin:-4px 0 12px">Releases that failed or were removed and blocked. ' + NAME[app] + ' will not grab them again.</p><div id="bbody">' + loading() + '</div></section></div>');
+    var recs = [];
+    handlers({ unblock: function (b) { var r = recs.filter(function (x) { return x.id === Number(b.getAttribute('data-id')); })[0]; arr(app, 'DELETE', 'blocklist/' + r.id, undefined, 'Removed ' + r.sourceTitle + ' from the blocklist').then(function () { toast('Removed from the blocklist'); load(); }, function (e) { toast(e.message, true); }); } });
+    function load() {
+      arr(app, 'GET', 'blocklist?page=1&pageSize=100&sortKey=date&sortDirection=descending' + (app === 'radarr' ? '&includeMovie=true' : '&includeSeries=true')).then(function (b) {
+        if (t !== viewToken) return; recs = (b && b.records) || [];
+        $('#bbody').innerHTML = recs.length ? '<div class="tbl"><table><thead><tr><th>' + (app === 'radarr' ? 'Movie' : 'Series') + '</th><th>Source Title</th><th>Quality</th><th>Date</th><th>Message</th><th></th></tr></thead><tbody>' + recs.map(function (r) {
+          return '<tr><td style="white-space:normal">' + esc(r.movie ? r.movie.title : r.series ? r.series.title : '') + '</td><td class="wrap">' + esc(r.sourceTitle) + '</td><td><span class="tag">' + esc(r.quality && r.quality.quality ? r.quality.quality.name : '') + '</span></td><td>' + esc(when(r.date)) + '</td><td style="white-space:normal">' + esc(r.message || '') + '</td><td><button class="btn sm" data-act="unblock" data-id="' + r.id + '">Remove</button></td></tr>';
+        }).join('') + '</tbody></table></div>' : '<div class="box">The blocklist is empty.</div>';
+      }, function (e) { if (t === viewToken) $('#bbody').innerHTML = failMsg(e, app); });
+    }
+    load();
+  }
+
+  // ---------- wanted ----------
+  function viewWanted(app, cutoff) {
+    var t = ++viewToken, isM = app === 'radarr', seg = segOf(app);
+    show(toolbar([['all', 'search', cutoff ? 'Search All Cutoff Unmet' : 'Search All Missing']]) + '<div class="pg"><section class="sec"><h2>' + (cutoff ? 'Cutoff Unmet' : 'Missing') + '</h2><p class="lbl" style="margin:-4px 0 12px">' + (cutoff ? 'Have a file, but not yet the quality the profile wants.' : 'Monitored, released, and no file yet.') + '</p><div id="wbody">' + loading() + '</div></section></div>');
+    var items = [];
+    handlers({
+      all: function () { command(app, isM ? (cutoff ? 'CutoffUnmetMoviesSearch' : 'MissingMoviesSearch') : (cutoff ? 'CutoffUnmetEpisodeSearch' : 'MissingEpisodeSearch'), {}, cutoff ? 'Search all cutoff unmet' : 'Search all missing'); },
+      one: function (b) { var x = items[Number(b.getAttribute('data-i'))]; if (isM) command(app, 'MoviesSearch', { movieIds: [x.id] }, 'Search Movie: ' + x.title); else command(app, 'EpisodeSearch', { episodeIds: [x.id] }, 'Search ' + (x.series ? x.series.title : '') + ' ' + ep(x)); },
+      inter: function (b) { var x = items[Number(b.getAttribute('data-i'))]; if (isM) interactive(app, 'movieId=' + x.id, x.title + (x.year ? ' (' + x.year + ')' : '')); else interactive(app, 'episodeId=' + x.id, (x.series ? x.series.title : '') + ' ' + ep(x)); }
+    });
+    function ep(x) { return 'S' + String(x.seasonNumber).padStart(2, '0') + 'E' + String(x.episodeNumber).padStart(2, '0'); }
+    var src = isM ? getLib(app).then(function (l) { return l.filter(function (m) { return m.monitored && (cutoff ? m.hasFile && m.movieFile && m.movieFile.qualityCutoffNotMet : !m.hasFile && m.isAvailable); }); })
+      : arr(app, 'GET', 'wanted/' + (cutoff ? 'cutoff' : 'missing') + '?page=1&pageSize=100&sortKey=airDateUtc&sortDirection=descending&includeSeries=true&monitored=true').then(function (w) { return (w && w.records) || []; });
+    src.then(function (l) {
+      if (t !== viewToken) return; items = l;
+      $('#wbody').innerHTML = l.length ? '<div class="rows">' + l.map(function (x, i) {
+        var title = isM ? '<a href="#/' + seg + '/' + x.id + '" style="color:#fff;text-decoration:none">' + esc(x.title) + (x.year ? ' (' + x.year + ')' : '') + '</a>' : '<a href="#/' + seg + '/' + (x.seriesId || (x.series || {}).id) + '" style="color:#fff;text-decoration:none">' + esc(x.series ? x.series.title : '') + '</a> ' + ep(x) + ' - ' + esc(x.title || '');
+        var sub = isM ? (cutoff && x.movieFile && x.movieFile.quality ? 'Have ' + (x.movieFile.quality.quality || {}).name : 'Released ' + day(x.digitalRelease || x.physicalRelease || x.inCinemas)) : 'Aired ' + day(x.airDateUtc);
+        return '<div class="row"><div><div class="t">' + title + '</div><div class="m">' + esc(sub) + '</div></div><div class="acts"><button class="ia" data-act="one" data-i="' + i + '" aria-label="Search" title="Search">' + ic('search') + '</button><button class="ia" data-act="inter" data-i="' + i + '" aria-label="Interactive search" title="Interactive search">' + ic('user') + '</button></div></div>';
+      }).join('') + '</div>' : '<div class="box">' + (cutoff ? 'Everything is at the quality it should be.' : 'Nothing is missing.') + '</div>';
+    }, function (e) { if (t === viewToken) $('#wbody').innerHTML = failMsg(e, app); });
+  }
+
+  // ---------- calendar ----------
+  function viewCalendar(app) {
+    var t = ++viewToken, isM = app === 'radarr', seg = segOf(app);
+    var start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - 1);
+    var end = new Date(start); end.setDate(end.getDate() + (isM ? 60 : 15));
+    show('<div class="pg"><section class="sec"><h2>Calendar</h2><p class="lbl" style="margin:-4px 0 0">' + (isM ? 'Monitored movies coming out in the next two months.' : 'Monitored episodes airing in the next two weeks.') + '</p><div id="cbody">' + loading() + '</div></section></div>');
+    arr(app, 'GET', 'calendar?start=' + encodeURIComponent(start.toISOString()) + '&end=' + encodeURIComponent(end.toISOString()) + '&unmonitored=false' + (isM ? '' : '&includeSeries=true')).then(function (list) {
+      if (t !== viewToken) return;
+      var ev = [];
+      (list || []).forEach(function (x) {
+        if (isM) [['inCinemas', 'In cinemas'], ['digitalRelease', 'Digital release'], ['physicalRelease', 'Physical release']].forEach(function (k) { var d = x[k[0]] && new Date(x[k[0]]); if (d && d >= start && d <= end) ev.push({ d: d, t: x.title + (x.year ? ' (' + x.year + ')' : ''), s: k[1], id: x.id, has: x.hasFile }); });
+        else ev.push({ d: new Date(x.airDateUtc), t: (x.series ? x.series.title : '') + ' S' + String(x.seasonNumber).padStart(2, '0') + 'E' + String(x.episodeNumber).padStart(2, '0'), s: x.title || '', id: x.seriesId, has: x.hasFile });
+      });
+      ev.sort(function (a, b) { return a.d - b.d; });
+      var by = {}, order = [];
+      ev.forEach(function (e) { var k = e.d.toDateString(); if (!by[k]) { by[k] = []; order.push(k); } by[k].push(e); });
+      $('#cbody').innerHTML = order.length ? order.map(function (k) {
+        var d = by[k][0].d;
+        return '<div class="day"><h3>' + esc(d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })) + '</h3><div class="rows">' + by[k].map(function (e) {
+          return '<a class="row" href="#/' + seg + '/' + e.id + '" style="text-decoration:none"><div><div class="t">' + esc(e.t) + '</div><div class="m">' + esc(e.s) + (isM ? '' : ' · ' + esc(e.d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))) + '</div></div><span class="tag ' + (e.has ? 'ok' : e.d < new Date() ? 'miss' : 'gr') + '">' + (e.has ? 'Downloaded' : e.d < new Date() ? 'Missing' : 'Upcoming') + '</span></a>';
+        }).join('') + '</div></div>';
+      }).join('') : '<div class="box" style="margin-top:12px">Nothing coming up.</div>';
+    }, function (e) { if (t === viewToken) $('#cbody').innerHTML = failMsg(e, app); });
+  }
+
+  // ---------- system ----------
+  function viewSystem(app) {
+    var t = ++viewToken;
+    show('<div class="pg" id="sbody">' + loading() + '</div>');
+    handlers({ task: function (b) { var n = b.getAttribute('data-n'); command(app, n, {}, 'Run task: ' + b.getAttribute('data-l')); } });
+    Promise.all([arr(app, 'GET', 'system/status'), arr(app, 'GET', 'health'), arr(app, 'GET', 'diskspace'), arr(app, 'GET', 'system/task')]).then(function (r) {
+      if (t !== viewToken) return;
+      var st = r[0] || {}, health = r[1] || [], disks = r[2] || [], tasks = r[3] || [];
+      $('#sbody').innerHTML = '<section class="sec"><h2>Health</h2>' + (health.length ? '<div class="rows">' + health.map(function (h) { return '<div class="warnbox' + (h.type === 'error' ? ' bad' : '') + '">' + esc(h.message) + '</div>'; }).join('') + '</div>' : '<div class="box">No problems: ' + NAME[app] + ' is healthy.</div>') + '</section>' +
+        '<section class="sec"><h2>Disk Space</h2><div class="rows">' + disks.map(function (d) { var used = d.totalSpace ? Math.round(100 * (1 - d.freeSpace / d.totalSpace)) : 0; return '<div class="disk"><span>' + esc(d.path) + (d.label ? ' (' + esc(d.label) + ')' : '') + '</span><span class="lbl">' + size(d.freeSpace) + ' free of ' + size(d.totalSpace) + '</span><div class="bar"><i class="' + (used > 92 ? 'low' : '') + '" style="width:' + used + '%"></i></div></div>'; }).join('') + '</div></section>' +
+        '<section class="sec"><h2>Tasks</h2><div class="tbl"><table><thead><tr><th>Name</th><th>Interval</th><th>Last Run</th><th>Next Run</th><th></th></tr></thead><tbody>' + tasks.map(function (k) { var can = state.commands.indexOf(k.taskName) >= 0; return '<tr><td>' + esc(k.name) + '</td><td>' + esc(k.interval >= 60 ? Math.round(k.interval / 60) + ' hours' : k.interval + ' minutes') + '</td><td>' + esc(when(k.lastExecution)) + '</td><td>' + esc(day(k.nextExecution)) + '</td><td>' + (can ? '<button class="ia" data-act="task" data-n="' + esc(k.taskName) + '" data-l="' + esc(k.name) + '" aria-label="Run now" title="Run now">' + ic('refresh') + '</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div></section>' +
+        '<section class="sec"><h2>About</h2><div class="box">' + esc(NAME[app]) + ' ' + esc(st.version || '') + (st.osName ? ' on ' + esc(st.osName) : '') + (st.startTime ? ' · running since ' + esc(day(st.startTime)) : '') + '</div></section>';
+    }, function (e) { if (t === viewToken) $('#sbody').innerHTML = failMsg(e, app); });
+  }
+
+  // ---------- setup ----------
+  function viewSetup() {
+    var t = ++viewToken;
+    show('<div class="pg" style="max-width:780px;margin:0 auto"><section class="sec"><h2>Connect Radarr and Sonarr</h2></section><div id="cbody">' + loading() + '</div></div>');
+    api('GET', '/arr/connect').then(draw, function (e) { if (t === viewToken) $('#cbody').innerHTML = '<div class="msg">' + esc(e.message) + '<br><br>Only the owner can open this.</div>'; });
+    function card(k, name, port, c) {
+      return '<div class="cc" style="--c:' + (k === 'radarr' ? '#ffc230' : '#35c5f4') + '"><h3>' + LOGO[k] + name + '<span class="pill' + (c.connected ? ' on' : '') + '">' + (c.connected ? 'Connected' : 'Not connected') + '</span></h3>' +
+        '<div class="frm"><label for="' + k + '-url">Address</label><input id="' + k + '-url" type="text" value="' + esc(c.url || '') + '" placeholder="http://192.168.4.31:' + port + '" autocomplete="off" spellcheck="false"><span class="hint">The address you open ' + NAME[k] + ' with on your PC or home network.</span>' +
+        '<label for="' + k + '-key">API Key</label><input id="' + k + '-key" type="password" placeholder="' + (c.keySet ? 'Saved · ends …' + esc(c.keyLast4) + ' · leave empty to keep it' : 'Paste the API key') + '" autocomplete="off" spellcheck="false"><span class="hint">In ' + NAME[k] + ': Settings, General, Security. Copy the API Key there.</span></div>' +
+        '<div id="' + k + '-res"></div><div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end"><button class="btn" data-act="test" data-k="' + k + '">Test</button><button class="btn p" data-act="save" data-k="' + k + '">Save</button>' + (c.keySet ? '<button class="btn" data-act="disc" data-k="' + k + '">Disconnect</button>' : '') + '</div></div>';
+    }
+    function draw(j) {
+      if (t !== viewToken) return;
+      $('#cbody').innerHTML = '<div style="display:grid;gap:18px"><p style="margin:0;font-size:15px"><b style="color:#fff">Paste each key once and that\'s it.</b> It stays saved through restarts and Guard updates. You only come back here if you change the key in Radarr or Sonarr.</p>' +
+        (j.pinSet ? '' : '<div class="warnbox">You have no Admin PIN yet, so any administrator can change this and delete movies and shows. Set one in Aurora Admin to keep both to yourself.</div>') +
+        card('radarr', 'Radarr (movies)', 7878, j.radarr) + card('sonarr', 'Sonarr (TV)', 8989, j.sonarr) +
+        '<div class="box" style="font-size:14px;color:#bbb"><b style="color:#ddd">Where the keys go.</b> Save sends the key once to Aurora Guard on your PC and keeps it only there. It is never shown again, only its last 4 characters, and never reaches your admins\' browsers. Radarr and Sonarr stay on your home network: nothing has to be opened to the internet.</div></div>';
+    }
+    function res(k, text, ok) { $('#' + k + '-res').innerHTML = '<div class="res' + (ok ? '' : ' bad') + '">' + esc(text) + '</div>'; }
+    handlers({
+      test: function (b) { var k = b.getAttribute('data-k'); res(k, 'Testing…', true); api('POST', '/arr/connect/test', { app: k, url: $('#' + k + '-url').value.trim(), key: $('#' + k + '-key').value.trim() }).then(function (r) { res(k, r.text, r.ok); }, function (e) { res(k, e.message, false); }); },
+      save: function (b) { var k = b.getAttribute('data-k'); res(k, 'Checking and saving…', true); api('PUT', '/arr/connect', { app: k, url: $('#' + k + '-url').value.trim(), key: $('#' + k + '-key').value.trim() }).then(function (r) { meta[k] = null; lib[k] = null; return refreshState().then(function () { return api('GET', '/arr/connect'); }).then(function (j) { draw(j); res(k, 'Saved. ' + r.text, true); toast(NAME[k] + ' connected. The key is kept only on your PC.'); }); }, function (e) { res(k, e.message, false); }); },
+      disc: function (b) { var k = b.getAttribute('data-k'); api('DELETE', '/arr/connect?app=' + k).then(function () { return refreshState().then(function () { return api('GET', '/arr/connect'); }).then(draw); }, function (e) { toast(e.message, true); }); }
+    });
+  }
+
+  // ---------- routing ----------
+  function go() {
+    if (poll) { clearInterval(poll); poll = null; }
+    libRedraw = null;
+    closeModal(); document.body.classList.remove('menu-open'); $('#sdrop').hidden = true; $('#umenu').hidden = true;
+    var h = (location.hash || '').replace(/^#\/?/, '').split('/');
+    var seg = h[0] === 'tv' || h[0] === 'setup' ? h[0] : 'movies';
+    if (!h[0]) { seg = state.radarr.connected || !state.sonarr.connected ? 'movies' : 'tv'; if (!state.radarr.connected && !state.sonarr.connected) seg = 'setup'; }
+    route = { seg: seg, parts: h.slice(1) };
+    document.body.classList.toggle('tv', seg === 'tv');
+    var app = cur();
+    $('#logo').innerHTML = LOGO[seg === 'setup' ? 'radarr' : app];
+    $('#q').placeholder = seg === 'setup' ? 'Search' : 'Search ' + (seg === 'tv' ? 'series' : 'movies');
+    document.title = 'Content Manager · Aurora';
+    side();
+    var a = route.parts[0] || '';
+    if (seg === 'setup') return viewSetup();
+    if (!a) return viewLibrary(app);
+    if (/^\d+$/.test(a)) return app === 'radarr' ? viewMovie(Number(a)) : viewSeries(Number(a));
+    if (a === 'add') return viewAdd(app);
+    if (a === 'queue') return viewQueue(app);
+    if (a === 'history') return viewHistory(app);
+    if (a === 'blocklist') return viewBlocklist(app);
+    if (a === 'missing') return viewWanted(app, false);
+    if (a === 'cutoff') return viewWanted(app, true);
+    if (a === 'calendar') return viewCalendar(app);
+    if (a === 'system') return viewSystem(app);
+    return viewLibrary(app);
+  }
+  function refreshState() { return api('GET', '/arr/state').then(function (j) { state = j; }); }
+
+  // ---------- header: search, menu, account ----------
+  var sel = -1;
+  $('#q').addEventListener('input', function () {
+    var v = this.value.trim().toLowerCase(), app = cur(), dd = $('#sdrop');
+    if (route.seg !== 'setup' && !route.parts[0] && libRedraw) libRedraw();
+    if (!v || route.seg === 'setup') { dd.hidden = true; return; }
+    getLib(app).then(function (list) {
+      var hits = list.filter(function (x) { return String(x.title).toLowerCase().indexOf(v) >= 0; }).slice(0, 8); sel = -1;
+      dd.innerHTML = hits.map(function (x) { return '<button data-go="#/' + segOf(app) + '/' + x.id + '">' + img(image(x, 'poster', 'w92')) + '<span>' + esc(x.title) + (x.year ? ' (' + x.year + ')' : '') + '</span></button>'; }).join('') +
+        '<button data-go="#/' + segOf(app) + '/add/' + encodeURIComponent(v) + '">' + ic('plus').replace('<svg>', '<svg style="width:18px;height:18px">') + '<span>Search for "' + esc(v) + '" to add it</span></button>';
+      dd.hidden = false;
+    }, function () { dd.hidden = true; });
+  });
+  $('#q').addEventListener('keydown', function (e) {
+    var bs = $$('#sdrop button'); if (!bs.length || $('#sdrop').hidden) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length; bs.forEach(function (b, i) { b.classList.toggle('sel', i === sel); }); }
+    if (e.key === 'Enter') { e.preventDefault(); (bs[sel] || bs[0]).click(); }
+    if (e.key === 'Escape') $('#sdrop').hidden = true;
+  });
+  $('#sdrop').addEventListener('mousedown', function (e) { var b = e.target.closest('[data-go]'); if (b) { e.preventDefault(); $('#q').value = ''; $('#sdrop').hidden = true; location.hash = b.getAttribute('data-go'); } });
+  $('#sdrop').addEventListener('click', function (e) { var b = e.target.closest('[data-go]'); if (b) { $('#q').value = ''; $('#sdrop').hidden = true; location.hash = b.getAttribute('data-go'); } });
+  document.addEventListener('click', function (e) { if (!e.target.closest('.sbox')) $('#sdrop').hidden = true; if (!e.target.closest('.me')) $('#umenu').hidden = true; if (!e.target.closest('.tbw')) { var m = $('#tbmenu'); if (m) m.hidden = true; } if (document.body.classList.contains('menu-open') && !e.target.closest('#side') && !e.target.closest('#menu')) document.body.classList.remove('menu-open'); });
+  $('#menu').onclick = function () { document.body.classList.toggle('menu-open'); };
+  $('#mebtn').onclick = function () { var m = $('#umenu'); m.innerHTML = '<div>Signed in as ' + esc(session ? session.name : '') + '</div><button id="sout">Sign out</button>'; m.hidden = !m.hidden; $('#sout').onclick = function () { signOut(''); }; };
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeModal(); });
+
+  // ---------- sign in ----------
+  function signOut(msg) { session = null; try { localStorage.removeItem('aurora.cm.session'); } catch (e) {} $('#app').hidden = true; $('#login').hidden = false; $('#lerr').hidden = !msg; $('#lerr').textContent = msg || ''; }
+  function start() {
+    $('#login').hidden = true; $('#app').hidden = false;
+    refreshState().then(function () { window.onhashchange = go; go(); }, function (e) { if (e.message !== 'signed out') { $('#main').innerHTML = '<div class="msg">' + esc(e.status === 404 ? 'Update Aurora Guard to 1.98.0 to use Content Manager (Aurora Admin, Server health, Update).' : e.message) + '</div>'; } });
+  }
+  function login() {
+    var u = $('#lu').value.trim(), p = $('#lp').value, e = $('#lerr'); e.hidden = true;
+    if (!u || !p) { e.hidden = false; e.textContent = 'Enter your username and password.'; return; }
+    if (!G) { e.hidden = false; e.textContent = 'The Guard address is not set in config.js.'; return; }
+    $('#go').disabled = true;
+    api('POST', '/admin-login', { username: u, password: p }).then(function (j) {
+      $('#go').disabled = false; session = { token: j.token, name: j.name }; try { localStorage.setItem('aurora.cm.session', JSON.stringify(session)); } catch (x) {} $('#lp').value = ''; start();
+    }, function (x) { $('#go').disabled = false; e.hidden = false; e.textContent = x.status === 403 ? 'Only Aurora administrators can use Content Manager.' : x.message; });
+  }
+  $('#go').onclick = login; $('#lp').onkeydown = function (ev) { if (ev.key === 'Enter') login(); };
+  if (session) start(); else signOut('');
+})();
+</script>
+</body>
+</html>
