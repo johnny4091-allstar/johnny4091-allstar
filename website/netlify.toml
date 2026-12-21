@@ -2,6 +2,20 @@
 [build]
   publish = "."
 
+# Content Manager (Radarr for movies, Sonarr for TV) for Aurora's administrators: content.aurora-streaming.org opens it.
+# Only the front page is pointed there, so the shared files (/config.js, /assets/...) still load from the site itself.
+[[redirects]]
+  from = "https://content.aurora-streaming.org/"
+  to = "/content/"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://content.aurora-streaming.org/index.html"
+  to = "/content/"
+  status = 200
+  force = true
+
 # Aurora Lite, for older devices (Fire TV Stick 4K 1st gen and other Android 7 devices). Type aurora-streaming.org/lite in the Downloader app.
 [[redirects]]
   from = "/lite"
@@ -106,6 +120,13 @@
 # Gift links: one-time pages, never kept by a browser or shown in search.
 [[headers]]
   for = "/gift/*"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"
+    Cache-Control = "no-store"
+
+# Content Manager: never in search engines, never kept in a cache.
+[[headers]]
+  for = "/content/*"
   [headers.values]
     X-Robots-Tag = "noindex, nofollow"
     Cache-Control = "no-store"

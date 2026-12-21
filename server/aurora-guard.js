@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.97.1';
+const VERSION = '1.98.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -343,7 +343,7 @@ function dangerIsUnlocked(token) {
   dangerUnlocked.set(k, Date.now() + DANGER_IDLE_MS);
   return true;
 }
-const PIN_LOCKED_PATH = /^\/(gifts(\/|$)|resellers(\/|$)|reseller-apps(\/|$)|credit-requests(\/|$)|limits(\/|$)|vod\/all$|remind-default$)/; // Resellers, credit requests, and the Users tab's data
+const PIN_LOCKED_PATH = /^\/(arr\/connect(\/|$)|gifts(\/|$)|resellers(\/|$)|reseller-apps(\/|$)|credit-requests(\/|$)|limits(\/|$)|vod\/all$|remind-default$)/; // Resellers, credit requests, and the Users tab's data
 
 // ---------- Devices' app logs (guard 1.67.0) ----------
 // Each device sends its recent app log (errors, warnings and notable events) now and then, so an administrator can read any customer's log in
@@ -401,6 +401,87 @@ function saveProvider() {
   fs.writeFileSync(tmp, JSON.stringify(provider, null, 1), { mode: 0o600 });
   fs.renameSync(tmp, PROVIDER_FILE);
 }
+// ---------- Content Manager: Radarr (movies) and Sonarr (TV) (guard 1.98.0) ----------
+// The website's Content Manager page (content.aurora-streaming.org, administrators only) works Radarr and Sonarr through the Guard. Their
+// addresses and API keys are pasted once in the page's setup screen and kept ONLY here (data/arr.json, like provider.json): never sent back to
+// a browser, only the last 4 characters of a key. The Guard passes on only what the page needs (the library, adding, editing, searching and
+// grabbing, the queue, history, blocklist, wanted, calendar and system status); settings such as indexers and download clients stay in Radarr
+// and Sonarr. Every change is written to the Audit log with the administrator's name, and deleting a movie, a show or a file needs the Admin PIN.
+const ARR_FILE = path.join(cfg.dataDir, 'arr.json');
+const ARR_NAME = { radarr: 'Radarr', sonarr: 'Sonarr' };
+let arrCfg = { radarr: { url: '', key: '' }, sonarr: { url: '', key: '' } };
+try {
+  const j = JSON.parse(fs.readFileSync(ARR_FILE, 'utf8'));
+  for (const a of Object.keys(ARR_NAME)) if (j && j[a]) arrCfg[a] = { url: String(j[a].url || ''), key: String(j[a].key || '') };
+} catch (e) { if (e.code !== 'ENOENT') log('Could not read', ARR_FILE, '-', e.message); }
+function saveArr() {
+  const tmp = ARR_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(arrCfg, null, 1), { mode: 0o600 });
+  fs.renameSync(tmp, ARR_FILE);
+}
+const arrUrlOk = (u) => /^https?:\/\/[a-z0-9.\-[\]:]{1,100}(\/[\w\-./]{0,60})?$/i.test(u);
+const arrClean = (u) => String(u || '').trim().replace(/\/+$/, '');
+const arrBase = (app, over) => { const a = over || arrCfg[app] || {}; const u = arrClean(a.url); return arrUrlOk(u) && a.key ? u : ''; };
+const arrScrub = (t, key) => { let o = String(t || ''); for (const k of [key, arrCfg.radarr.key, arrCfg.sonarr.key]) if (k) o = o.split(k).join('***'); return o.slice(0, 200); };
+const arrPublic = (app) => ({ url: arrClean(arrCfg[app].url), keySet: !!arrCfg[app].key, keyLast4: arrCfg[app].key ? arrCfg[app].key.slice(-4) : '', connected: !!arrBase(app) });
+// What the page may ask for. Reads of these (and of one item by number):
+const ARR_GET = /^(?:movie|series|episode|moviefile|episodefile|credit|rename|release|queue|queue\/details|history|history\/movie|history\/series|blocklist|calendar|wanted\/missing|wanted\/cutoff|qualityprofile|rootfolder|tag|languageprofile|system\/status|health|diskspace|system\/task|command|movie\/lookup|series\/lookup)(?:\/\d{1,9})?$/;
+// and these changes:
+const ARR_WRITE = [['POST', /^(?:movie|series)$/], ['PUT', /^(?:movie|series)\/\d{1,9}$/], ['PUT', /^episode\/monitor$/], ['POST', /^release$/], ['POST', /^command$/],
+  ['DELETE', /^(?:queue|blocklist)\/\d{1,9}$/], ['DELETE', /^(?:movie|series|moviefile|episodefile)\/\d{1,9}$/]];
+const ARR_PIN = /^(?:movie|series|moviefile|episodefile)\/\d{1,9}$/; // deleting these needs the Admin PIN
+const ARR_COMMANDS = new Set(['RefreshMovie', 'RescanMovie', 'MoviesSearch', 'MissingMoviesSearch', 'CutoffUnmetMoviesSearch', 'RenameFiles', 'RenameMovie', 'DownloadedMoviesScan',
+  'RefreshSeries', 'RescanSeries', 'SeriesSearch', 'SeasonSearch', 'EpisodeSearch', 'MissingEpisodeSearch', 'CutoffUnmetEpisodeSearch', 'RenameSeries', 'DownloadedEpisodesScan',
+  'RssSync', 'RefreshMonitoredDownloads', 'CheckHealth', 'Housekeeping', 'Backup', 'ImportListSync', 'CleanUpRecycleBin']);
+function arrNote(by, app, what) {
+  const line = `Content Manager, ${ARR_NAME[app]}: ${what}`.slice(0, 200);
+  recordAudit(by, line);
+  store.arrLog = [{ at: Date.now(), by, app, what: String(what).slice(0, 160) }, ...(store.arrLog || [])].slice(0, 300);
+  saveStore();
+}
+// Passes one request on to Radarr or Sonarr and streams the answer straight back (a big library is many megabytes, more than plainRequest keeps).
+function arrForward(res, app, method, sub, search, bodyBuf, timeoutMs, onStatus) {
+  return new Promise((resolve) => {
+    let finished = false;
+    const finish = () => { if (!finished) { finished = true; resolve(); } };
+    const fail = (status, msg) => { if (!res.headersSent) send(res, status, { error: msg }); else { try { res.end(); } catch { /* gone */ } } finish(); };
+    let u;
+    try { u = new URL(arrBase(app) + '/api/v3/' + sub + (search || '')); } catch { return fail(400, 'That address is not valid.'); }
+    const h = { 'X-Api-Key': arrCfg[app].key, Accept: 'application/json', 'Accept-Encoding': 'gzip', 'User-Agent': `AuroraGuard/${VERSION}` };
+    if (bodyBuf) { h['Content-Type'] = 'application/json'; h['Content-Length'] = bodyBuf.length; }
+    const up = (u.protocol === 'https:' ? https : http).request(u, { method, headers: h, timeout: timeoutMs }, (r) => {
+      if (r.statusCode === 401) { r.resume(); return fail(502, `${ARR_NAME[app]} refused the API key. Paste it again in Content Manager, Settings.`); }
+      if (onStatus) { try { onStatus(r.statusCode); } catch { /* a note must never stop the answer */ } }
+      res.writeHead(r.statusCode, { 'Content-Type': r.headers['content-type'] || 'application/json', ...(r.headers['content-encoding'] ? { 'Content-Encoding': r.headers['content-encoding'] } : {}),
+        'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+      r.pipe(res);
+      r.on('end', finish);
+      r.on('error', () => { try { res.end(); } catch { /* gone */ } finish(); });
+    });
+    up.on('timeout', () => up.destroy(new Error('it did not answer in time')));
+    up.on('error', (e) => fail(502, `Could not reach ${ARR_NAME[app]}: ${arrScrub(e.message)}.`));
+    res.on('close', () => { if (!finished) { try { up.destroy(); } catch { /* gone */ } finish(); } });
+    up.end(bodyBuf || undefined);
+  });
+}
+// The setup screen's Test: can the Guard reach it with this key, and what is there.
+async function arrTest(app, url, key) {
+  const base = arrClean(url);
+  if (!arrUrlOk(base)) return { ok: false, text: 'Type the address the way you open it in a browser at home, like http://192.168.4.31:7878.' };
+  if (!key) return { ok: false, text: 'Paste the API key.' };
+  const get = async (p) => { const r = await plainRequest(`${base}/api/v3/${p}`, { headers: { 'X-Api-Key': key }, timeoutMs: 10000 }); let j = null; try { j = JSON.parse(r.text); } catch { /* not JSON */ } return { status: r.status, j, error: r.error }; };
+  const st = await get('system/status');
+  if (!st.status) return { ok: false, text: `Could not reach it at ${base}: ${arrScrub(st.error, key)}. Check the address, and that it is running on the PC.` };
+  if (st.status === 401) return { ok: false, text: 'It answered, but refused that API key. Copy it again from Settings, General, Security.' };
+  if (st.status !== 200 || !st.j || !st.j.version) return { ok: false, text: `Something answered at ${base}, but not ${ARR_NAME[app]} (status ${st.status}). Check the port.` };
+  const want = app === 'radarr' ? 'radarr' : 'sonarr';
+  if (st.j.appName && String(st.j.appName).toLowerCase() !== want) return { ok: false, text: `That is ${st.j.appName}, not ${ARR_NAME[app]}. Check the port.` };
+  const [rf, qp] = await Promise.all([get('rootfolder'), get('qualityprofile')]);
+  const folders = Array.isArray(rf.j) ? rf.j.map((f) => String(f.path || '')).filter(Boolean).slice(0, 6) : [];
+  return { ok: true, version: String(st.j.version), folders, profiles: Array.isArray(qp.j) ? qp.j.length : 0,
+    text: `It works. ${ARR_NAME[app]} ${st.j.version} answered: ${folders.length ? folders.join(', ') : 'no root folder yet'}, ${Array.isArray(qp.j) ? qp.j.length : 0} quality profiles.` };
+}
+
 const DEFAULT_REPORT_BODY = '{"channel":"{{channel}}","channelId":"{{channelId}}","reason":"{{reason}}","note":"{{note}}","device":"{{device}}","time":"{{time}}"}';
 const publicProvider = () => ({
   enabled: !!provider.enabled, url: provider.url, method: provider.method, keyIn: provider.keyIn, keyName: provider.keyName,
@@ -6768,6 +6849,59 @@ async function handle(req, res) {
       recordAudit(auditBy, `Made the package ${name} (${chosen.length} categories)`); saveStore();
       return send(res, 200, { ok: true, package: x });
     }
+  }
+  // Content Manager (guard 1.98.0): Radarr and Sonarr for administrators, from the website (moderators were refused above). The setup
+  // (/arr/connect) is behind the Admin PIN; deleting a movie, a show or a file asks for it too.
+  if (url.pathname === '/arr/state' && req.method === 'GET') {
+    return send(res, 200, { radarr: { connected: !!arrBase('radarr') }, sonarr: { connected: !!arrBase('sonarr') }, pinSet: !!store.resellerPin, commands: [...ARR_COMMANDS], version: VERSION });
+  }
+  if (url.pathname === '/arr/log' && req.method === 'GET') return send(res, 200, { log: (store.arrLog || []).slice(0, 200) });
+  if (url.pathname === '/arr/connect' && req.method === 'GET') return send(res, 200, { radarr: arrPublic('radarr'), sonarr: arrPublic('sonarr'), pinSet: !!store.resellerPin });
+  if (/^\/arr\/connect(\/test)?$/.test(url.pathname) && (req.method === 'POST' || req.method === 'PUT')) {
+    let body;
+    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    const app = body.app === 'sonarr' ? 'sonarr' : body.app === 'radarr' ? 'radarr' : '';
+    if (!app) return send(res, 400, { error: 'Say which one: radarr or sonarr.' });
+    if (overLimit('arr-connect', 'admin', 60, 3600000)) return send(res, 429, { error: 'Too many tries. Wait a while.' });
+    const urlIn = arrClean(body.url), keyIn = String(body.key || '').trim().slice(0, 100);
+    if (keyIn && !/^[\w-]{8,100}$/.test(keyIn)) return send(res, 400, { error: 'That does not look like an API key. Copy it again from Settings, General, Security.' });
+    const key = keyIn || arrCfg[app].key; // a new address alone keeps the saved key
+    const t = await arrTest(app, urlIn, key);
+    if (url.pathname === '/arr/connect/test' || !t.ok) return send(res, url.pathname === '/arr/connect/test' ? 200 : 400, url.pathname === '/arr/connect/test' ? t : { error: t.text });
+    arrCfg[app] = { url: urlIn, key };
+    saveArr();
+    arrNote(auditBy, app, `connected at ${urlIn}${keyIn ? ' with a new API key' : ''}`);
+    return send(res, 200, { ok: true, [app]: arrPublic(app), text: t.text });
+  }
+  if (url.pathname === '/arr/connect' && req.method === 'DELETE') {
+    const app = url.searchParams.get('app') === 'sonarr' ? 'sonarr' : url.searchParams.get('app') === 'radarr' ? 'radarr' : '';
+    if (!app) return send(res, 400, { error: 'Say which one: radarr or sonarr.' });
+    arrCfg[app] = { url: arrCfg[app].url, key: '' };
+    saveArr();
+    arrNote(auditBy, app, 'disconnected (API key removed)');
+    return send(res, 200, { ok: true, [app]: arrPublic(app) });
+  }
+  const arrM = url.pathname.match(/^\/arr\/(radarr|sonarr)\/api\/([\w/]{1,60})$/);
+  if (arrM) {
+    const app = arrM[1], sub = arrM[2], method = req.method;
+    if (!arrBase(app)) return send(res, 409, { error: `${ARR_NAME[app]} is not connected yet. The owner connects it in Content Manager, Settings.`, notConnected: true });
+    const allowed = method === 'GET' ? ARR_GET.test(sub) : ARR_WRITE.some(([m, re]) => m === method && re.test(sub));
+    if (!allowed) return send(res, 403, { error: "Content Manager can't do that. It is a setting that stays in " + ARR_NAME[app] + '.' });
+    if (method === 'DELETE' && ARR_PIN.test(sub) && store.resellerPin && !pinIsUnlocked(token)) return send(res, 423, { error: 'Enter the Admin PIN to delete.', pinRequired: true });
+    let bodyBuf = null;
+    if (method === 'POST' || method === 'PUT') {
+      let body;
+      try { body = await readBody(req, 2 * 1024 * 1024); } catch (e) { return send(res, 400, { error: e.message }); }
+      if (sub === 'command' && !ARR_COMMANDS.has(String(body.name || ''))) return send(res, 403, { error: `Content Manager can't run "${String(body.name || '').slice(0, 40)}".` });
+      bodyBuf = Buffer.from(JSON.stringify(body));
+    }
+    if (method !== 'GET' && overLimit('arr-write', auditBy || 'admin', 300, 3600000)) return send(res, 429, { error: 'Too many changes in an hour. Wait a while.' });
+    const search = url.search ? '?' + [...url.searchParams].filter(([k]) => k !== 'by' && k !== 'note').map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&') : '';
+    const note = cleanText(url.searchParams.get('note'), 140) || `${method} ${sub}`;
+    // Searching every indexer for releases can take a minute or more.
+    const timeoutMs = sub === 'release' && method === 'GET' ? 180000 : /lookup$/.test(sub) ? 45000 : 60000;
+    await arrForward(res, app, method, sub, search === '?' ? '' : search, bodyBuf, timeoutMs, (status) => { if (method !== 'GET' && status < 400) arrNote(auditBy, app, note); });
+    return;
   }
   // SABnzbd (guard 1.42.0): administrators only. The Guard calls SABnzbd with the API key from config.json.
   if (url.pathname === '/sab/status' && req.method === 'GET') {
