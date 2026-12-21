@@ -290,8 +290,8 @@ tr:last-child td { border-bottom:0; }
     return fetch(G + p, { method: m, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined, cache: 'no-store' }).then(function (r) {
       return r.text().then(function (t) {
         var j = null; try { j = t ? JSON.parse(t) : {}; } catch (e) { j = { error: t.slice(0, 200) }; }
-        if (r.status === 401 && session && p.indexOf('/admin-login') !== 0) { signOut('Your sign-in ended. Sign in again.'); throw new Error('signed out'); }
-        if (r.status === 423 && j && j.pinRequired && !retried) return askPin().then(function () { return api(m, p.replace(/[?&]by=[^&]*$/, ''), body, true); });
+        if (r.status === 401 && session && p.indexOf('/admin-login') !== 0 && p.indexOf('/arr/confirm') !== 0) { signOut('Your sign-in ended. Sign in again.'); throw new Error('signed out'); }
+        if (r.status === 423 && j && j.confirmRequired && !retried) return askLogin().then(function () { return api(m, p.replace(/[?&]by=[^&]*$/, ''), body, true); });
         if (r.status >= 400) { var e = new Error(errText(j, r.status)); e.status = r.status; e.notConnected = !!(j && j.notConnected); throw e; }
         return j;
       });
@@ -330,16 +330,19 @@ tr:last-child td { border-bottom:0; }
     return d;
   }
   function closeModal() { var m = $('#modal'); if (m) m.remove(); }
-  function askPin() {
+  // Deleting and the setup ask the administrator for their own Emby username and password again (then not for 15 minutes).
+  function askLogin() {
     return new Promise(function (resolve, reject) {
-      var d = modal('Admin PIN', '<p style="margin:0">This needs the Admin PIN.</p><div class="frm"><label for="pin">Admin PIN</label><input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></div><div class="err" id="pinerr" hidden></div>',
-        '<button class="btn" data-close>Cancel</button><button class="btn p" id="pinok">Unlock</button>', true);
+      var d = modal('Confirm it is you', '<p style="margin:0">Enter your Aurora administrator username and password to continue.</p><div class="frm"><label for="cu">Username</label><input id="cu" type="text" autocomplete="username" value="' + esc(session ? session.name : '') + '"><label for="cp">Password</label><input id="cp" type="password" autocomplete="current-password"></div><div class="err" id="cerr" hidden></div>',
+        '<button class="btn" data-close>Cancel</button><button class="btn p" id="cok">Continue</button>', true);
       var done = false;
+      $('#cp', d).focus();
       function go() {
-        api('POST', '/reseller-pin/unlock', { pin: $('#pin', d).value }, true).then(function () { done = true; closeModal(); resolve(); }, function (e) { var x = $('#pinerr', d); x.hidden = false; x.textContent = e.message; });
+        $('#cok', d).disabled = true;
+        api('POST', '/arr/confirm', { username: $('#cu', d).value.trim(), password: $('#cp', d).value }, true).then(function () { done = true; closeModal(); resolve(); }, function (e) { $('#cok', d).disabled = false; $('#cp', d).value = ''; var x = $('#cerr', d); x.hidden = false; x.textContent = e.message; });
       }
-      $('#pinok', d).onclick = go; $('#pin', d).onkeydown = function (e) { if (e.key === 'Enter') go(); };
-      var obs = new MutationObserver(function () { if (!document.body.contains(d)) { obs.disconnect(); if (!done) reject(new Error('The Admin PIN was not entered.')); } });
+      $('#cok', d).onclick = go; $('#cp', d).onkeydown = function (e) { if (e.key === 'Enter') go(); };
+      var obs = new MutationObserver(function () { if (!document.body.contains(d)) { obs.disconnect(); if (!done) reject(new Error('Not confirmed.')); } });
       obs.observe(document.body, { childList: true });
     });
   }
@@ -368,7 +371,7 @@ tr:last-child td { border-bottom:0; }
   function show(html) { $('#main').innerHTML = html; window.scrollTo(0, 0); }
   function loading(t) { return '<div class="load">' + esc(t || 'Loading…') + '</div>'; }
   function failMsg(e, app) {
-    if (e && e.notConnected) return '<div class="msg">' + esc(NAME[app]) + ' is not connected yet.<br><br>' + (state.pinSet ? 'The owner connects it in <a href="#/setup">Settings</a> (it asks for the Admin PIN).' : '<a href="#/setup">Connect it in Settings</a>.') + '</div>';
+    if (e && e.notConnected) return '<div class="msg">' + esc(NAME[app]) + ' is not connected yet.<br><br><a href="#/setup">Connect it in Settings</a>.</div>';
     return '<div class="msg">' + esc((e && e.message) || 'Something went wrong.') + '</div>';
   }
   function handlers(map) {
@@ -612,7 +615,7 @@ tr:last-child td { border-bottom:0; }
   function deleteDialog(app, it) {
     var isM = app === 'radarr';
     var d = modal('Delete - ' + it.title, '<div class="frm"><label for="d-f">Delete Files</label><input id="d-f" type="checkbox" class="chk"><span class="hint">Removes the ' + (isM ? 'movie folder and its files' : 'series folder and every episode file') + ' from the disk: ' + esc(it.path) + '</span>' +
-      '<label for="d-x">Add List Exclusion</label><input id="d-x" type="checkbox" class="chk"><span class="hint">Stops it from being added again by an import list.</span></div>' + (state.pinSet ? '<p class="lbl" style="margin:0">Deleting asks for the Admin PIN.</p>' : ''),
+      '<label for="d-x">Add List Exclusion</label><input id="d-x" type="checkbox" class="chk"><span class="hint">Stops it from being added again by an import list.</span></div><p class="lbl" style="margin:0">Deleting asks for your username and password.</p>',
       '<button class="btn" data-close>Close</button><button class="btn d" id="ddel">Delete</button>', true);
     $('#ddel', d).onclick = function () {
       var files = $('#d-f', d).checked, ex = $('#d-x', d).checked;
@@ -622,7 +625,7 @@ tr:last-child td { border-bottom:0; }
     };
   }
   function fileDelete(app, sub, name, reload) {
-    var d = modal('Delete file', '<p style="margin:0;overflow-wrap:anywhere">Delete this file from the disk?<br><b>' + esc(name) + '</b></p>' + (state.pinSet ? '<p class="lbl" style="margin:0">Deleting asks for the Admin PIN.</p>' : ''), '<button class="btn" data-close>Cancel</button><button class="btn d" id="fdel">Delete</button>', true);
+    var d = modal('Delete file', '<p style="margin:0;overflow-wrap:anywhere">Delete this file from the disk?<br><b>' + esc(name) + '</b></p><p class="lbl" style="margin:0">Deleting asks for your username and password.</p>', '<button class="btn" data-close>Cancel</button><button class="btn d" id="fdel">Delete</button>', true);
     $('#fdel', d).onclick = function () { arr(app, 'DELETE', sub, undefined, 'Deleted the file ' + name).then(function () { closeModal(); toast('File deleted'); reload(); }, function (e) { toast(e.message, true); }); };
   }
 
@@ -797,7 +800,7 @@ tr:last-child td { border-bottom:0; }
   function viewSetup() {
     var t = ++viewToken;
     show('<div class="pg" style="max-width:780px;margin:0 auto"><section class="sec"><h2>Connect Radarr and Sonarr</h2></section><div id="cbody">' + loading() + '</div></div>');
-    api('GET', '/arr/connect').then(draw, function (e) { if (t === viewToken) $('#cbody').innerHTML = '<div class="msg">' + esc(e.message) + '<br><br>Only the owner can open this.</div>'; });
+    api('GET', '/arr/connect').then(draw, function (e) { if (t === viewToken) $('#cbody').innerHTML = '<div class="msg">' + esc(e.message === 'Not confirmed.' ? 'Settings need your username and password.' : e.message) + '<br><br><a href="#/setup" onclick="location.reload()">Try again</a></div>'; });
     function card(k, name, port, c) {
       return '<div class="cc" style="--c:' + (k === 'radarr' ? '#ffc230' : '#35c5f4') + '"><h3>' + LOGO[k] + name + '<span class="pill' + (c.connected ? ' on' : '') + '">' + (c.connected ? 'Connected' : 'Not connected') + '</span></h3>' +
         '<div class="frm"><label for="' + k + '-url">Address</label><input id="' + k + '-url" type="text" value="' + esc(c.url || '') + '" placeholder="http://192.168.4.31:' + port + '" autocomplete="off" spellcheck="false"><span class="hint">The address you open ' + NAME[k] + ' with on your PC or home network.</span>' +
@@ -807,7 +810,7 @@ tr:last-child td { border-bottom:0; }
     function draw(j) {
       if (t !== viewToken) return;
       $('#cbody').innerHTML = '<div style="display:grid;gap:18px"><p style="margin:0;font-size:15px"><b style="color:#fff">Paste each key once and that\'s it.</b> It stays saved through restarts and Guard updates. You only come back here if you change the key in Radarr or Sonarr.</p>' +
-        (j.pinSet ? '' : '<div class="warnbox">You have no Admin PIN yet, so any administrator can change this and delete movies and shows. Set one in Aurora Admin to keep both to yourself.</div>') +
+        '<p class="lbl" style="margin:0">Settings and deleting ask each administrator for their own username and password, then not again for 15 minutes.</p>' +
         card('radarr', 'Radarr (movies)', 7878, j.radarr) + card('sonarr', 'Sonarr (TV)', 8989, j.sonarr) +
         '<div class="box" style="font-size:14px;color:#bbb"><b style="color:#ddd">Where the keys go.</b> Save sends the key once to Aurora Guard on your PC and keeps it only there. It is never shown again, only its last 4 characters, and never reaches your admins\' browsers. Radarr and Sonarr stay on your home network: nothing has to be opened to the internet.</div></div>';
     }
