@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.98.0';
+const VERSION = '1.98.1';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -343,7 +343,7 @@ function dangerIsUnlocked(token) {
   dangerUnlocked.set(k, Date.now() + DANGER_IDLE_MS);
   return true;
 }
-const PIN_LOCKED_PATH = /^\/(arr\/connect(\/|$)|gifts(\/|$)|resellers(\/|$)|reseller-apps(\/|$)|credit-requests(\/|$)|limits(\/|$)|vod\/all$|remind-default$)/; // Resellers, credit requests, and the Users tab's data
+const PIN_LOCKED_PATH = /^\/(gifts(\/|$)|resellers(\/|$)|reseller-apps(\/|$)|credit-requests(\/|$)|limits(\/|$)|vod\/all$|remind-default$)/; // Resellers, credit requests, and the Users tab's data
 
 // ---------- Devices' app logs (guard 1.67.0) ----------
 // Each device sends its recent app log (errors, warnings and notable events) now and then, so an administrator can read any customer's log in
@@ -406,7 +406,8 @@ function saveProvider() {
 // addresses and API keys are pasted once in the page's setup screen and kept ONLY here (data/arr.json, like provider.json): never sent back to
 // a browser, only the last 4 characters of a key. The Guard passes on only what the page needs (the library, adding, editing, searching and
 // grabbing, the queue, history, blocklist, wanted, calendar and system status); settings such as indexers and download clients stay in Radarr
-// and Sonarr. Every change is written to the Audit log with the administrator's name, and deleting a movie, a show or a file needs the Admin PIN.
+// and Sonarr. Every change is written to the Audit log with the administrator's name. Deleting a movie, a show or a file, and the setup, first ask the
+// administrator for their own Emby username and password again (guard 1.98.1; it was the Admin PIN), then stay open for 15 quiet minutes.
 const ARR_FILE = path.join(cfg.dataDir, 'arr.json');
 const ARR_NAME = { radarr: 'Radarr', sonarr: 'Sonarr' };
 let arrCfg = { radarr: { url: '', key: '' }, sonarr: { url: '', key: '' } };
@@ -429,7 +430,15 @@ const ARR_GET = /^(?:movie|series|episode|moviefile|episodefile|credit|rename|re
 // and these changes:
 const ARR_WRITE = [['POST', /^(?:movie|series)$/], ['PUT', /^(?:movie|series)\/\d{1,9}$/], ['PUT', /^episode\/monitor$/], ['POST', /^release$/], ['POST', /^command$/],
   ['DELETE', /^(?:queue|blocklist)\/\d{1,9}$/], ['DELETE', /^(?:movie|series|moviefile|episodefile)\/\d{1,9}$/]];
-const ARR_PIN = /^(?:movie|series|moviefile|episodefile)\/\d{1,9}$/; // deleting these needs the Admin PIN
+const ARR_PIN = /^(?:movie|series|moviefile|episodefile)\/\d{1,9}$/; // deleting these needs the administrator's password again
+const ARR_CONFIRM_MS = 15 * 60000, arrConfirmed = new Map();
+function arrIsConfirmed(token) {
+  const k = tokenKey(token), until = arrConfirmed.get(k);
+  if (!until || until < Date.now()) { arrConfirmed.delete(k); return false; }
+  arrConfirmed.set(k, Date.now() + ARR_CONFIRM_MS); // each use keeps it open
+  return true;
+}
+const arrNeedConfirm = (res) => send(res, 423, { error: 'Enter your Aurora username and password to continue.', confirmRequired: true });
 const ARR_COMMANDS = new Set(['RefreshMovie', 'RescanMovie', 'MoviesSearch', 'MissingMoviesSearch', 'CutoffUnmetMoviesSearch', 'RenameFiles', 'RenameMovie', 'DownloadedMoviesScan',
   'RefreshSeries', 'RescanSeries', 'SeriesSearch', 'SeasonSearch', 'EpisodeSearch', 'MissingEpisodeSearch', 'CutoffUnmetEpisodeSearch', 'RenameSeries', 'DownloadedEpisodesScan',
   'RssSync', 'RefreshMonitoredDownloads', 'CheckHealth', 'Housekeeping', 'Backup', 'ImportListSync', 'CleanUpRecycleBin']);
@@ -6851,11 +6860,26 @@ async function handle(req, res) {
     }
   }
   // Content Manager (guard 1.98.0): Radarr and Sonarr for administrators, from the website (moderators were refused above). The setup
-  // (/arr/connect) is behind the Admin PIN; deleting a movie, a show or a file asks for it too.
+  // (/arr/connect) and deleting a movie, a show or a file ask for the administrator's own username and password again (/arr/confirm).
   if (url.pathname === '/arr/state' && req.method === 'GET') {
     return send(res, 200, { radarr: { connected: !!arrBase('radarr') }, sonarr: { connected: !!arrBase('sonarr') }, pinSet: !!store.resellerPin, commands: [...ARR_COMMANDS], version: VERSION });
   }
   if (url.pathname === '/arr/log' && req.method === 'GET') return send(res, 200, { log: (store.arrLog || []).slice(0, 200) });
+  // Confirm it is really this administrator: their own Emby username and password (wrong tries count toward the usual sign-in lock).
+  if (url.pathname === '/arr/confirm' && req.method === 'POST') {
+    const login = await embyLoginFor(req, ip);
+    if (login.error) return send(res, login.status, { error: login.error });
+    const u = login.r.User;
+    emby('POST', '/Sessions/Logout', { token: login.r.AccessToken }).catch(() => {}); // the check leaves no session behind
+    if (!u.Policy?.IsAdministrator) return send(res, 403, { error: 'That account is not an Aurora administrator.' });
+    let me = null;
+    try { me = await emby('GET', '/Users/Me', { token }); } catch { me = null; }
+    if (!me || me.Id !== u.Id) return send(res, 403, { error: `Use your own username and password${me && me.Name ? ` (you are signed in as ${me.Name})` : ''}.` });
+    arrConfirmed.set(tokenKey(token), Date.now() + ARR_CONFIRM_MS);
+    if (arrConfirmed.size > 500) arrConfirmed.delete(arrConfirmed.keys().next().value);
+    return send(res, 200, { ok: true, minutes: ARR_CONFIRM_MS / 60000 });
+  }
+  if (url.pathname.startsWith('/arr/connect') && !arrIsConfirmed(token)) return arrNeedConfirm(res);
   if (url.pathname === '/arr/connect' && req.method === 'GET') return send(res, 200, { radarr: arrPublic('radarr'), sonarr: arrPublic('sonarr'), pinSet: !!store.resellerPin });
   if (/^\/arr\/connect(\/test)?$/.test(url.pathname) && (req.method === 'POST' || req.method === 'PUT')) {
     let body;
@@ -6887,7 +6911,7 @@ async function handle(req, res) {
     if (!arrBase(app)) return send(res, 409, { error: `${ARR_NAME[app]} is not connected yet. The owner connects it in Content Manager, Settings.`, notConnected: true });
     const allowed = method === 'GET' ? ARR_GET.test(sub) : ARR_WRITE.some(([m, re]) => m === method && re.test(sub));
     if (!allowed) return send(res, 403, { error: "Content Manager can't do that. It is a setting that stays in " + ARR_NAME[app] + '.' });
-    if (method === 'DELETE' && ARR_PIN.test(sub) && store.resellerPin && !pinIsUnlocked(token)) return send(res, 423, { error: 'Enter the Admin PIN to delete.', pinRequired: true });
+    if (method === 'DELETE' && ARR_PIN.test(sub) && !arrIsConfirmed(token)) return arrNeedConfirm(res);
     let bodyBuf = null;
     if (method === 'POST' || method === 'PUT') {
       let body;
