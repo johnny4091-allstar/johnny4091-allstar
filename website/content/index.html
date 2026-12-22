@@ -243,16 +243,16 @@ tr:last-child td { border-bottom:0; }
   <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m6 6 12 12" stroke="currentColor" stroke-width="2.2"/></symbol>
 </svg>
 
-<div id="login" class="login" hidden>
+<form id="login" class="login" hidden autocomplete="on">
   <div class="glow" aria-hidden="true"></div>
   <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="ag2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2ad4d0"/><stop offset=".55" stop-color="#4f7bff"/><stop offset="1" stop-color="#7a5cff"/></linearGradient></defs><rect width="64" height="64" rx="14" fill="#070c1c"/><path d="M12 22 C20 12 40 10 52 18" fill="none" stroke="url(#ag2)" stroke-width="4" stroke-linecap="round"/><path d="M19 52 L32 26 L45 52" fill="none" stroke="#fff" stroke-width="6" stroke-linejoin="miter"/></svg>
   <h1><svg class="word" xmlns="http://www.w3.org/2000/svg" viewBox="0 -6 776 112" fill="none" stroke="#fff" stroke-width="14" stroke-linejoin="miter" stroke-miterlimit="10" role="img" aria-label="Aurora"><path d="M7.0 100 L51.0 15.4 L95.0 100 M155.0 0 V57.0 A36 36 0 0 0 227.0 57.0 V0 M287.0 100 V7.0 H317.0 A24.5 24.5 0 0 1 317.0 56.0 H287.0 M319.0 56.0 L351.0 100 M411.0 50 A43.0 43.0 0 1 0 497.0 50 A43.0 43.0 0 1 0 411.0 50 Z M557.0 100 V7.0 H587.0 A24.5 24.5 0 0 1 587.0 56.0 H557.0 M589.0 56.0 L621.0 100 M681.0 100 L725.0 15.4 L769.0 100"/></svg><span>Content Manager</span></h1>
   <p>Movies and TV for Aurora's administrators. Sign in with your Aurora username and password.</p>
-  <input class="in" id="lu" type="text" autocomplete="username" placeholder="Username" aria-label="Username">
-  <input class="in" id="lp" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password">
+  <input class="in" id="lu" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Username" aria-label="Username">
+  <input class="in" id="lp" name="password" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password">
   <button class="btn p" id="go" type="button">Sign in</button>
   <div class="err" id="lerr" hidden></div>
-</div>
+</form>
 
 <div id="app" hidden>
   <header class="hd">
@@ -350,15 +350,24 @@ tr:last-child td { border-bottom:0; }
   // Deleting and the setup ask the administrator for their own Emby username and password again (then not for 15 minutes).
   function askLogin() {
     return new Promise(function (resolve, reject) {
-      var d = modal('Confirm it is you', '<p style="margin:0">Enter your Aurora administrator username and password to continue.</p><div class="frm"><label for="cu">Username</label><input id="cu" type="text" autocomplete="username" value="' + esc(session ? session.name : '') + '"><label for="cp">Password</label><input id="cp" type="password" autocomplete="current-password"></div><div class="err" id="cerr" hidden></div>',
+      var d = modal('Confirm it is you', '<p style="margin:0">Enter the username and password you sign in to Aurora with, the same as on this page\'s sign-in. Not the Radarr or Sonarr password.</p><form class="frm" id="cform" autocomplete="on"><label for="cu">Username</label><input id="cu" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" value="' + esc(session ? session.name : '') + '"><label for="cp">Password</label><input id="cp" name="password" type="password" autocomplete="current-password"></form><div class="err" id="cerr" hidden></div>',
         '<button class="btn" data-close>Cancel</button><button class="btn p" id="cok">Continue</button>', true);
       var done = false;
       $('#cp', d).focus();
       function go() {
         $('#cok', d).disabled = true;
-        api('POST', '/arr/confirm', { username: $('#cu', d).value.trim(), password: $('#cp', d).value }, true).then(function () { done = true; closeModal(); resolve(); }, function (e) { $('#cok', d).disabled = false; $('#cp', d).value = ''; var x = $('#cerr', d); x.hidden = false; x.textContent = e.message; });
+        var who = $('#cu', d).value.trim();
+        api('POST', '/arr/confirm', { username: who, password: $('#cp', d).value }, true).then(function (j) {
+          // Emby may have started a new sign-in for this account and ended the old one: keep using the new one.
+          if (j && j.token) { session = { token: j.token, name: j.name || (session && session.name) || who }; try { localStorage.setItem('aurora.cm.session', JSON.stringify(session)); } catch (x) {} }
+          done = true; closeModal(); resolve();
+        }, function (e) {
+          $('#cok', d).disabled = false; $('#cp', d).value = ''; var x = $('#cerr', d); x.hidden = false;
+          x.textContent = e.status === 401 ? 'Emby did not accept that password for ' + (who || 'that username') + '. Use the password you sign in to Aurora with (tap the box to use a saved one).' : e.message;
+        });
       }
-      $('#cok', d).onclick = go; $('#cp', d).onkeydown = function (e) { if (e.key === 'Enter') go(); };
+      $('#cok', d).onclick = go; $('#cp', d).onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+      $('#cform', d).onsubmit = function (e) { e.preventDefault(); go(); };
       var obs = new MutationObserver(function () { if (!document.body.contains(d)) { obs.disconnect(); if (!done) reject(new Error('Not confirmed.')); } });
       obs.observe(document.body, { childList: true });
     });
@@ -824,7 +833,7 @@ tr:last-child td { border-bottom:0; }
     function draw(j) {
       if (t !== viewToken) return;
       $('#cbody').innerHTML = '<div style="display:grid;gap:18px"><p style="margin:0;font-size:15px"><b style="color:#fff">Paste each key once and that\'s it.</b> It stays saved through restarts and Guard updates. You only come back here if you change the key in Radarr or Sonarr.</p>' +
-        '<p class="lbl" style="margin:0">Settings and deleting ask each administrator for their own username and password, then not again for 15 minutes.</p>' +
+        '<p class="lbl" style="margin:0">Settings and deleting ask each administrator for their own Aurora username and password (not within 15 minutes of signing in to this page), then not again for 15 minutes.</p>' +
         card('radarr', 'Radarr (movies)', 7878, j.radarr) + card('sonarr', 'Sonarr (TV)', 8989, j.sonarr) +
         '<div class="box" style="font-size:14px;color:#bbb"><b style="color:#ddd">Where the keys go.</b> Save sends the key once to Aurora Guard on your PC and keeps it only there. It is never shown again, only its last 4 characters, and never reaches your admins\' browsers. Radarr and Sonarr stay on your home network: nothing has to be opened to the internet.</div></div>';
     }
@@ -903,11 +912,12 @@ tr:last-child td { border-bottom:0; }
     if (!u || !p) { e.hidden = false; e.textContent = 'Enter your username and password.'; return; }
     if (!G) { e.hidden = false; e.textContent = 'The Guard address is not set in config.js.'; return; }
     $('#go').disabled = true;
-    api('POST', '/admin-login', { username: u, password: p }).then(function (j) {
+    api('POST', '/admin-login?for=content', { username: u, password: p }).then(function (j) {
       $('#go').disabled = false; session = { token: j.token, name: j.name }; try { localStorage.setItem('aurora.cm.session', JSON.stringify(session)); } catch (x) {} $('#lp').value = ''; start();
     }, function (x) { $('#go').disabled = false; e.hidden = false; e.textContent = x.status === 403 ? 'Only Aurora administrators can use Content Manager.' : x.message; });
   }
-  $('#go').onclick = login; $('#lp').onkeydown = function (ev) { if (ev.key === 'Enter') login(); };
+  $('#go').onclick = login; $('#lp').onkeydown = function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); login(); } };
+  $('#login').onsubmit = function (ev) { ev.preventDefault(); login(); };
   if (session) start(); else signOut('');
 })();
 </script>

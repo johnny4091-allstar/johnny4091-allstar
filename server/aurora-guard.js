@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.98.1';
+const VERSION = '1.98.2';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -432,6 +432,10 @@ const ARR_WRITE = [['POST', /^(?:movie|series)$/], ['PUT', /^(?:movie|series)\/\
   ['DELETE', /^(?:queue|blocklist)\/\d{1,9}$/], ['DELETE', /^(?:movie|series|moviefile|episodefile)\/\d{1,9}$/]];
 const ARR_PIN = /^(?:movie|series|moviefile|episodefile)\/\d{1,9}$/; // deleting these needs the administrator's password again
 const ARR_CONFIRM_MS = 15 * 60000, arrConfirmed = new Map();
+function arrConfirm(token) {
+  arrConfirmed.set(tokenKey(token), Date.now() + ARR_CONFIRM_MS);
+  if (arrConfirmed.size > 500) arrConfirmed.delete(arrConfirmed.keys().next().value);
+}
 function arrIsConfirmed(token) {
   const k = tokenKey(token), until = arrConfirmed.get(k);
   if (!until || until < Date.now()) { arrConfirmed.delete(k); return false; }
@@ -5021,6 +5025,8 @@ async function handle(req, res) {
     const u = login.r.User;
     if (url.pathname === '/admin-login') {
       if (!u.Policy?.IsAdministrator) { noteFailure(ip); emby('POST', '/Sessions/Logout', { token: login.r.AccessToken }).catch(() => {}); /* don't leave a session behind for a non-admin */ return send(res, 403, { error: "This account isn't an Aurora administrator. Sign in with your administrator account (the one that shows the Admin menu in the app). If it should be one, open the server dashboard, go to Users, open the account and turn on 'Allow this user to manage the server'." }); }
+      // Signing in to Content Manager is itself the username and password: its settings and deleting don't ask again for 15 minutes.
+      if (url.searchParams.get('for') === 'content') arrConfirm(login.r.AccessToken);
       return send(res, 200, { token: login.r.AccessToken, userId: u.Id, name: u.Name });
     }
     return send(res, 200, { token: login.r.AccessToken, userId: u.Id, name: u.Name, admin: !!u.Policy?.IsAdministrator, reseller: !!resellerOfUser(u.Id) || !!(staffOfUser(u.Id) && optOf(staffOfUser(u.Id).reseller, 'staff')), mod: !u.Policy?.IsAdministrator && !!(store.users[u.Id] && store.users[u.Id].mod) });
@@ -6869,14 +6875,22 @@ async function handle(req, res) {
   if (url.pathname === '/arr/confirm' && req.method === 'POST') {
     const login = await embyLoginFor(req, ip);
     if (login.error) return send(res, login.status, { error: login.error });
-    const u = login.r.User;
-    emby('POST', '/Sessions/Logout', { token: login.r.AccessToken }).catch(() => {}); // the check leaves no session behind
-    if (!u.Policy?.IsAdministrator) return send(res, 403, { error: 'That account is not an Aurora administrator.' });
-    let me = null;
-    try { me = await emby('GET', '/Users/Me', { token }); } catch { me = null; }
-    if (!me || me.Id !== u.Id) return send(res, 403, { error: `Use your own username and password${me && me.Name ? ` (you are signed in as ${me.Name})` : ''}.` });
-    arrConfirmed.set(tokenKey(token), Date.now() + ARR_CONFIRM_MS);
-    if (arrConfirmed.size > 500) arrConfirmed.delete(arrConfirmed.keys().next().value);
+    const u = login.r.User, fresh = login.r.AccessToken;
+    // The check leaves no session behind, but Emby can hand back the very sign-in the page is using (the Guard signs everyone in as one
+    // device), and that one must never be signed out here.
+    const dropFresh = () => { if (fresh !== token) emby('POST', '/Sessions/Logout', { token: fresh }).catch(() => {}); };
+    if (!u.Policy?.IsAdministrator) { dropFresh(); return send(res, 403, { error: 'That account is not an Aurora administrator.' }); }
+    let me = null, refused = false;
+    try { me = await emby('GET', '/Users/Me', { token }); } catch (e) { me = null; refused = e.status === 401 || e.status === 403; }
+    if (me && me.Id !== u.Id) { dropFresh(); return send(res, 403, { error: `Use your own username and password${me.Name ? ` (you are signed in as ${me.Name})` : ''}.` }); }
+    if (!me) {
+      // Some Emby versions end an account's earlier sign-in when it signs in again from the same device: the page carries on with the new one.
+      if (!refused || fresh === token) { dropFresh(); return send(res, 502, { error: "Can't reach Emby to check who you are. Try again." }); }
+      arrConfirm(fresh);
+      return send(res, 200, { ok: true, minutes: ARR_CONFIRM_MS / 60000, token: fresh, name: u.Name });
+    }
+    dropFresh();
+    arrConfirm(token);
     return send(res, 200, { ok: true, minutes: ARR_CONFIRM_MS / 60000 });
   }
   if (url.pathname.startsWith('/arr/connect') && !arrIsConfirmed(token)) return arrNeedConfirm(res);
