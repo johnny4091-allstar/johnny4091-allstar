@@ -14530,7 +14530,7 @@
     return whenAllowed(() => startPlayItem(rawItem, opts));
   }
 
-  async function startPlayItem(rawItem, { startTicks, audioIndex, subtitleIndex, forceTranscode = false, auto = false, noCap = false } = {}) {
+  async function startPlayItem(rawItem, { startTicks, audioIndex, subtitleIndex, forceTranscode = false, auto = false, noCap = false, remembered = '', skipMemory = false } = {}) {
     radioPause(); // one thing at a time: a video pauses the radio
     if (!auto) noteInput();
     const isReload = player.item && rawItem.Id === player.item.Id;
@@ -14593,6 +14593,13 @@
           : esc(full.Name);
 
       const native = useNativePlayer() && !isLive;
+      // Played as it is, this title (or this show, or lately anything) never started on this device: have the server convert it
+      // straight away instead of waiting for the player to give up first.
+      if (native && !forceTranscode && !skipMemory && !remembered) {
+        remembered = convertFirst(full);
+        if (remembered) appLog.add('info', `Converting ${full.Name} straight away: ${remembered === 'device' ? 'videos played as they are have not started on this device lately' : `played as it is, ${remembered === 'show' ? 'this show' : 'it'} did not start on this device before`}`);
+      }
+      if (remembered) forceTranscode = true;
       // TV shows play as they are (Aurora's own player, quality on Auto): no speed test and no limit, so Emby sends the file
       // itself instead of converting it. Converting is the slow, failure-prone part (it needs the server's ffmpeg to start in
       // time). A quality the viewer picked by hand, and an admin's limit, still apply. Setting: Settings -> Play shows as they are.
@@ -14633,7 +14640,7 @@
         const want = preferredAudioIndex(source);
         // A file played as it is: the native player picks the language itself. Anything else (a browser, or Emby converting) is asked for that track.
         if (want != null && (!native || source.TranscodingUrl)) {
-          return startPlayItem(rawItem, { startTicks, audioIndex: want, subtitleIndex, forceTranscode: native ? forceTranscode : true, auto, noCap });
+          return startPlayItem(rawItem, { startTicks, audioIndex: want, subtitleIndex, forceTranscode: native ? forceTranscode : true, auto, noCap, remembered, skipMemory });
         }
       }
       player.playSessionId = info.PlaySessionId;
@@ -14641,6 +14648,7 @@
       player.source = source;
       player.liveStreamId = source.LiveStreamId || null;
       player.forceTranscode = forceTranscode;
+      player.remembered = remembered;
       player.audioIndex = audioIndex ?? source.DefaultAudioStreamIndex ?? null;
       player.subtitleIndex = subtitleIndex ?? source.DefaultSubtitleStreamIndex ?? -1;
       syncCc();
@@ -14822,6 +14830,24 @@
   const recentConvertFails = () => { try { return JSON.parse(store.get(CONVERT_FAILS) || '[]').filter((t) => Date.now() - t < 6 * 3600000); } catch { return []; } };
   const serverConvertsBadly = () => recentConvertFails().length >= 2;
   function noteConvertFailure() { store.set(CONVERT_FAILS, JSON.stringify([...recentConvertFails(), Date.now()].slice(-5))); }
+  // The other way round: some devices can't start some files played as they are (the player waits, nothing plays, then the server
+  // converts it), and the next episode of that show is the same kind of file. Remembered for a week: that title and that show
+  // convert straight away on this device, and after two files that never started, everything does for 3 days.
+  const ASIS_FAILS = 'ef.asIsFails';
+  const asIsFails = () => { try { return JSON.parse(store.get(ASIS_FAILS) || '[]').filter((f) => f && Date.now() - f.t < 7 * 86400000); } catch { return []; } };
+  const deviceConvertsAll = (list = asIsFails()) => { const t = list.filter((f) => f.timeout); return t.length >= 2 && Date.now() - t[t.length - 1].t < 3 * 86400000; };
+  function noteAsIsFailure(item, error) {
+    const before = deviceConvertsAll();
+    store.set(ASIS_FAILS, JSON.stringify([...asIsFails(), { t: Date.now(), id: item.Id, series: item.SeriesId || '', timeout: /StartTimeout/.test(error) }].slice(-20)));
+    if (!before && deviceConvertsAll()) appLog.add('warn', "Videos played as they are didn't start on this device twice: for the next 3 days Aurora has the server convert videos here straight away");
+  }
+  function forgetAsIsFailure(item) { store.set(ASIS_FAILS, JSON.stringify(asIsFails().filter((f) => f.id !== item.Id && !(item.SeriesId && f.series === item.SeriesId)))); }
+  function convertFirst(item) { // why to convert it straight away: 'title', 'show', 'device', or '' to play it as it is
+    const list = asIsFails();
+    if (list.some((f) => f.id === item.Id)) return 'title';
+    if (item.SeriesId && list.some((f) => f.series === item.SeriesId)) return 'show';
+    return deviceConvertsAll(list) && !serverConvertsBadly() ? 'device' : '';
+  }
   function playAsIs(item) {
     const mode = asIsMode();
     if (mode === 'off') return false;
@@ -14869,7 +14895,7 @@
       // If Emby's conversion never starts, hand back at once (no "press OK" screen) so Aurora can try playing the file as it is.
       canFallback: player.playMethod === 'Transcode' && !player.noCap && !forceTranscode && autoQuality() && (player.bitrate || 0) < (qualityCap() || QUALITY_OPTIONS[0].bitrate),
     };
-    vodSession = { item: full, next, forceTranscode, startMs: spec.startMs, playMethod: player.playMethod, bitrate: player.bitrate, noCap: !!player.noCap, asIs: !!player.asIs };
+    vodSession = { item: full, next, forceTranscode, startMs: spec.startMs, playMethod: player.playMethod, bitrate: player.bitrate, noCap: !!player.noCap, asIs: !!player.asIs, remembered: player.remembered || '' };
     // The native screen reports to Emby from here on.
     player.item = null;
     player.playSessionId = null;
@@ -14918,7 +14944,7 @@
       return;
     }
     appLog.add('info', 'Aurora player closed: ' + (!r ? 'no answer from the player screen (it closed or crashed at once)'
-      : r.error ? `${r.error} (${r.ready ? 'played, then stopped' : 'never started'})` : r.ready ? `played ${Math.round((r.watchedMs || 0) / 1000)} s` : 'never started'));
+      : r.error ? `${r.error} (${r.ready ? 'played, then stopped' : 'never started'}${r.note ? '; ' + String(r.note).slice(0, 160) : ''})` : r.ready ? `played ${Math.round((r.watchedMs || 0) / 1000)} s` : 'never started'));
     const s = vodSession;
     vodSession = null;
     r = r || {};
@@ -14937,6 +14963,7 @@
     if (r.error) appLog.add('warn', `Aurora player: ${s.item.Name} stopped (${r.error}, ${s.playMethod}, at ${Math.round((r.positionMs || 0) / 1000)}s of ${Math.round((r.durationMs || 0) / 1000)}s)`);
     // The device couldn't play the file as it is: ask Emby to convert it, from the same spot.
     if (r.error?.startsWith('unplayable') && !s.forceTranscode) {
+      if (!r.ready) noteAsIsFailure(s.item, r.error); // next time (and the rest of the show) it converts straight away
       toast('Converting this video so it plays on this device…');
       const pos = r.ready ? r.positionMs : s.startMs;
       playItem(s.item, { startTicks: Math.round(pos * 10000), forceTranscode: true, auto: true });
@@ -14946,6 +14973,13 @@
     if (!r.ready && s?.playMethod === 'Transcode' && /^failed/.test(r.error || '')) {
       noteConvertFailure();
       if (recentConvertFails().length === 2) appLog.add('warn', 'The server could not start converting videos twice: Aurora will now play videos as they are on this device for a while');
+      // It was converted only because playing it as it is had failed here before: forget that and try it as it is once more.
+      if (s.remembered) {
+        forgetAsIsFailure(s.item);
+        toast('Trying another way to play this…');
+        playItem(s.item, { startTicks: Math.round((s.startMs || 0) * 10000), auto: true, skipMemory: true });
+        return;
+      }
     }
     // Emby's own conversion failed before anything played (it refused, or its converter broke): try once more without
     // the measured quality limit, which lets a file the device can play as it is play directly instead of converting.

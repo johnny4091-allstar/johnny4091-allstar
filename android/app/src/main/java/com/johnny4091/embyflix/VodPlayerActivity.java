@@ -25,14 +25,19 @@ import android.widget.TextView;
 
 import androidx.annotation.OptIn;
 import androidx.media3.common.C;
+import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.TrackSelectionParameters;
+import androidx.media3.common.Tracks;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultDataSource;
+import androidx.media3.datasource.DataSource;
+import androidx.media3.datasource.DataSpec;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.TransferListener;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -50,6 +55,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Full-screen player for Emby movies and episodes. ExoPlayer plays most files as they are (MKV, MP4, HEVC,
@@ -106,6 +112,9 @@ public class VodPlayerActivity extends Activity {
     private String error;
     /** The page can try another way if this one never starts (see canFallback in the spec); then we leave by ourselves. */
     private boolean canFallback, autoFallback;
+    /** What arrived before a video that never started was given up on (bytes, the tracks it found), for the app log. */
+    private final AtomicLong bytesIn = new AtomicLong();
+    private String note;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -174,7 +183,13 @@ public class VodPlayerActivity extends Activity {
                 .setUserAgent("Aurora (Android)")
                 .setAllowCrossProtocolRedirects(true)
                 .setConnectTimeoutMs(15000)
-                .setReadTimeoutMs(20000);
+                .setReadTimeoutMs(20000)
+                .setTransferListener(new TransferListener() {
+                    @Override public void onTransferInitializing(DataSource source, DataSpec dataSpec, boolean isNetwork) { }
+                    @Override public void onTransferStart(DataSource source, DataSpec dataSpec, boolean isNetwork) { }
+                    @Override public void onBytesTransferred(DataSource source, DataSpec dataSpec, boolean isNetwork, int bytes) { bytesIn.addAndGet(bytes); }
+                    @Override public void onTransferEnd(DataSource source, DataSpec dataSpec, boolean isNetwork) { }
+                });
         // Start quickly, then build up a deep buffer so a slow moment on the internet doesn't stop the film.
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
                 .setBufferDurationsMs(30000, 180000, 2500, 5000)
@@ -406,9 +421,12 @@ public class VodPlayerActivity extends Activity {
                     loader.setMessage((waited > 20 ? "Still waiting for the server…" : converting ? "The server is getting this video ready…" : "Starting…") + "  " + waited + " s"
                             + (retries > 0 ? "  ·  try " + (retries + 1) : ""));
                 }
-                if (waitedMs > Math.max(40000L, stallMs)) {
+                // A file played as it is gets less time than a conversion (which can take a while to begin): when it hasn't started in
+                // 25 seconds it isn't going to, and the page has the server convert it (and remembers that for this device).
+                boolean asIs = !"Transcode".equals(playMethod);
+                if (waitedMs > (asIs ? (stallMs > 30000 ? stallMs : 25000L) : Math.max(40000L, stallMs))) {
                     loadingSince = 0;
-                    if (!"Transcode".equals(playMethod)) { error = "unplayable:StartTimeout"; close(false); return; }
+                    if (asIs) { note = startNote(waitedMs); error = "unplayable:StartTimeout"; close(false); return; }
                     if (retries < START_RETRIES) {
                         retries++;
                         resumeMs = Math.max(0, player.getCurrentPosition());
@@ -650,7 +668,33 @@ public class VodPlayerActivity extends Activity {
         if (loader == null) return;
         loader.show(midPlay ? "Buffering\u2026" : "Starting\u2026", "Transcode".equals(playMethod)
                 ? "Your server is converting this video for your device. That can take a moment."
-                : "Slow internet or a busy server. In Settings \u2192 Playback, Streaming quality \u2192 Auto lets Aurora lower the quality for you.");
+                : midPlay ? "Slow internet or a busy server. In Settings \u2192 Playback, Streaming quality \u2192 Auto lets Aurora lower the quality for you."
+                : "Getting the video from your server. If it doesn't start, Aurora has the server convert it for this device.");
+    }
+
+    /** Why a video played as it is never started, in a few words: how much arrived, and the picture and sound it found. */
+    private String startNote(long waitedMs) {
+        StringBuilder s = new StringBuilder();
+        long b = bytesIn.get();
+        s.append(b < 1000000 ? (b / 1000) + " KB" : String.format(java.util.Locale.US, "%.1f MB", b / 1e6)).append(" arrived in ").append(waitedMs / 1000).append(" s");
+        StringBuilder t = new StringBuilder();
+        try {
+            for (Tracks.Group g : player.getCurrentTracks().getGroups()) {
+                String kind = g.getType() == C.TRACK_TYPE_VIDEO ? "picture" : g.getType() == C.TRACK_TYPE_AUDIO ? "sound" : null;
+                if (kind == null) continue;
+                for (int i = 0; i < g.length; i++) {
+                    if (!g.isTrackSelected(i)) continue;
+                    Format f = g.getTrackFormat(i);
+                    t.append(t.length() > 0 ? ", " : "").append(kind).append(' ')
+                            .append(f.sampleMimeType == null ? "?" : f.sampleMimeType.replaceFirst("^(video|audio)/", ""));
+                    if (f.width > 0) t.append(' ').append(f.width).append('x').append(f.height);
+                    if (f.channelCount > 0) t.append(' ').append(f.channelCount).append(" ch");
+                    if (!g.isTrackSupported(i)) t.append(" (not supported here)");
+                }
+            }
+        } catch (Exception ignored) { }
+        s.append(t.length() > 0 ? "; " + t : b > 0 ? "; the player never found the picture and sound in it" : "; the server sent nothing");
+        return s.toString();
     }
 
     private void retryNow() {
@@ -757,6 +801,7 @@ public class VodPlayerActivity extends Activity {
                     .put("watchedMs", playingSince == 0 ? 0 : System.currentTimeMillis() - playingSince);
             if (error != null) result.put("error", error);
             if (autoFallback) result.put("autoFallback", true);
+            if (note != null) result.put("note", note);
             setResult(RESULT_OK, new Intent().putExtra(RESULT_JSON, result.toString()));
         } catch (Exception ignored) {
             setResult(RESULT_OK);
