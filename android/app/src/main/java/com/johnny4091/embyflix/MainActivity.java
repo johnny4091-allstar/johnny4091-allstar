@@ -1276,6 +1276,23 @@ public class MainActivity extends Activity {
             return Codecs.describe();
         }
 
+        /** The Santa Tracker: NORAD's site full screen in a window of its own, apart from the app (see WebPageActivity). Only that site. */
+        @JavascriptInterface
+        public boolean openWebPage(String url) {
+            final Uri u;
+            try { u = Uri.parse(url); } catch (RuntimeException e) { return false; }
+            if (!WebPageActivity.allowed(u)) return false;
+            runOnUiThread(() -> {
+                if (preview != null) preview.release(); // the Live TV guide's small picture
+                try {
+                    startActivity(new Intent(MainActivity.this, WebPageActivity.class).putExtra(WebPageActivity.EXTRA_URL, u.toString()));
+                } catch (RuntimeException e) {
+                    pageLog("The Santa Tracker could not be opened: " + e);
+                }
+            });
+            return true;
+        }
+
         /** Opens a YouTube video in the YouTube app. Returns false if there isn't one (the page then plays it itself). */
         @JavascriptInterface
         public boolean openYouTube(String videoId) {

@@ -1186,6 +1186,7 @@
 
     $$('[data-route]').forEach((a) => a.classList.toggle('active', a.dataset.route === name));
     paintMaintNav();
+    paintSantaTab();
     window.scrollTo(0, 0);
     const page = $('#page');
     page.innerHTML = '';
@@ -1223,9 +1224,90 @@
       case 'stats': return renderStats(page, isCurrent);
       case 'requests': if (state.noRequests) { location.hash = '#/home'; return; } return renderRequests(page, isCurrent, params.get('tab') || 'discover');
       case 'admin': return renderAdmin(page, params.get('tab') || 'overview', isCurrent);
+      case 'santa': return renderSanta(page);
       default: return renderHome(page, isCurrent);
     }
   }
+
+  // ---------- Santa Tracker (December) ----------
+  // A tab from December 1 to 26 that opens NORAD's official tracker (noradsanta.org). The website (and the Windows app) show it in the
+  // page. The Android apps open it full screen in a window of its own with no bridge to the app (a site in one of Aurora's own screens
+  // could reach the device through it); the iPhone opens it in Safari. Admin → Playback can switch the tab off for everyone.
+  function santaUrl() { return 'https://www.noradsanta.org/map'; }
+  function santaOn() { const d = new Date(); return d.getMonth() === 11 && d.getDate() <= 26 && playbackCfg.santa !== 'off'; }
+  function paintSantaTab() {
+    let on = false;
+    try { on = santaOn(); } catch { /* not ready yet */ }
+    $$('[data-route="santa"]').forEach((a) => a.classList.toggle('hidden', !on));
+  }
+  // What the line under the title says: a countdown, then Christmas Eve (on into the small hours), then Merry Christmas.
+  function santaLine(d = new Date()) {
+    const day = d.getDate();
+    if (day < 24) { const n = 24 - day; return { text: `${n} ${n === 1 ? 'day' : 'days'} until Christmas Eve`, live: false }; }
+    if (day === 24) return { text: "It's Christmas Eve: Santa is on his way", live: true };
+    if (day === 25 && d.getHours() < 6) return { text: 'Santa is still delivering presents', live: true };
+    return { text: 'Merry Christmas! Santa made it home', live: false };
+  }
+  // Shown where the map would be when the tracker opens in its own window (Android) or in Safari (iPhone).
+  function santaArt() {
+    return `<svg viewBox="0 0 800 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs>
+    <radialGradient id="sk-sky" cx="50%" cy="0%" r="90%"><stop offset="0" stop-color="#16245e"/><stop offset="1" stop-color="#050a1f"/></radialGradient>
+    <radialGradient id="sk-globe" cx="38%" cy="30%" r="75%"><stop offset="0" stop-color="#1f5a8c"/><stop offset=".6" stop-color="#0f2f5c"/><stop offset="1" stop-color="#081a3a"/></radialGradient>
+    <linearGradient id="sk-rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2ad4d0"/><stop offset="1" stop-color="#7a5cff"/></linearGradient>
+    <clipPath id="sk-gc"><circle cx="400" cy="470" r="330"/></clipPath></defs>
+    <rect width="800" height="400" fill="url(#sk-sky)"/>
+    <g fill="#fff" opacity=".8"><circle cx="60" cy="40" r="1.4"/><circle cx="140" cy="90" r="1"/><circle cx="230" cy="30" r="1.6"/><circle cx="330" cy="70" r="1"/><circle cx="520" cy="38" r="1.3"/><circle cx="610" cy="96" r="1"/><circle cx="700" cy="50" r="1.6"/><circle cx="760" cy="120" r="1"/><circle cx="40" cy="150" r="1"/><circle cx="460" cy="22" r="1"/></g>
+    <path d="M690 58a26 26 0 1 0 20 44a22 22 0 1 1-20-44z" fill="#ffe9a8" opacity=".9"/>
+    <circle cx="400" cy="470" r="336" fill="none" stroke="url(#sk-rim)" stroke-width="3" opacity=".7"/>
+    <circle cx="400" cy="470" r="330" fill="url(#sk-globe)"/>
+    <g clip-path="url(#sk-gc)" fill="none" stroke="#5aa8e6" stroke-opacity=".22" stroke-width="1.2"><ellipse cx="400" cy="470" rx="330" ry="120"/><ellipse cx="400" cy="470" rx="330" ry="230"/><ellipse cx="400" cy="470" rx="120" ry="330"/><ellipse cx="400" cy="470" rx="240" ry="330"/><line x1="400" y1="140" x2="400" y2="800"/></g>
+    <g clip-path="url(#sk-gc)" fill="#2b6e5a" opacity=".85"><path d="M170 300c30-30 80-38 120-22 18 8 22 30 6 40-30 18-40 46-74 50-30 4-66-36-52-68z"/><path d="M450 230c40-16 110-12 150 10 22 12 10 36-14 40-40 6-62 30-104 26-34-4-62-56-32-76z"/><path d="M330 360c26-12 60-6 72 16 10 18-8 40-32 40-30 0-58-38-40-56z"/></g>
+    <path d="M400 142 C470 150 560 200 600 270" fill="none" stroke="#ffd479" stroke-width="2.4" stroke-dasharray="2 9" stroke-linecap="round"/>
+    <path d="M400 142 C330 150 250 190 215 250" fill="none" stroke="#ffd479" stroke-width="2.4" stroke-opacity=".35" stroke-dasharray="2 9" stroke-linecap="round"/>
+    <circle cx="400" cy="142" r="5" fill="#fff"/><circle cx="600" cy="270" r="16" fill="#ff5a6e" opacity=".25"/><circle cx="600" cy="270" r="7" fill="#ff5a6e" stroke="#fff" stroke-width="2"/>
+    <g font-family="Inter,sans-serif" font-size="13" fill="#dfe6ff"><text x="412" y="138">North Pole</text><text x="616" y="268" font-weight="600" fill="#fff">Santa</text></g></svg>`;
+  }
+  function renderSanta(page) {
+    if (!santaOn()) { location.replace('#/home'); return; }
+    const url = santaUrl(), line = santaLine();
+    // The Android apps open their own full-screen window; anywhere else without a bridge (the website, Windows) shows it in the page.
+    const native = !!nativeApp?.openWebPage, inPage = !nativeApp && !window.AuroraIOS;
+    page.innerHTML = `<section class="page-pad santa">
+      <div class="santa-hero">
+        <div>
+          <h1>Santa Tracker</h1>
+          <div class="santa-from">Live from NORAD Tracks Santa</div>
+          <div class="santa-chip${line.live ? ' live' : ''}"><i></i>${esc(line.text)}</div>
+        </div>
+        <div class="santa-btns">
+          ${native ? '<button class="btn btn-red" data-act="track">Track Santa live</button>' : `<a class="btn btn-red" data-act="track" href="${esc(url)}" target="_blank" rel="noopener">Track Santa live</a>`}
+          ${inPage ? '<button class="btn btn-gray" data-act="full">Full screen</button>' : ''}
+        </div>
+      </div>
+      ${inPage
+    ? `<div class="santa-map"><iframe src="${esc(url)}" title="NORAD Tracks Santa" allow="fullscreen; autoplay" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-presentation"></iframe></div>
+      <p class="santa-note">The map, Santa's position and his next stop come straight from NORAD Tracks Santa (noradsanta.org).</p>`
+    : `<button class="santa-art" data-act="art" tabindex="-1" aria-label="Track Santa live">${santaArt()}</button>
+      <p class="santa-note">Opens NORAD's official tracker${window.AuroraIOS ? ' in Safari' : native ? ' full screen. Press Back to come back to Aurora' : ''}. On Christmas Eve Santa moves across the map by himself.</p>`}
+    </section>`;
+    const track = $('[data-act="track"]', page);
+    if (native) {
+      const go = () => {
+        radioPause(); // NORAD's page has its own music
+        if (!nativeApp.openWebPage(url)) toast("The Santa Tracker couldn't be opened.");
+      };
+      track.addEventListener('click', go);
+      $('[data-act="art"]', page)?.addEventListener('click', go);
+    } else {
+      $('[data-act="art"]', page)?.addEventListener('click', () => track.click());
+    }
+    $('[data-act="full"]', page)?.addEventListener('click', () => {
+      const box = $('.santa-map', page);
+      Promise.resolve(box?.requestFullscreen?.()).catch(() => window.open(url, '_blank', 'noopener'));
+    });
+    autoFocus(track);
+  }
+
 
   // ---------- Hero ----------
   // The featured banner at the top of Home, Movies and TV Shows: a few random titles shown one at a time, with
@@ -6392,6 +6474,7 @@
       playbackCfg = pb && typeof pb === 'object' ? pb : {};
       store.set('ef.playbackCfg', JSON.stringify(playbackCfg));
       try { window.AuroraSeasonal?.apply(); } catch { /* plain logo */ }
+      paintSantaTab();
     } catch { /* keep what's known */ }
     syncAppLock();
   }
@@ -13253,6 +13336,8 @@
           [['', 'On'], ['off', 'Off']], cfg.downloads || '')}
         ${sel('seasonal', 'Seasonal logo', "Holiday decorations on the Aurora logo (top bar, sign-in and the opening screen). 'Customer's choice' follows the calendar and lets each customer turn it off in Settings. Pick a holiday to show that look to everyone now, or Off to switch it off for all customers.",
           [['', "Customer's choice (by the date)"], ['off', 'Off for everyone'], ...Object.entries(window.AuroraSeasonal?.NAMES || {}).map(([k, v]) => [k, 'Show ' + v + ' for everyone'])], cfg.seasonal || '')}
+        ${sel('santa', 'Santa Tracker tab', "A tab at the top from December 1 to 26 that opens NORAD's official Santa tracker (noradsanta.org): on Christmas Eve Santa moves across its map by himself. Off hides the tab for everyone.",
+          [['', 'December 1 to 26 (automatic)'], ['off', 'Off for everyone']], cfg.santa || '')}
         ${sel('player', 'Video player', "Aurora player plays most files as they are with no converting (smoothest). Basic is the older player; use it for everyone only if the Aurora player has a problem.",
           [['', "Customer's choice"], ['aurora', 'Aurora player (smoothest)'], ['web', 'Basic']], cfg.player)}
         <div class="m-actions">
@@ -13319,7 +13404,7 @@
     };
     const pick = (id) => $(`[data-pb="${id}"]`, body).value;
     $('[data-save]', body).addEventListener('click', () => {
-      const value = { liveBuffer: pick('liveBuffer'), maxQuality: Number(pick('maxQuality')) || 0, stallSeconds: Number(pick('stallSeconds')) || 0, appLock: pick('appLock'), player: pick('player'), asIs: pick('asIs'), rtScores: pick('rtScores'), downloads: pick('downloads'), seasonal: pick('seasonal'), liveVia: pick('liveVia'), t: Date.now() };
+      const value = { liveBuffer: pick('liveBuffer'), maxQuality: Number(pick('maxQuality')) || 0, stallSeconds: Number(pick('stallSeconds')) || 0, appLock: pick('appLock'), player: pick('player'), asIs: pick('asIs'), rtScores: pick('rtScores'), downloads: pick('downloads'), seasonal: pick('seasonal'), santa: pick('santa'), liveVia: pick('liveVia'), t: Date.now() };
       save(value, 'Playback settings saved.');
     });
     $('[data-reset]', body).addEventListener('click', () => save(null, 'Customers choose again.'));

@@ -3281,3 +3281,30 @@ html.kbd-nav .tm-guide .tm-group:focus small { color: rgba(4, 16, 31, .78) !impo
 
 /* Whose limit converted a file (Admin → Usage) */
 .limit-split { margin: 0 0 .6rem .2rem; padding: .3rem 0 .3rem .8rem; border-left: 2px solid var(--accent, #2ad4d0); display: grid; gap: .55rem; font-size: .92rem; }
+
+/* Santa Tracker (December 1 to 26): the tab, and its page with NORAD's tracker */
+.nav-links a.santa-tab { display: inline-flex; align-items: center; gap: .45rem; color: #fff; background: rgba(255, 90, 110, .12); box-shadow: inset 0 0 0 1px rgba(255, 90, 110, .45); }
+.nav-links a.santa-tab.active { background: var(--accent-grad); color: #fff; box-shadow: 0 6px 18px rgba(79, 123, 255, .35); }
+.santa-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: #ff5a6e; box-shadow: 0 0 0 3px rgba(255, 90, 110, .25); }
+.santa-tab.active .santa-dot { background: #fff; box-shadow: 0 0 0 3px rgba(255, 255, 255, .3); }
+.mobile-tabs a.santa-tab .santa-dot { width: 6px; height: 6px; margin-right: .3rem; vertical-align: 1px; box-shadow: none; }
+.mobile-tabs a.santa-tab.active { background: var(--accent-grad); color: #fff; }
+.santa .santa-hero { margin-top: .4rem; }
+.santa-hero { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem 1.5rem; margin-bottom: 1.1rem; }
+.santa-hero h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); line-height: 1.05; margin: 0; }
+.santa-from { color: #aeb7da; margin-top: .35rem; }
+.santa-chip { display: inline-flex; align-items: center; gap: .55rem; margin-top: .9rem; padding: .45rem .95rem; border-radius: 999px; background: rgba(255, 90, 110, .14); color: #ffd0d6; font-weight: 600; font-size: .92rem; }
+.santa-chip i { width: 8px; height: 8px; border-radius: 50%; background: #ff5a6e; }
+.santa-chip.live i { animation: santaPulse 1.6s ease-in-out infinite; }
+@keyframes santaPulse { 50% { opacity: .35; } }
+.santa-btns { display: flex; flex-wrap: wrap; gap: .6rem; }
+.santa-btns .btn { text-decoration: none; }
+.santa-map, .santa-art { display: block; width: 100%; position: relative; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); background: #071033; }
+.santa-map { height: clamp(320px, calc(100vh - 250px), 860px); }
+.santa-map iframe { display: block; width: 100%; height: 100%; border: 0; }
+.santa-map:fullscreen { border-radius: 0; border: 0; height: 100%; }
+.santa-art { height: clamp(220px, 46vh, 560px); padding: 0; cursor: pointer; }
+.santa-art svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.santa-note { color: #8a94bd; font-size: .88rem; margin: .7rem 0 0; }
+@media (max-width: 700px) { .santa-art { height: auto; aspect-ratio: 16 / 10; } }
+@media (prefers-reduced-motion: reduce) { .santa-chip.live i { animation: none; } }
