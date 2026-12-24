@@ -1240,6 +1240,47 @@
     try { on = santaOn(); } catch { /* not ready yet */ }
     $$('[data-route="santa"]').forEach((a) => a.classList.toggle('hidden', !on));
   }
+  // The top bar has to fit (in December the Santa tab makes it one tab longer, and a Fire TV lays the app out only 960 wide).
+  // Step by step it gets more compact until nothing runs under the bell and the profile picture: Santa without "Tracker", then
+  // tighter tabs, then the tabs scroll inside the bar. Checked again when the window, the tabs shown or the fonts change.
+  function fitNav() {
+    const bar = document.getElementById('nav'), links = bar?.querySelector('.nav-links'), right = bar?.querySelector('.nav-right');
+    if (!links || !right) return;
+    const steps = ['fit-1', 'fit-2', 'fit-3'];
+    bar.classList.remove(...steps, 'more-right');
+    if (document.documentElement.classList.contains('menu-side') || !links.getClientRects().length || !right.getBoundingClientRect().width) return;
+    const over = () => {
+      const shown = [...links.children].filter((a) => !a.classList.contains('hidden'));
+      const last = shown[shown.length - 1];
+      return !!last && last.getBoundingClientRect().right > right.getBoundingClientRect().left - 6;
+    };
+    for (const step of steps) {
+      if (!over()) return;
+      bar.classList.add(step);
+    }
+    navMoreRight();
+  }
+  // Tabs scrolling inside the bar: a fade at the right edge says there are more, until the end is reached.
+  function navMoreRight() {
+    const bar = document.getElementById('nav'), links = bar?.querySelector('.nav-links');
+    if (!links) return;
+    bar.classList.toggle('more-right', bar.classList.contains('fit-3') && links.scrollLeft + links.clientWidth < links.scrollWidth - 2);
+  }
+  let fitQueued = false;
+  function queueFitNav() {
+    if (fitQueued) return;
+    fitQueued = true;
+    requestAnimationFrame(() => { fitQueued = false; fitNav(); });
+  }
+  window.addEventListener('resize', queueFitNav);
+  try {
+    const watch = new MutationObserver(queueFitNav);
+    watch.observe(document.querySelector('#nav .nav-links'), { subtree: true, attributes: true, attributeFilter: ['class'] });
+    watch.observe(document.getElementById('main'), { attributes: true, attributeFilter: ['class'] });
+    watch.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    document.querySelector('#nav .nav-links').addEventListener('scroll', navMoreRight, { passive: true });
+  } catch { /* no top bar */ }
+  document.fonts?.ready?.then(queueFitNav).catch(() => { /* fonts never mind */ });
   // What the line under the title says: a countdown, then Christmas Eve (on into the small hours), then Merry Christmas.
   function santaLine(d = new Date()) {
     const day = d.getDate();
@@ -6850,6 +6891,7 @@
     mylist: '<path d="m12 21-1.5-1.3C5.4 15.1 2 12 2 8.2 2 5.1 4.4 3 7.2 3c1.9 0 3.8 1 4.8 2.6C13 4 14.900 3 16.800 3 19.600 3 22 5.100 22 8.200c0 3.800-3.400 6.900-8.500 11.500L12 21Z"/>',
     livetv: '<path d="M9 3 12 6l3-3 1 1-3 3h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h6L8 4l1-1Zm-4 6v10h14V9H5Z"/>',
     requests: '<path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6V5Z"/>',
+    santa: '<path d="m12 2 2.9 6.6 7.1.6-5.4 4.7 1.6 7L12 17.3 5.8 20.9l1.6-7L2 9.2l7.1-.6L12 2Z"/>',
   };
   applyTheme();
   function decorateNav() {

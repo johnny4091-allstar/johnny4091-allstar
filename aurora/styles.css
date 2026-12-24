@@ -3307,4 +3307,14 @@ html.kbd-nav .tm-guide .tm-group:focus small { color: rgba(4, 16, 31, .78) !impo
 .santa-art svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .santa-note { color: #8a94bd; font-size: .88rem; margin: .7rem 0 0; }
 @media (max-width: 700px) { .santa-art { height: auto; aspect-ratio: 16 / 10; } }
+/* A crowded top bar (see fitNav in app.js): Santa without "Tracker", then tighter tabs, then the tabs scroll inside the bar. */
+#nav.fit-1 .santa-more { display: none; }
+#nav.fit-2 .nav-links { gap: 0; }
+#nav.fit-2 .nav-links a { padding-left: .5rem; padding-right: .5rem; }
+#nav.fit-2 .santa-dot { display: none; }
+#nav.fit-2 .nav-pill .logo { margin-right: .3rem; }
+#nav.fit-3 .nav-pill { min-width: 0; }
+#nav.fit-3 .nav-links { min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 6px 4px; margin: -6px 0; }
+#nav.fit-3 .nav-links::-webkit-scrollbar { display: none; }
+#nav.more-right .nav-links { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
 @media (prefers-reduced-motion: reduce) { .santa-chip.live i { animation: none; } }
