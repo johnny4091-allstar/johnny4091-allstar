@@ -84,6 +84,8 @@ public class MainActivity extends Activity {
     }
     /** The small live picture in the Live TV guide (null until the guide asks for one). */
     private LivePreview preview;
+    /** NORAD's live Santa map in the box on the Santa Tracker page (see WebOverlay). */
+    private WebOverlay overlay;
     private View customView;
     private WebChromeClient.CustomViewCallback customViewCallback;
     private boolean playerMode;
@@ -501,6 +503,7 @@ public class MainActivity extends Activity {
 
     private void restartWebView(WebView gone) {
         if (gone != webView || isFinishing() || isDestroyed()) return;
+        if (overlay != null) overlay.release(); // the page is starting again: the Santa map's box goes with it
         // A page that dies as soon as it loads would otherwise restart for ever: after 3 in a minute, give up.
         long nowMs = SystemClock.elapsedRealtime();
         while (!restarts.isEmpty() && nowMs - restarts.peekFirst() > 60_000) restarts.pollFirst();
@@ -652,6 +655,7 @@ public class MainActivity extends Activity {
         super.onPause();
         resumed = false;
         stopPreview(); // the guide's small picture and its provider connection don't carry on in the background
+        if (overlay != null) overlay.pause();
         // Save the playback position before the WebView stops running the page.
         webView.evaluateJavascript("window.auroraPause && window.auroraPause()", null);
         webView.onPause();
@@ -691,6 +695,7 @@ public class MainActivity extends Activity {
         resumed = true;
         listenToRadio();
         webView.onResume();
+        if (overlay != null) overlay.resume();
         webView.evaluateJavascript("window.auroraRadioSync && window.auroraRadioSync()", null);
         webView.evaluateJavascript("window.auroraPreviewEvent && window.auroraPreviewEvent('resumed')", null);
         // Opened from a reminder notification: the page picks the target up (it also looks when it comes to the front).
@@ -1274,6 +1279,44 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String getCodecs() {
             return Codecs.describe();
+        }
+
+        /**
+         * NORAD's live Santa map in the box on the Santa Tracker page, drawn over the page at the box's place (x, y, w, h in page
+         * pixels; viewW is the page's width). Only NORAD's site. The page moves it, hides it under a menu, and stops it when it leaves.
+         */
+        @JavascriptInterface
+        public boolean webOverlayStart(String url, double x, double y, double w, double h, double viewW) {
+            final Uri u;
+            try { u = Uri.parse(url); } catch (RuntimeException e) { return false; }
+            if (!WebPageActivity.allowed(u)) return false;
+            runOnUiThread(() -> {
+                if (inPlayer || !resumed) return;
+                if (overlay == null) overlay = new WebOverlay(MainActivity.this, root,
+                        () -> webView.evaluateJavascript("window.auroraSantaEvent && window.auroraSantaEvent('gone')", null));
+                int[] r = previewRect(x, y, w, h, viewW);
+                overlay.start(u.toString(), r[0], r[1], r[2], r[3]);
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public void webOverlayMove(double x, double y, double w, double h, double viewW) {
+            runOnUiThread(() -> {
+                if (overlay == null) return;
+                int[] r = previewRect(x, y, w, h, viewW);
+                overlay.move(r[0], r[1], r[2], r[3]);
+            });
+        }
+
+        @JavascriptInterface
+        public void webOverlayVisible(boolean on) {
+            runOnUiThread(() -> { if (overlay != null) overlay.setVisible(on); });
+        }
+
+        @JavascriptInterface
+        public void webOverlayStop() {
+            runOnUiThread(() -> { if (overlay != null) overlay.release(); });
         }
 
         /** The Santa Tracker: NORAD's site full screen in a window of its own, apart from the app (see WebPageActivity). Only that site. */

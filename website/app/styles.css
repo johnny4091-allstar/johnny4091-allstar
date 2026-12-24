@@ -3303,8 +3303,15 @@ html.kbd-nav .tm-guide .tm-group:focus small { color: rgba(4, 16, 31, .78) !impo
 .santa-map { height: clamp(320px, calc(100vh - 250px), 860px); }
 .santa-map iframe { display: block; width: 100%; height: 100%; border: 0; }
 .santa-map:fullscreen { border-radius: 0; border: 0; height: 100%; }
+.santa-box { display: grid; place-items: center; }
+.santa-wait { color: #aeb7da; font-size: .95rem; padding: 1rem; text-align: center; max-width: 36rem; }
+.page-pad.santa.boxed { padding-bottom: .5rem; }
+.santa.boxed .santa-note { margin-top: .5rem; }
 .santa-art { height: clamp(220px, 46vh, 560px); padding: 0; cursor: pointer; }
-.santa-art svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.santa-art > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.santa-open { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: .6rem; padding: .85rem 1.5rem; border-radius: 999px; background: rgba(6, 10, 26, .8); color: #fff; font: 700 1.05rem/1 var(--font-h, inherit); white-space: nowrap; box-shadow: 0 0 0 1px rgba(255, 255, 255, .28), 0 10px 30px rgba(0, 0, 0, .5); }
+.santa-open svg { width: 22px; height: 22px; flex: none; }
+.santa-art:hover .santa-open { background: rgba(79, 123, 255, .9); }
 .santa-note { color: #8a94bd; font-size: .88rem; margin: .7rem 0 0; }
 @media (max-width: 700px) { .santa-art { height: auto; aspect-ratio: 16 / 10; } }
 /* A crowded top bar (see fitNav in app.js): Santa without "Tracker", then tighter tabs, then the tabs scroll inside the bar. */

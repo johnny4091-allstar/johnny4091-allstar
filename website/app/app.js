@@ -1171,6 +1171,7 @@
     try { const d = document.getElementById('nav-date'); if (d) d.textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }); } catch { /* no date */ }
     if (!state.userId) return;
     nativeApp?.previewStop?.(); // the Live TV guide's small picture (and its provider connection) never outlives its page
+    nativeApp?.webOverlayStop?.(); // nor does the Santa Tracker's live map
     lastRouteAt = Date.now();
     const hash = location.hash.replace(/^#\/?/, '');
     const [path, query] = hash.split('?');
@@ -1308,12 +1309,17 @@
     <circle cx="400" cy="142" r="5" fill="#fff"/><circle cx="600" cy="270" r="16" fill="#ff5a6e" opacity=".25"/><circle cx="600" cy="270" r="7" fill="#ff5a6e" stroke="#fff" stroke-width="2"/>
     <g font-family="Inter,sans-serif" font-size="13" fill="#dfe6ff"><text x="412" y="138">North Pole</text><text x="616" y="268" font-weight="600" fill="#fff">Santa</text></g></svg>`;
   }
+  // NORAD's map page on its own (the map, Santa's last stop, next stop and gifts delivered; no cookie notice to answer).
+  // TVs get NORAD's lighter 3D, which weak sticks run more smoothly.
+  function santaMapUrl() { return 'https://www.noradsanta.org/assets/map/embed.html' + (nav.tv ? '?quality=low' : ''); }
+  // The live map is on the page with nothing to press: Santa moves across it by himself.
+  //  - Android phones, Android TV, Fire TV: Android draws it in the box, in a view of its own with no bridge to the app (WebOverlay).
+  //  - The website and Windows: in a frame. The iPhone has no safe way to show it on the page, so it opens it in Safari.
   function renderSanta(page) {
     if (!santaOn()) { location.replace('#/home'); return; }
-    const url = santaUrl(), line = santaLine();
-    // The Android apps open their own full-screen window; anywhere else without a bridge (the website, Windows) shows it in the page.
-    const native = !!nativeApp?.openWebPage, inPage = !nativeApp && !window.AuroraIOS;
-    page.innerHTML = `<section class="page-pad santa">
+    const line = santaLine(), map = santaMapUrl();
+    const boxed = !!nativeApp?.webOverlayStart, inPage = !nativeApp && !window.AuroraIOS, outside = !boxed && !inPage;
+    page.innerHTML = `<section class="page-pad santa${boxed ? ' boxed' : ''}">
       <div class="santa-hero">
         <div>
           <h1>Santa Tracker</h1>
@@ -1321,34 +1327,79 @@
           <div class="santa-chip${line.live ? ' live' : ''}"><i></i>${esc(line.text)}</div>
         </div>
         <div class="santa-btns">
-          ${native ? '<button class="btn btn-red" data-act="track">Track Santa live</button>' : `<a class="btn btn-red" data-act="track" href="${esc(url)}" target="_blank" rel="noopener">Track Santa live</a>`}
-          ${inPage ? '<button class="btn btn-gray" data-act="full">Full screen</button>' : ''}
+          ${outside ? `<a class="btn btn-red" data-act="track" href="${esc(santaUrl())}" target="_blank" rel="noopener">Track Santa live</a>` : '<button class="btn btn-gray" data-act="full">Full screen</button>'}
         </div>
       </div>
       ${inPage
-    ? `<div class="santa-map"><iframe src="${esc(url)}" title="NORAD Tracks Santa" allow="fullscreen; autoplay" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-presentation"></iframe></div>
-      <p class="santa-note">The map, Santa's position and his next stop come straight from NORAD Tracks Santa (noradsanta.org).</p>`
-    : `<button class="santa-art" data-act="art" tabindex="-1" aria-label="Track Santa live">${santaArt()}</button>
-      <p class="santa-note">Opens NORAD's official tracker${window.AuroraIOS ? ' in Safari' : native ? ' full screen. Press Back to come back to Aurora' : ''}. On Christmas Eve Santa moves across the map by himself.</p>`}
+    ? `<div class="santa-map"><iframe src="${esc(map)}" title="NORAD Tracks Santa" allow="fullscreen; autoplay" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-presentation"></iframe></div>`
+    : boxed ? '<div class="santa-map santa-box"><div class="santa-wait">Loading NORAD\'s live map…</div></div>'
+      : `<button class="santa-art" data-act="art" tabindex="-1" aria-label="Open the live map">${santaArt()}<span class="santa-open"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>Open the live map</span></button>`}
+      <p class="santa-note">${outside ? "NORAD's live map opens in Safari, with Santa moving across it by himself." : "Santa moves across the map by himself, live from NORAD Tracks Santa (noradsanta.org)."}</p>
     </section>`;
-    const track = $('[data-act="track"]', page);
-    if (native) {
-      const go = () => {
-        radioPause(); // NORAD's page has its own music
-        if (!nativeApp.openWebPage(url)) toast("The Santa Tracker couldn't be opened.");
-      };
-      track.addEventListener('click', go);
-      $('[data-act="art"]', page)?.addEventListener('click', go);
-    } else {
-      $('[data-act="art"]', page)?.addEventListener('click', () => track.click());
-    }
-    $('[data-act="full"]', page)?.addEventListener('click', () => {
+    const track = $('[data-act="track"]', page), full = $('[data-act="full"]', page);
+    $('[data-act="art"]', page)?.addEventListener('click', () => track?.click());
+    full?.addEventListener('click', () => {
+      if (boxed) { radioPause(); if (!nativeApp.openWebPage?.(map)) toast("The Santa Tracker couldn't be opened."); return; }
       const box = $('.santa-map', page);
-      Promise.resolve(box?.requestFullscreen?.()).catch(() => window.open(url, '_blank', 'noopener'));
+      Promise.resolve(box?.requestFullscreen?.()).catch(() => window.open(map, '_blank', 'noopener'));
     });
-    autoFocus(track);
+    autoFocus(track || full);
+    if (boxed) santaBox(page, map);
   }
-
+  // The Android apps: the box fills the screen down to the tab bar, and Android draws the live map over it. It follows the box, hides
+  // while a menu or sheet is open over it (nothing on the page can cover it), and goes when the page does (route() stops it).
+  function santaBox(page, map) {
+    const box = $('.santa-box', page), note = $('.santa-note', page);
+    let frame = 0, shown = true, started = false, gone = false;
+    const barTop = () => { const bar = $('.mobile-tabs'); return bar && getComputedStyle(bar).display !== 'none' ? bar.getBoundingClientRect().top : window.innerHeight; };
+    const fit = () => {
+      const top = box.getBoundingClientRect().top + window.scrollY;
+      box.style.height = Math.max(180, Math.min(barTop(), window.innerHeight) - top - (note.offsetHeight + 22)) + 'px';
+    };
+    const rect = () => { const r = box.getBoundingClientRect(); return [r.left, r.top, r.width, r.height, window.innerWidth]; };
+    const shouldShow = () => {
+      if (document.hidden || !$('#modal')?.classList.contains('hidden') || !$('#profile-dropdown')?.classList.contains('hidden')
+        || $('.ctx-menu, .item-menu, .menu-pop, [role="menu"]') || $('#search-box')?.classList.contains('open')) return false;
+      const r = box.getBoundingClientRect(), navBottom = $('#nav')?.getBoundingClientRect().bottom || 0;
+      return r.height > 60 && r.top >= navBottom - 2 && r.bottom <= barTop() + 2;
+    };
+    const stop = () => {
+      window.removeEventListener('resize', onResize); window.removeEventListener('scroll', sync, true); watch?.disconnect();
+      if (window.auroraSantaEvent === onEvent) window.auroraSantaEvent = null;
+    };
+    function sync() {
+      if (!box.isConnected) { stop(); return; }
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (!box.isConnected || gone) return;
+        const show = shouldShow();
+        if (!started) {
+          if (!show) return;
+          started = true; shown = true;
+          if (!nativeApp.webOverlayStart(map, ...rect())) { gone = true; $('.santa-wait', box).textContent = "NORAD's live map couldn't be shown here. Press Full screen."; }
+          return;
+        }
+        nativeApp.webOverlayMove(...rect());
+        if (show !== shown) { shown = show; nativeApp.webOverlayVisible(show); }
+      });
+    }
+    function onResize() { fit(); sync(); }
+    // NORAD's map was too much for the device and Android closed it: say so, and offer full screen instead (one map, nothing else).
+    function onEvent(e) {
+      if (e !== 'gone' || !box.isConnected) return;
+      gone = true;
+      $('.santa-wait', box).textContent = "NORAD's live map was too much for this device here. Press Full screen to watch it on its own.";
+    }
+    window.auroraSantaEvent = onEvent;
+    const watch = 'MutationObserver' in window ? new MutationObserver(sync) : null;
+    watch?.observe(document.body, { childList: true, attributes: true, attributeFilter: ['class', 'style'] });
+    ['#modal', '#profile-dropdown', '#search-box'].forEach((s) => { const el = $(s); if (el) watch?.observe(el, { attributes: true, attributeFilter: ['class'] }); });
+    window.addEventListener('resize', onResize);
+    window.addEventListener('scroll', sync, true);
+    fit(); sync();
+    // The top bar and the fonts can still settle in the first moments.
+    setTimeout(onResize, 400); setTimeout(onResize, 1500);
+  }
 
   // ---------- Hero ----------
   // The featured banner at the top of Home, Movies and TV Shows: a few random titles shown one at a time, with
