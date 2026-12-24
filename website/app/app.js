@@ -1171,6 +1171,7 @@
     try { const d = document.getElementById('nav-date'); if (d) d.textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }); } catch { /* no date */ }
     if (!state.userId) return;
     nativeApp?.previewStop?.(); // the Live TV guide's small picture (and its provider connection) never outlives its page
+    document.documentElement.classList.remove('guide-full'); // the full-screen guide gives the top bar back when it goes
     lastRouteAt = Date.now();
     const hash = location.hash.replace(/^#\/?/, '');
     const [path, query] = hash.split('?');
@@ -3821,7 +3822,7 @@
     for (let t = start.getTime(); t < end.getTime(); t += 1800000) slots.push(new Date(t));
     const dayLabel = (d) => (new Date().toDateString() === d.toDateString() ? 'Today' : d.toLocaleDateString([], { weekday: 'short' }));
     body.innerHTML = `
-      <div class="tm-guide${previewOn ? ' has-preview' : ''}" style="--tm-ch:${CH_W}px">
+      <div class="tm-guide tm2${previewOn ? ' has-preview' : ''}" style="--tm-ch:${CH_W}px">
         <div class="tm-top">
           <div class="tm-top-main">
             <header class="tm-head">
@@ -3844,10 +3845,11 @@
               <button type="button" class="btn btn-red tm-watch">Watch</button>
             </section>
           </div>
-          ${previewOn ? '<div class="tm-preview" aria-label="Live preview"><span class="tm-pv-hint">Press OK on a channel to watch it here. Press Play/Pause for full screen.</span><span class="tm-pv-name"></span></div>' : ''}
+          ${previewOn ? '<div class="tm-preview" aria-label="Live preview"><span class="tm-pv-hint">Press OK on a channel to watch it here. OK again for full screen.</span><span class="tm-pv-name"></span></div>' : ''}
         </div>
         <p class="guide-status hidden"></p>
         <div class="tm-bar">
+          <button type="button" class="tm-menu-btn tm-menu-bar" aria-label="Menu" title="Menu">${TM_MENU_ICON}</button>
           <label class="tm-search"><input type="search" placeholder="Search channels and shows" autocomplete="off" aria-label="Search channels and shows"></label>
           <div class="tm-cats" role="group" aria-label="Category">${cats.filter((c) => c.id !== '__adult').map((c) => `<button class="tm-cat${c.id === current ? ' active' : ''}" data-cat="${esc(c.id)}" aria-pressed="${c.id === current}">${esc(c.name)}</button>`).join('')}</div>
         </div>
@@ -3863,8 +3865,13 @@
           <div class="sentinel"></div>
         </div>
         <aside class="tm-groups" data-nav-zone aria-label="Channel groups">
+          <button type="button" class="tm-menu-btn tm-menu-top">${TM_MENU_ICON}<span>Menu</span></button>
           <h3>Groups</h3>
           <div class="tm-groups-list">${cats.map((c) => `<button class="tm-group${c.id === current ? ' active' : ''}" data-cat="${esc(c.id)}"><span>${esc(c.name)}</span>${c.count ? `<small>${c.count}</small>` : ''}</button>`).join('')}</div>
+        </aside>
+        <aside class="tm-menu" data-nav-zone aria-label="Menu" hidden>
+          <div class="tm-menu-logo">${AURORA_WORDMARK}</div>
+          ${tmMenuItems().map(([id, label, ic]) => `<button type="button" class="tm-menu-it" data-go="${id}">${ic}<span>${esc(label)}</span></button>`).join('')}
         </aside>
       </div>`;
     const root = $('.tm-guide', body);
@@ -3906,7 +3913,7 @@
       if (r[2] < 20) return;
       previewCh = ch;
       pvBox.classList.add('on'); pvBox.classList.remove('failed');
-      $('.tm-pv-name', pvBox).textContent = ch.name + '  ·  Play/Pause for full screen';
+      $('.tm-pv-name', pvBox).textContent = ch.name + '  ·  OK again for full screen';
       markPreviewing();
       nativeApp.previewStart(ch.url, iptv.config?.userAgent || '', r[0], r[1], r[2], r[3], r[4], getPref('ffmpeg') !== 'off');
     };
@@ -4156,7 +4163,10 @@
     new IntersectionObserver((en) => { if (en[0].isIntersecting && drawn < list.length) drawMore(); }, { root: guideEl, rootMargin: '400px' }).observe(sentinel);
 
     // ----- Groups -----
+    // On a TV and on a wide screen the groups are always showing, in a column at the left (as in TiviMate); on a phone they open over the guide.
+    const groupsDocked = () => nav.tv || window.innerWidth >= 900;
     function openGroups() {
+      if (groupsDocked()) { if (nav.on) focusEl($('.tm-group.active', groupsEl) || $('.tm-group', groupsEl)); return; }
       groupsEl.classList.add('open');
       syncPreview();
       root.classList.add('groups-open');
@@ -4165,9 +4175,9 @@
     }
     function closeGroups(refocus = true) {
       if (!groupsEl.classList.contains('open')) {
-        // On a TV the group list is always showing (never "open"): Right or Back from it takes the remote to the guide, instead of doing nothing
+        // Where the group list is always showing (never "open"): Right or Back from it takes the remote to the guide, instead of doing nothing
         // (which left it stuck there, and a second Back closed the app).
-        if (nav.tv && refocus && groupsEl.contains(document.activeElement)) { focusEl($('.guide-prog.now', rows) || $('.guide-empty', rows) || $('.guide-ch', rows)); return true; }
+        if (groupsDocked() && refocus && groupsEl.contains(document.activeElement)) { focusEl($('.guide-prog.now', rows) || $('.guide-empty', rows) || $('.guide-ch', rows)); return true; }
         return false;
       }
       groupsEl.classList.remove('open');
@@ -4180,12 +4190,14 @@
     // The grid runs to the bottom of the screen, like a full-screen guide.
     function fit() {
       if (!root.isConnected) { window.removeEventListener('resize', fit); return; }
+      root.classList.toggle('docked', groupsDocked()); // the groups in a column at the left (styles.css, .tm2.docked)
       const top = guideEl.getBoundingClientRect().top + window.scrollY;
       // On a TV the whole guide must fit the screen (above the key hints at the bottom): a page taller than the screen scrolled by itself on
       // every Up and Down, which looked like glitching. A phone or browser keeps its older minimum.
-      const h = Math.max(nav.tv ? 120 : 260, window.innerHeight - top - (nav.tv ? 46 : (window.innerWidth <= 560 ? 76 : 16)));
+      const h = Math.max(nav.tv ? 120 : 260, window.innerHeight - top - (nav.tv ? 10 : (window.innerWidth <= 560 ? 76 : 16)));
       guideEl.style.height = `${h}px`;
-      if (nav.tv) { groupsEl.style.height = `${h}px`; if (window.scrollY) window.scrollTo(0, 0); }
+      groupsEl.style.height = groupsDocked() ? `${h}px` : '';
+      if (nav.tv && window.scrollY) window.scrollTo(0, 0);
     }
     window.addEventListener('resize', fit);
     requestAnimationFrame(fit);
@@ -4193,7 +4205,37 @@
     groupBtn.addEventListener('click', toggleGroups);
     $('.tm-gear', root).addEventListener('click', toggleGroups);
     // Right from the groups goes back to the channels.
-    $$('.tm-group', groupsEl).forEach((b) => { b.__onRightEdge = () => closeGroups(); });
+    $$('.tm-group', groupsEl).forEach((b) => { b.__onRightEdge = () => closeGroups(); b.__onLeftEdge = openMenu; });
+
+    // ----- Menu (Left from the groups, or the Menu button): search, the rest of Live TV and of Aurora -----
+    const menuEl = $('.tm-menu', root);
+    function openMenu() {
+      menuEl.hidden = false;
+      root.classList.add('menu-open');
+      syncPreview();
+      if (nav.on) requestAnimationFrame(() => focusEl($('.tm-menu-it', menuEl)));
+    }
+    function closeMenu(refocus = true) {
+      if (menuEl.hidden) return false;
+      menuEl.hidden = true;
+      root.classList.remove('menu-open');
+      syncPreview();
+      if (refocus && nav.on) focusEl($('.tm-group.active', groupsEl) || $('.guide-ch', rows));
+      return true;
+    }
+    root.__closeMenu = closeMenu;
+    $$('.tm-menu-btn', root).forEach((b) => b.addEventListener('click', () => (menuEl.hidden ? openMenu() : closeMenu())));
+    $$('.tm-menu-it', menuEl).forEach((b) => { b.__onRightEdge = () => closeMenu(); });
+    root.addEventListener('click', (e) => { if (!menuEl.hidden && !e.target.closest('.tm-menu, .tm-menu-btn')) closeMenu(false); });
+    menuEl.addEventListener('click', (e) => {
+      const go = e.target.closest('[data-go]')?.dataset.go;
+      if (!go) return;
+      closeMenu(false);
+      if (go === 'guide') { if (nav.on) focusEl($('.guide-prog.now, .guide-empty', rows) || $('.guide-ch', rows)); return; }
+      // Search: the guide's own search (channels and shows in every group) where there is a keyboard; on a TV, Aurora's search page.
+      if (go === 'search') { if (nav.tv) { location.hash = '#/search'; return; } root.classList.add('searching'); searchEl.focus(); return; }
+      location.hash = TM_MENU_HASH[go] || '#/home';
+    });
     root.addEventListener('click', (e) => { if (groupsEl.classList.contains('open') && !e.target.closest('.tm-groups, .tm-group-btn, .tm-gear')) closeGroups(false); });
 
     // ----- Category bar and search (they sit above the guide, so changing category never means going back) -----
@@ -4209,7 +4251,15 @@
     const showGrid = (on) => { guideEl.classList.toggle('hidden', !on); resultsEl.classList.toggle('hidden', on); };
     const leaveSearch = () => { searchToken++; clearTimeout(searchTimer); showGrid(true); };
     // Back clears a search first.
-    root.__closeSearch = () => { if (!searchEl.value) return false; searchEl.value = ''; leaveSearch(); setActiveChip(current); return true; };
+    root.__closeSearch = () => {
+      if (!searchEl.value) {
+        if (!root.classList.contains('searching')) return false;
+        root.classList.remove('searching');
+        if (nav.on) focusEl($('.guide-prog.now, .guide-empty', rows) || $('.guide-ch', rows));
+        return true;
+      }
+      searchEl.value = ''; leaveSearch(); setActiveChip(current); return true;
+    };
     const hl = (text, q) => { const i = text.toLowerCase().indexOf(q); return i < 0 ? esc(text) : `${esc(text.slice(0, i))}<mark>${esc(text.slice(i, i + q.length))}</mark>${esc(text.slice(i + q.length))}`; };
     const runSearch = async (raw) => {
       const q = raw.trim().toLowerCase();
@@ -4270,7 +4320,7 @@
       $$('.tm-group', groupsEl).forEach((b) => b.classList.toggle('active', b.dataset.cat === id));
       setActiveChip(id);
       const cat = cats.find((c) => c.id === id);
-      $('span', groupBtn).textContent = 'Current list'; groupBtn.title = cat?.name ? 'Channel groups: ' + cat.name : 'Channel groups';
+      $('span', groupBtn).textContent = cat?.name || 'Channels'; groupBtn.title = cat?.name ? 'Channel groups: ' + cat.name : 'Channel groups';
       rows.innerHTML = '<div class="spinner"></div>';
       try {
         const chans = id === '__fav' ? iptvFavChannels() : id === '__recent' ? iptvRecent() : await iptvChannels(id);
@@ -4321,6 +4371,22 @@
     if (lastSeen?.pending && lastSeen.group === current && focusChannel(lastSeen.id)) endPending();
     else if (!body.contains(document.activeElement)) autoFocus($('.guide-prog.now, .guide-empty', rows) || $('.guide-ch', rows) || groupBtn);
   }
+  // The guide's menu (Left from the groups): what used to be the tabs above Live TV, search, and the way back into Aurora.
+  const TM_MENU_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M3 6h18v2H3V6Zm0 5h18v2H3v-2Zm0 5h18v2H3v-2Z"/></svg>';
+  const TM_MENU_HASH = { tiles: '#/livetv?tab=channels', sports: '#/livetv?tab=sports', radio: '#/livetv?tab=radio', home: '#/home', settings: '#/settings' };
+  const AURORA_WORDMARK = '<svg viewBox="0 -6 776 112" fill="none" stroke="#fff" stroke-width="14" stroke-linejoin="miter" stroke-miterlimit="10" role="img" aria-label="Aurora"><path d="M7.0 100 L51.0 15.4 L95.0 100 M155.0 0 V57.0 A36 36 0 0 0 227.0 57.0 V0 M287.0 100 V7.0 H317.0 A24.5 24.5 0 0 1 317.0 56.0 H287.0 M319.0 56.0 L351.0 100 M411.0 50 A43.0 43.0 0 1 0 497.0 50 A43.0 43.0 0 1 0 411.0 50 Z M557.0 100 V7.0 H587.0 A24.5 24.5 0 0 1 587.0 56.0 H557.0 M589.0 56.0 L621.0 100 M681.0 100 L725.0 15.4 L769.0 100"/></svg>';
+  function tmMenuItems() {
+    const ic = (d) => `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">${d}</svg>`;
+    return [
+      ['search', 'Search', ic('<circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="m15 15 6 6" stroke="currentColor" stroke-width="2.4"/>')],
+      ['guide', 'TV guide', ic('<rect x="3" y="5" width="18" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M8 21h8" stroke="currentColor" stroke-width="2.2"/>')],
+      ['tiles', 'Channel tiles', ic('<rect x="3" y="3" width="8" height="8" rx="1.5" fill="currentColor"/><rect x="13" y="3" width="8" height="8" rx="1.5" fill="currentColor"/><rect x="3" y="13" width="8" height="8" rx="1.5" fill="currentColor"/><rect x="13" y="13" width="8" height="8" rx="1.5" fill="currentColor"/>')],
+      ['sports', 'Sports', ic('<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M3.5 12h17M12 3.5c3 3 3 14 0 17M12 3.5c-3 3-3 14 0 17" fill="none" stroke="currentColor" stroke-width="1.6"/>')],
+      ...(radioOn() ? [['radio', 'Radio', ic('<rect x="3" y="8" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m7 8 10-5" stroke="currentColor" stroke-width="2.2"/><circle cx="15" cy="14" r="2.5" fill="currentColor"/>')]] : []),
+      ['home', 'Home', ic('<path d="M12 3 3 10.5V21h6v-6h6v6h6V10.5L12 3Z" fill="currentColor"/>')],
+      ['settings', 'Settings', ic('<circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" stroke-width="2.2"/>')],
+    ];
+  }
 
   function showIptvProgram(p, ch, play) {
     const modal = $('#modal'), content = $('#modal-content');
@@ -4342,34 +4408,36 @@
   }
 
   // Where Live TV opens: the tab you used last (the default), or always the Guide, or always the Channels.
-  const LIVE_TAB = 'ef.live.tab';
+  const LIVE_TAB = 'ef.live.tab2'; // a new key: with the new guide, everyone starts in it once (it was 'ef.live.tab', mostly the tiles)
   function liveStartTab() {
     const pref = getPref('liveStart');
     if (pref === 'guide' || pref === 'channels') return pref;
     const last = store.get(LIVE_TAB);
-    return last === 'guide' || last === 'channels' || last === 'sports' ? last : 'channels';
+    return last === 'guide' || last === 'channels' ? last : 'guide';
   }
   function renderIptvLive(page, tab, isCurrent) {
     store.set('ef.iptv.used', String(Date.now()));
-    if (['guide', 'channels', 'sports'].includes(tab)) store.set(LIVE_TAB, tab);
-    const tabs = [['channels', 'Live TV'], ['guide', 'Guide'], ['sports', 'Sports']];
-    if (radioOn()) tabs.push(['radio', 'Radio']);
-    if (!tabs.some(([id]) => id === tab)) tab = 'channels';
+    if (['guide', 'channels'].includes(tab)) store.set(LIVE_TAB, tab);
+    const known = ['guide', 'channels', 'sports', ...(radioOn() ? ['radio'] : [])];
+    if (!known.includes(tab)) tab = 'guide';
+    // No tabs: the guide is Live TV, full screen (on a TV the Aurora top bar steps aside; Back, or Home in its menu, goes back to Aurora).
+    // Channel tiles, Sports and Radio are in the guide's menu, and each has a TV guide button back.
+    const titles = { channels: 'Live TV channels', sports: 'Sports', radio: 'Radio' };
+    document.documentElement.classList.toggle('guide-full', tab === 'guide' && !!nav.tv);
     page.innerHTML = `
       <div class="page-pad live-page iptv-page${tab === 'guide' ? ' guide-tab' : ''}">
-        <div class="page-head">
-          <h1>Live TV</h1>
-          ${tabs.length > 1 ? `<div class="tab-bar">${tabs.map(([id, label]) => `<a href="#/livetv?tab=${id}" class="tab${id === tab ? ' active' : ''}">${label}</a>`).join('')}</div>` : ''}
+        ${tab === 'guide' ? '' : `<div class="page-head">
+          <h1>${titles[tab]}</h1>
+          <a href="#/livetv?tab=guide" class="btn btn-gray live-back">${TM_MENU_ICON}TV guide</a>
           ${tab === 'channels' ? '<div class="iptv-search"><input type="search" placeholder="Search channels" autocomplete="off"></div>' : ''}
-        </div>
+        </div>`}
         <div data-live-body><div class="spinner"></div></div>
       </div>`;
     const body = $('[data-live-body]', page);
-    if (nav.tv) {
+    if (nav.tv && tab === 'channels') {
       const hint = (k, t) => `<span class="rh"><b>${k}</b>${t}</span>`;
-      const hints = tab === 'guide' ? [hint('\u2039 \u203a', 'Programs'), hint('\u2303 \u2304', 'Channels'), hint('OK', 'Watch'), hint('Play/Pause', 'Full screen'), hint('Back', 'Close')]
-        : tab === 'channels' ? [hint('OK', 'Watch'), hint('Arrows', 'Move'), hint('Left', 'Categories'), hint('Hold OK', 'Favorite'), hint('Back', 'Go back')] : [];
-      if (hints.length) page.querySelector('.live-page')?.insertAdjacentHTML('beforeend', `<div class="remote-hints" aria-hidden="true">${hints.join('')}</div>`);
+      const hints = [hint('OK', 'Watch'), hint('Arrows', 'Move'), hint('Left', 'Categories'), hint('Hold OK', 'Favorite'), hint('Back', 'Go back')];
+      page.querySelector('.live-page')?.insertAdjacentHTML('beforeend', `<div class="remote-hints" aria-hidden="true">${hints.join('')}</div>`);
     }
     if (tab === 'guide') { renderIptvGuide(body, isCurrent); return; }
     if (tab === 'sports') { renderIptvSports(body, isCurrent); return; }
@@ -16116,6 +16184,7 @@
       return true;
     }
     if (trailerOpen()) { closeTrailerWindow(); return true; }
+    if ($('#page .tm-guide')?.__closeMenu?.()) return true;
     if ($('#page .tm-guide')?.__closeGroups?.()) return true;
     if ($('#page .tm-guide')?.__closeSearch?.()) return true;
     if (adminMenuOpen()) { setAdminMenu(false); focusEl($('[data-admin-menu]')); return true; }
