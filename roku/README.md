@@ -5,7 +5,7 @@ scratch and talks straight to your Emby server. Aurora Guard sees it like any ot
 
 ## What works in this version (stage 1: Movies and TV)
 
-- Sign in with a username and password on the Roku keyboard. The server address is filled in and can be changed. The sign-in is kept between runs.
+- Sign in with a username and password on the Roku keyboard (the password shows as dots). The server is built in and never shown. The sign-in is kept between runs.
 - Menu across the top: Home, Movies, TV Shows, Search, Favorites, Settings.
 - Home: Continue Watching, Next Up, Recently Added Movies and TV Shows.
 - Movies, TV Shows and Favorites as poster grids, more loading as you go down. Press **\*** (options) to change the order: A to Z, Recently added, Top rated.
@@ -13,7 +13,7 @@ scratch and talks straight to your Emby server. Aurora Guard sees it like any ot
 - Search (movies and shows).
 - Playback with Roku's player. A file a Roku can play as it is (MP4 or MKV, H.264 or HEVC) is played directly; anything else is sent by the server as HLS.
   The server is told where you are, so Continue Watching is right on every device, and the next episode plays by itself.
-- Settings: who is signed in, the server, and Sign out.
+- Settings: who is signed in, the app version, and Sign out.
 
 Not yet (later stages): Live TV and the TV guide, Sports, the Inbox, Requests, choosing subtitles and audio tracks, the provider's titles, Admin and the reseller panel.
 

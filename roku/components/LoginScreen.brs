@@ -1,8 +1,8 @@
-' Sign in: the server (filled in), a username and a password, each typed on the Roku's own keyboard.
+' Sign in: a username and a password, each typed on the Roku's own keyboard. The server is built in and never shown.
 sub init()
   m.buttons = m.top.findNode("buttons")
   m.message = m.top.findNode("message")
-  m.server = m.global.server
+  m.server = AuroraServerDefault()
   m.user = RegGet("lastUser", "")
   m.pass = ""
   m.busy = false
@@ -25,7 +25,7 @@ sub paint()
   if u = "" then u = "(not set)"
   p = pw
   if p = "" then p = "(not set)"
-  m.buttons.buttons = ["Username:  " + u, "Password:  " + p, "Sign in", "Server:  " + m.server]
+  m.buttons.buttons = ["Username:  " + u, "Password:  " + p, "Sign in"]
 end sub
 
 sub onButton(event as Object)
@@ -37,8 +37,6 @@ sub onButton(event as Object)
     ask("Password", "", true, "onPass")
   else if i = 2
     signIn()
-  else if i = 3
-    ask("Server address", m.server, false, "onServer")
   end if
 end sub
 
@@ -47,10 +45,23 @@ sub ask(title as String, current as String, secret as Boolean, callback as Strin
   dlg.title = title
   dlg.text = current
   dlg.buttons = ["OK", "Cancel"]
-  if secret then dlg.keyboard.textEditBox.secureMode = true
+  if secret then hideTyping(dlg)
   dlg.observeFieldScoped("buttonSelected", callback)
   m.dlg = dlg
   m.top.getScene().dialog = dlg
+end sub
+
+' Shows dots instead of the letters while the password is typed. The keyboard box sits in a different place on newer and
+' older Rokus, so look for it first: reaching for a part that isn't there stopped the password keyboard from opening.
+sub hideTyping(dlg as Object)
+  if dlg.hasField("keyboardDomain") then dlg.keyboardDomain = "password"
+  editBox = invalid
+  if dlg.hasField("textEditBox") then editBox = dlg.textEditBox
+  if editBox = invalid and dlg.hasField("keyboard")
+    kb = dlg.keyboard
+    if kb <> invalid and kb.hasField("textEditBox") then editBox = kb.textEditBox
+  end if
+  if editBox <> invalid then editBox.secureMode = true
 end sub
 
 sub closeDialog()
@@ -66,21 +77,6 @@ end sub
 
 sub onPass(event as Object)
   if event.getData() = 0 then m.pass = m.dlg.text
-  closeDialog()
-  paint()
-end sub
-
-sub onServer(event as Object)
-  if event.getData() = 0
-    s = TrimText(m.dlg.text)
-    if s <> ""
-      if Left(LCase(s), 4) <> "http" then s = "https://" + s
-      while Right(s, 1) = "/"
-        s = Left(s, Len(s) - 1)
-      end while
-      m.server = s
-    end if
-  end if
   closeDialog()
   paint()
 end sub
@@ -115,7 +111,7 @@ sub onLogin(event as Object)
   else if r.status = 401 or r.status = 400
     m.message.text = "That username or password is not right."
   else if r.status = 0
-    m.message.text = "Could not reach the server. Check your internet connection and the server address."
+    m.message.text = "Could not reach Aurora. Check your internet connection and try again."
   else if r.status = 403
     m.message.text = "This account can't sign in right now. Ask who gave you the account."
   else
