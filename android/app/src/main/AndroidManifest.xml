@@ -54,6 +54,13 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
 
         <!-- Native player for Emby movies and episodes. -->
+        <!-- The Santa Tracker (NORAD's site) full screen, in a WebView of its own with no bridge to the app. -->
+        <activity
+            android:name=".WebPageActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
+
         <activity
             android:name=".VodPlayerActivity"
             android:exported="false"
