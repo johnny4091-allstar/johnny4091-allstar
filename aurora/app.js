@@ -1171,6 +1171,7 @@
     try { const d = document.getElementById('nav-date'); if (d) d.textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }); } catch { /* no date */ }
     if (!state.userId) return;
     nativeApp?.previewStop?.(); // the Live TV guide's small picture (and its provider connection) never outlives its page
+    $('.pv-sheet')?.remove(); // nor does a provider movie's box (it sits outside the page)
     nativeApp?.webOverlayStop?.(); // nor does the Santa Tracker's live map
     lastRouteAt = Date.now();
     const hash = location.hash.replace(/^#\/?/, '');
@@ -15812,6 +15813,9 @@
       return tracksOpen() ? $('#tracks-panel') : $('#player');
     }
     if (trailerOpen()) return $('#trailer');
+    // A provider movie or show (Movies and TV Shows from the provider): its box sits over the page, outside it. Without this the remote's OK
+    // on Play went to the page behind instead, and the box could not be used or left.
+    if ($('.pv-sheet')) return $('.pv-sheet');
     if (!$('#modal').classList.contains('hidden')) return $('#modal');
     if ($('#radio-full')) return $('#radio-full'); // the full radio player: its buttons are what the remote moves between
     if (!$('#setup').classList.contains('hidden')) return $('#setup');
@@ -16328,6 +16332,7 @@
       return true;
     }
     if (trailerOpen()) { closeTrailerWindow(); return true; }
+    if ($('.pv-sheet')) { $('.pv-sheet [data-x]')?.click(); return true; } // a provider movie's box: Back closes it
     if ($('#page .tm-guide')?.__closeGroups?.()) return true;
     if ($('#page .tm-guide')?.__closeSearch?.()) return true;
     if (adminMenuOpen()) { setAdminMenu(false); focusEl($('[data-admin-menu]')); return true; }
