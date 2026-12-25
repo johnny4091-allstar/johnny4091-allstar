@@ -3002,15 +3002,22 @@
     resetIptvCaches();
     if (/^#\/(livetv|mylist)/.test(location.hash)) route();
   }
-  async function syncPlanCategories() {
+  async function syncPlanCategories(attempt = 0) {
     if (!guardEnabled || !state.userId || !state.apiKey) return;
     try {
-      const a = await guard('/account', { params: { userId: state.userId }, quick: true });
+      const a = await guard('/account', { params: { userId: state.userId }, quick: attempt === 0 });
       applyPlanCategories(a.categories); applyAdultFlag(a);
+      const hadProvider = providerOk();
       setProviderAllowed(!a.admin && !!a.vod);
+      // The late answer changed what Movies and TV Shows show: draw the page again if one of them is open.
+      if (attempt && hadProvider !== providerOk() && /^#\/(movies|tv)\b/.test(location.hash)) route();
       setLiveBlocked(!a.admin && a.live === false);
       setRadioAllowed(a.radio === true);
-    } catch { /* keep what is known */ }
+    } catch {
+      // Keep what is known for now, but ask again without the 3-second limit: a busy TV stick that misses this at start kept an old answer
+      // (the provider's movies from before they were switched off, say) until Aurora was opened again.
+      if (attempt < 2) setTimeout(() => { if (state.userId) syncPlanCategories(attempt + 1); }, attempt ? 120000 : 20000);
+    }
   }
 
   async function iptvSource(cfg = iptv.config) {
