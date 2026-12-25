@@ -1951,6 +1951,11 @@ html.reseller-only .nav-links, html.reseller-only #search-box, html.reseller-onl
 .pv-sheet { position: fixed; inset: 0; z-index: 400; background: rgba(3, 6, 16, .82); display: grid; place-items: center; padding: 1rem; overflow-y: auto; }
 .pv-box { position: relative; background: var(--bg-2); border: 1px solid var(--line); border-radius: 16px; padding: 1.4rem; width: min(760px, 100%); max-height: calc(100vh - 2rem); overflow-y: auto; }
 .pv-x { position: absolute; top: .8rem; right: .8rem; padding: .4rem .9rem; }
+/* Fixed colours here, not the theme's: a reseller's own colours use a colour format older TV sticks can't read, which left the Play button white with no words. */
+.pv-box { background-color: #0e1530; }
+.pv-box .btn-red { background-color: #4f7bff; background-image: linear-gradient(100deg, #18b6d6 0%, #4f7bff 55%, #7a5cff 100%); color: #fff; }
+.pv-box .btn-gray { background-color: #2a3460; color: #fff; }
+.kbd-nav .pv-box .btn:focus { outline: 3px solid #fff; outline-offset: 3px; }
 .pv-head { display: flex; gap: 1.2rem; align-items: flex-start; padding-right: 4.5rem; }
 .pv-poster { width: 120px; border-radius: 8px; flex: none; aspect-ratio: 2 / 3; object-fit: cover; background: var(--bg-3); }
 .pv-info { min-width: 0; flex: 1; }

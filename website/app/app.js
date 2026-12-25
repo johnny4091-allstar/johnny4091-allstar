@@ -1171,6 +1171,7 @@
     try { const d = document.getElementById('nav-date'); if (d) d.textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }); } catch { /* no date */ }
     if (!state.userId) return;
     nativeApp?.previewStop?.(); // the Live TV guide's small picture (and its provider connection) never outlives its page
+    $('.pv-sheet')?.remove(); // nor does a provider movie's box (it sits outside the page)
     document.documentElement.classList.remove('guide-full'); // the full-screen guide gives the top bar back when it goes
     nativeApp?.webOverlayStop?.(); // nor does the Santa Tracker's live map
     lastRouteAt = Date.now();
@@ -3002,15 +3003,22 @@
     resetIptvCaches();
     if (/^#\/(livetv|mylist)/.test(location.hash)) route();
   }
-  async function syncPlanCategories() {
+  async function syncPlanCategories(attempt = 0) {
     if (!guardEnabled || !state.userId || !state.apiKey) return;
     try {
-      const a = await guard('/account', { params: { userId: state.userId }, quick: true });
+      const a = await guard('/account', { params: { userId: state.userId }, quick: attempt === 0 });
       applyPlanCategories(a.categories); applyAdultFlag(a);
+      const hadProvider = providerOk();
       setProviderAllowed(!a.admin && !!a.vod);
+      // The late answer changed what Movies and TV Shows show: draw the page again if one of them is open.
+      if (attempt && hadProvider !== providerOk() && /^#\/(movies|tv)\b/.test(location.hash)) route();
       setLiveBlocked(!a.admin && a.live === false);
       setRadioAllowed(a.radio === true);
-    } catch { /* keep what is known */ }
+    } catch {
+      // Keep what is known for now, but ask again without the 3-second limit: a busy TV stick that misses this at start kept an old answer
+      // (the provider's movies from before they were switched off, say) until Aurora was opened again.
+      if (attempt < 2) setTimeout(() => { if (state.userId) syncPlanCategories(attempt + 1); }, attempt ? 120000 : 20000);
+    }
   }
 
   async function iptvSource(cfg = iptv.config) {
@@ -15880,6 +15888,9 @@
       return tracksOpen() ? $('#tracks-panel') : $('#player');
     }
     if (trailerOpen()) return $('#trailer');
+    // A provider movie or show (Movies and TV Shows from the provider): its box sits over the page, outside it. Without this the remote's OK
+    // on Play went to the page behind instead, and the box could not be used or left.
+    if ($('.pv-sheet')) return $('.pv-sheet');
     if (!$('#modal').classList.contains('hidden')) return $('#modal');
     if ($('#radio-full')) return $('#radio-full'); // the full radio player: its buttons are what the remote moves between
     if (!$('#setup').classList.contains('hidden')) return $('#setup');
@@ -16396,6 +16407,7 @@
       return true;
     }
     if (trailerOpen()) { closeTrailerWindow(); return true; }
+    if ($('.pv-sheet')) { $('.pv-sheet [data-x]')?.click(); return true; } // a provider movie's box: Back closes it
     if ($('#page .tm-guide')?.__closeMenu?.()) return true;
     if ($('#page .tm-guide')?.__closeGroups?.()) return true;
     if ($('#page .tm-guide')?.__closeSearch?.()) return true;
