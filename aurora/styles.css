@@ -3287,6 +3287,71 @@ html.kbd-nav .tm-guide .tm-group:focus small { color: rgba(4, 16, 31, .78) !impo
 /* Whose limit converted a file (Admin → Usage) */
 .limit-split { margin: 0 0 .6rem .2rem; padding: .3rem 0 .3rem .8rem; border-left: 2px solid var(--accent, #2ad4d0); display: grid; gap: .55rem; font-size: .92rem; }
 
+/* ---------- Live TV guide, full screen like TiviMate (.tm2) ----------
+   No tabs, no header and no hint bar: the details and the live picture at the top, then the groups (always showing on a TV and a
+   wide screen: .docked), the channels and the timeline. Left from the groups opens the menu (search, channel tiles, Sports, Radio,
+   Home, Settings). On a TV the Aurora top bar steps aside while the guide is open (html.guide-full). Aurora's colours, not green. */
+html.guide-full #nav, html.guide-full #announce { display: none !important; }
+html.tv.guide-full .live-page.guide-tab { padding-top: 14px; padding-bottom: 0; }
+html .tm-guide.tm2 { --gg: #2ad4d0; --gg-dk: #04101f; --gs: #0b1230; --gc: #141d42; --gl: rgba(255, 255, 255, .07); }
+html .tm-guide.tm2 .tm-head { display: none; }
+html .tm-guide.tm2 .tm-clock { display: flex; flex: none; text-align: right; }
+html .tm-guide.tm2 .tm-clock strong { font-size: 1.25rem; font-weight: 700; line-height: 1.1; }
+html .tm-guide.tm2 .tm-clock span { font-size: .75rem; color: #aeb7da; }
+html.tv .tm-guide.tm2 .tm-clock strong { font-size: .9rem; } html.tv .tm-guide.tm2 .tm-clock span { font-size: .58rem; }
+html.tv .tm-guide.tm2 .tm-info-desc { display: -webkit-box; -webkit-line-clamp: 2; }
+html.tv .tm-guide.tm2.has-preview .tm-info { height: auto; min-height: 92px; }
+/* groups docked in a column */
+html .tm-guide.tm2.docked { display: grid; grid-template-columns: var(--tm-gw, 220px) minmax(0, 1fr); grid-template-areas: "top top" "status status" "bar bar" "groups grid"; column-gap: .8rem; row-gap: 0; }
+html.tv .tm-guide.tm2.docked { --tm-gw: 150px; column-gap: .55rem; }
+html .tm-guide.tm2.docked > .tm-top { grid-area: top; margin-bottom: .6rem; }
+html .tm-guide.tm2.docked > .guide-status { grid-area: status; margin: 0 0 .5rem; }
+html .tm-guide.tm2.docked > .tm-bar { grid-area: bar; margin-bottom: .6rem; display: none; }
+html .tm-guide.tm2.docked.searching > .tm-bar { display: flex; }
+html .tm-guide.tm2.docked > .tm-bar .tm-cats, html .tm-guide.tm2.docked > .tm-bar .tm-menu-bar { display: none; }
+html .tm-guide.tm2.docked > .tm-grid, html .tm-guide.tm2.docked > .tm-results { grid-area: grid; }
+html .tm-guide.tm2.docked > .tm-groups { grid-area: groups; position: static; transform: none; opacity: 1; visibility: visible; width: auto; z-index: auto; box-shadow: none; background: var(--gs); border: 1px solid var(--gl); border-radius: 16px; padding: .6rem .45rem; overflow: hidden; display: flex; flex-direction: column; }
+html .tm-guide.tm2.docked .tm-groups h3 { color: #aeb7da; text-transform: none; letter-spacing: 0; font-size: .8rem; margin: .2rem 0 .4rem .6rem; }
+html .tm-guide.tm2.docked .tm-groups-list { flex: 1; min-height: 0; max-height: none; }
+html .tm-guide.tm2 .tm-group.active { background: #16224d; color: #fff; border: 0; box-shadow: inset 3px 0 0 var(--gg); }
+html.kbd-nav .tm-guide.tm2 .tm-group:focus { background: var(--accent-grad); color: #04101f; box-shadow: none; outline: 2px solid #fff; outline-offset: 0; }
+html.kbd-nav .tm-guide.tm2 .tm-group:focus small { color: #0b1a3a; }
+html.tv .tm-guide.tm2 .tm-groups h3 { font-size: .64rem; }
+/* the menu */
+.tm-menu-btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; border: 1px solid rgba(255, 255, 255, .1); background: #141d42; color: #dbe1f7; cursor: pointer; font: 600 .82rem var(--font); }
+.tm-menu-top { margin: 0 .25rem .35rem; padding: .45rem .7rem; border-radius: 10px; justify-content: flex-start; }
+.tm-menu-bar { flex: none; width: 42px; height: 42px; border-radius: 12px; }
+html.tv .tm-menu-top { font-size: .66rem; padding: .3rem .55rem; border-radius: 8px; }
+html.kbd-nav .tm-menu-btn:focus { background: var(--accent-grad); color: #04101f; outline: 2px solid #fff; outline-offset: 0; }
+.tm-menu { position: absolute; left: 0; top: 0; bottom: 0; z-index: 30; width: 240px; display: flex; flex-direction: column; gap: .2rem; padding: 1rem .6rem; border-radius: 16px; background: #050817; border: 1px solid rgba(255, 255, 255, .08); box-shadow: 24px 0 48px rgba(0, 0, 0, .6); }
+.tm-menu[hidden] { display: none; }
+.tm-menu-logo svg { display: block; height: 14px; width: auto; margin: .3rem .8rem 1rem; }
+.tm-menu-it { display: flex; align-items: center; gap: .8rem; padding: .65rem .8rem; border-radius: 10px; border: 0; background: none; color: #dbe1f7; font: 600 .92rem var(--font); text-align: left; cursor: pointer; }
+.tm-menu-it svg { flex: none; }
+.tm-menu-it:hover { background: rgba(255, 255, 255, .07); color: #fff; }
+html.kbd-nav .tm-menu-it:focus { background: var(--accent-grad); color: #04101f; outline: 2px solid #fff; outline-offset: 0; }
+html.tv .tm-menu { width: 200px; padding: .8rem .5rem; } html.tv .tm-menu-it { font-size: .72rem; padding: .45rem .65rem; gap: .6rem; } html.tv .tm-menu-it svg { width: 16px; height: 16px; }
+/* Aurora's colours in the grid */
+html .tm-guide.tm2 .tm-badge.on { background: var(--accent-grad); color: #04101f; }
+html .tm-guide.tm2 .tm-info-bar i { background: var(--accent-grad); }
+html .tm-guide.tm2 .tm-grid .guide-prog.now { background: linear-gradient(90deg, #1b3166 var(--done, 0%), #131f49 var(--done, 0%)); border-color: rgba(79, 123, 255, .45); }
+html .tm-guide.tm2 .tm-grid .guide-prog.now:hover { background: linear-gradient(90deg, #22397a var(--done, 0%), #172656 var(--done, 0%)); }
+html.kbd-nav .tm-guide.tm2 .tm-grid .guide-prog:focus, html.kbd-nav .tm-guide.tm2 .tm-grid .guide-empty:focus { background: var(--accent-grad); color: #04101f; border: 2px solid #fff; }
+html.kbd-nav .tm-guide.tm2 .tm-grid .guide-prog:focus strong { color: #04101f; } html.kbd-nav .tm-guide.tm2 .tm-grid .guide-prog:focus span { color: #0b1a3a; }
+html .tm-guide.tm2 .tm-grid .guide-row.sel .guide-ch::before { background: #1a2556; border-color: var(--gg); }
+html.kbd-nav .tm-guide.tm2 .tm-grid .guide-ch:focus::before { background: #1f2c66; border-color: #fff; }
+html .tm-guide.tm2 .tm-now-line::before { box-shadow: 0 0 8px rgba(42, 212, 208, .7); }
+html .tm-guide.tm2 .guide-row.previewing .guide-ch-name::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: .4rem; border-radius: 50%; background: #ff5a6e; vertical-align: 1px; }
+/* a phone: the menu button beside the search, the groups bar below */
+@media (max-width: 560px) { html .tm-guide.tm2 .tm-bar { flex-direction: row; flex-wrap: wrap; } html .tm-guide.tm2 .tm-search { flex: 1 1 0; } html .tm-guide.tm2 .tm-cats { flex: 1 0 100%; } }
+/* the other Live TV pages: a way back to the guide instead of the tabs */
+.page-head .live-back { display: inline-flex; align-items: center; gap: .45rem; text-decoration: none; }
+/* TV: about 7 channels on the screen (rows a little lower, one line per channel name) */
+html.tv .tm-guide.tm2 .tm-grid { --row: 36px; }
+html.tv .tm-guide.tm2 .tm-grid .guide-row { padding: 2px 0; }
+html.tv .tm-guide.tm2 .tm-grid .guide-ch-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+html.tv .tm-guide.tm2 .tm-grid .guide-prog, html.tv .tm-guide.tm2 .tm-grid .guide-empty { padding-top: 0; padding-bottom: 0; display: flex; flex-direction: column; justify-content: center; }
+html.tv .tm-guide.tm2 .tm-grid .guide-prog strong { font-size: .62rem; line-height: 1.2; } html.tv .tm-guide.tm2 .tm-grid .guide-prog span { font-size: .52rem; line-height: 1.2; }
 /* Santa Tracker (December 1 to 26): the tab, and its page with NORAD's tracker */
 .nav-links a.santa-tab { display: inline-flex; align-items: center; gap: .45rem; color: #fff; background: rgba(255, 90, 110, .12); box-shadow: inset 0 0 0 1px rgba(255, 90, 110, .45); }
 .nav-links a.santa-tab.active { background: var(--accent-grad); color: #fff; box-shadow: 0 6px 18px rgba(79, 123, 255, .35); }
