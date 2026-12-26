@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.98.1';
+const VERSION = '1.99.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -3854,6 +3854,50 @@ function cpuPercent() {
   return Math.max(0, Math.min(100, Math.round(100 * (1 - (idle - prev.idle) / (total - prev.total)))));
 }
 const diskWarned = new Map();
+// ----- Which programs are using the processor (guard 1.99.0) -----
+// Admin → Server health lists the busiest programs, not just the total: a pegged processor is usually Emby converting (ffmpeg), Emby's
+// thumbnail or scan jobs, a download being unpacked or scanned, or Windows itself. Measured only while an admin has that page open, at
+// most every 20 seconds: two readings of Windows' own counters 1.5 seconds apart (no special rights needed, any language of Windows).
+const CPU_TOP_PS = [
+  "$ErrorActionPreference='SilentlyContinue'",
+  '$n=[Environment]::ProcessorCount',
+  "$q='SELECT Name,IDProcess,PercentProcessorTime,Timestamp_Sys100NS,WorkingSetPrivate FROM Win32_PerfRawData_PerfProc_Process'",
+  '$a=@{}',
+  'foreach($p in (Get-CimInstance -Query $q)){ $a[[int]$p.IDProcess]=$p }',
+  'Start-Sleep -Milliseconds 1500',
+  '$r=foreach($p in (Get-CimInstance -Query $q)){ $o=$a[[int]$p.IDProcess]; if($o -and [int]$p.IDProcess -ne 0 -and [int]$p.IDProcess -ne $PID -and $p.Name -ne \'_Total\'){ $dt=[double]$p.Timestamp_Sys100NS-[double]$o.Timestamp_Sys100NS; if($dt -gt 0){ [pscustomobject]@{ pid=[int]$p.IDProcess; name=($p.Name -replace \'#\\d+$\',\'\'); pct=[math]::Round(([double]$p.PercentProcessorTime-[double]$o.PercentProcessorTime)/$dt*100/$n,1); mem=[double]$p.WorkingSetPrivate } } } }',
+  'ConvertTo-Json -Compress -InputObject @($r | Where-Object { $_.pct -ge 0.5 } | Sort-Object pct -Descending | Select-Object -First 10)',
+].join('; ');
+let cpuTop = { at: 0, list: [], error: '' }, cpuTopRun = null;
+function sampleCpuTop() {
+  if (cpuTopRun) return cpuTopRun;
+  if (Date.now() - cpuTop.at < 20000) return Promise.resolve(cpuTop);
+  cpuTopRun = new Promise((resolve) => {
+    const done = (list, error) => { cpuTop = { at: Date.now(), list, error: error || '' }; cpuTopRun = null; resolve(cpuTop); };
+    const clean = (rows) => (Array.isArray(rows) ? rows : rows ? [rows] : [])
+      .map((x) => ({ pid: Number(x.pid) || 0, name: String(x.name || '').slice(0, 60), pct: Math.max(0, Math.min(100, Math.round(Number(x.pct) * 10) / 10 || 0)), mem: Math.max(0, Number(x.mem) || 0) }))
+      .filter((x) => x.pid && x.name && x.pct >= 0.5).sort((a, b) => b.pct - a.pct).slice(0, 10);
+    const { execFile } = require('child_process');
+    if (process.platform === 'win32') {
+      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', CPU_TOP_PS], { timeout: 20000, windowsHide: true, maxBuffer: 1 << 20 }, (err, stdout) => {
+        if (err) return done([], err.killed ? 'Windows took too long to answer (the PC is very busy).' : `Windows didn't say (${String(err.message).split('\n')[0].slice(0, 120)}).`);
+        let rows;
+        try { rows = JSON.parse(String(stdout).trim() || '[]'); } catch { return done([], "Windows answered in a way the guard didn't understand."); }
+        done(clean(rows), '');
+      });
+    } else {
+      // Linux and macOS: ps gives each program's share since it started, a rougher picture than Windows' "right now".
+      execFile('ps', ['-A', '-o', 'pid=,pcpu=,rss=,comm='], { timeout: 10000, maxBuffer: 1 << 20 }, (err, stdout) => {
+        if (err) return done([], `The system didn't say (${String(err.message).split('\n')[0].slice(0, 120)}).`);
+        const cores = (os.cpus() || []).length || 1;
+        done(clean(String(stdout).split('\n').map((l) => l.trim().match(/^(\d+)\s+([\d.]+)\s+(\d+)\s+(.+)$/)).filter(Boolean)
+          .map((m) => ({ pid: m[1], pct: Number(m[2]) / cores, mem: Number(m[3]) * 1024, name: path.basename(m[4]) }))), '');
+      });
+    }
+  });
+  return cpuTopRun;
+}
+
 function diskInfo() {
   const paths = (Array.isArray(cfg.diskPaths) && cfg.diskPaths.length ? cfg.diskPaths : [DIR]).map(String).slice(0, 8);
   const out = [];
@@ -7208,6 +7252,13 @@ async function handle(req, res) {
       streams: { playing: health.playing, transcoding: health.transcoding, direct: health.direct, live: connections.inUse || 0 },
       disks: diskInfo(), emby: { online: embyReach.ok, error: embyReach.error }, history,
     });
+  }
+
+  // The busiest programs on the PC (guard 1.99.0). A slow answer comes back after 8 seconds with what was last measured.
+  if (url.pathname === '/server/top' && req.method === 'GET') {
+    const r = await Promise.race([sampleCpuTop(), new Promise((ok) => setTimeout(() => ok(null), 8000))]);
+    const cur = r || cpuTop;
+    return send(res, 200, { at: cur.at, list: cur.list, error: cur.error, checking: !r, cores: (os.cpus() || []).length, guardPids: [process.pid, process.ppid].filter(Boolean), platform: process.platform });
   }
 
   // ----- Announcements, support inbox, credit requests (admin) -----
