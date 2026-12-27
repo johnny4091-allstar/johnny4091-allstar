@@ -83,6 +83,7 @@ public class LivePlayerActivity extends Activity {
     /** Channels that stopped working while open (for Admin → Playback problems): how many, the last one, and why. */
     static final String RESULT_FAVS = "favs"; // JSON [{index, fav}] for channels the viewer starred or un-starred
     static final String RESULT_VISITED = "visited"; // JSON [index, ...]: channels the viewer settled on for a few seconds, oldest first
+    static final String RESULT_GROUPS = "groups"; // the viewer picked Groups in the channel list: the guide opens on its groups
     static final String RESULT_FAILED = "failed", RESULT_FAILED_NAME = "failedName", RESULT_FAILED_CODE = "failedCode";
     static final String RESULT_DEVICE_FAILED = "deviceFailed"; // a channel this device could not decode: never counted against the channel
 
@@ -1213,6 +1214,18 @@ public class LivePlayerActivity extends Activity {
         lastLp.setMargins(dp(10), 0, dp(10), dp(6));
         listPanel.addView(lastRow, 1, lastLp);
         listLastRow = lastRow;
+        // Groups, as in TiviMate (Left from the list): back to the guide with its groups open, the channel going on in the picture at the top.
+        TextView groupsRow = text(15, Color.WHITE, true);
+        groupsRow.setText("\u2630  Groups");
+        groupsRow.setPadding(dp(18), dp(10), dp(18), dp(10));
+        groupsRow.setFocusable(true);
+        groupsRow.setClickable(true);
+        groupsRow.setBackground(rowSelector());
+        groupsRow.setOnClickListener(v -> openGroups());
+        LinearLayout.LayoutParams groupsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        groupsLp.setMargins(dp(10), 0, dp(10), dp(6));
+        listPanel.addView(groupsRow, 1, groupsLp);
+        listGroupsRow = groupsRow;
         // Closed captions: on or off (remembered), for channels that carry them.
         TextView ccRow = text(15, Color.WHITE, true);
         ccRow.setText(captionsOn ? "CC  Captions: On" : "CC  Captions: Off");
@@ -1228,7 +1241,7 @@ public class LivePlayerActivity extends Activity {
         // A hint under the title: where the two buttons are and how to reach them.
         if (PlayerUi.isTv(this)) {
             TextView tip = text(12, Color.parseColor("#9FB0D6"), false);
-            tip.setText("Press \u25C0 to reach these buttons");
+            tip.setText("Press \u25C0 for the groups and these buttons");
             tip.setPadding(dp(20), 0, dp(14), dp(8));
             listPanel.addView(tip, 1);
         }
@@ -1298,7 +1311,8 @@ public class LivePlayerActivity extends Activity {
     /** Phones: "Last" and "Screens" buttons under the star (the remote has keys for them); null on a TV. */
     private TextView lastButton, screensButton;
     private FrameLayout rootFrame;
-    private TextView listScreensRow, listLastRow, listCcRow;
+    private TextView listScreensRow, listLastRow, listCcRow, listGroupsRow;
+    private boolean wantGroups; // Groups was picked in the channel list (RESULT_GROUPS)
     private TextView ccButton; // phones; null on a TV
     private boolean captionsOn;
     /** Several channels at once; null while the single picture is showing. */
@@ -1622,7 +1636,8 @@ public class LivePlayerActivity extends Activity {
         // Holding OK shows or hides the stream information (the list that the first press opened closes again).
         if (event.isLongPress() && (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER)) { if (listOpen()) hideList(); toggleStats(); return true; }
         if (listOpen()) {
-            if (code == KeyEvent.KEYCODE_DPAD_LEFT && listView.hasFocus() && listLastRow != null) { listLastRow.requestFocus(); return true; }
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT && listView.hasFocus() && (listGroupsRow != null || listLastRow != null)) { (listGroupsRow != null ? listGroupsRow : listLastRow).requestFocus(); return true; }
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT && listGroupsRow != null && listGroupsRow.hasFocus()) { openGroups(); return true; }
             if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_ESCAPE) {
                 hideList();
                 return true;
@@ -1720,6 +1735,12 @@ public class LivePlayerActivity extends Activity {
         finishWithResult();
     }
 
+    /** Groups (the channel list's first button): close the player and let the guide open its groups, as TiviMate's Left does. */
+    private void openGroups() {
+        wantGroups = true;
+        finishWithResult();
+    }
+
     private void finishWithResult() {
         // Free the video memory now, before the app's main screen comes back, rather than whenever
         // Android gets round to destroying this screen.
@@ -1747,6 +1768,7 @@ public class LivePlayerActivity extends Activity {
         } catch (Exception ignored) {
             // Favorites are saved on the next visit instead.
         }
+        result.putExtra(RESULT_GROUPS, wantGroups);
         result.putExtra(RESULT_STARTS, starts);
         result.putExtra(RESULT_START_AVG, starts == 0 ? 0 : (int) (startSumMs / starts));
         result.putExtra(RESULT_START_MAX, (int) startMaxMs);
