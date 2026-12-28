@@ -1552,7 +1552,7 @@
     if (!feed?.enabled || !isCurrent() || !(feed.games || []).some(near)) return; // nothing on or starting soon: do not load the channels at all
     let S;
     try {
-      if (!sports.loading || Date.now() - sports.at > 5 * 60000) { sports.at = Date.now(); sports.loading = sportsLoad(); sports.loading.catch(() => { sports.loading = null; }); }
+      if (!sports.loading || Date.now() - sports.at > 5 * 60000) { sports.at = Date.now(); sports.light = true; sports.loading = sportsLoad({ light: true }); sports.loading.catch(() => { sports.loading = null; }); }
       S = await sports.loading;
     } catch { return; }
     if (!isCurrent() || !box.isConnected) return;
@@ -4718,7 +4718,7 @@
     for (const a of aliases) { const f = sportNorm(a.from), to = sportNorm(a.to); if (f && f !== to) t = t.split(' ' + f + ' ').join(' ' + to + ' '); }
     return t.trim();
   };
-  const sports = { loading: null, at: 0 };
+  const sports = { loading: null, at: 0, light: false }; // light: loaded for Home's tile, without what's on each channel
 
   // ---- Customer's sports settings: spoiler-free and reminders (kept on the account as "aurora-sports") ----
   const SPORTS_PREFS = 'aurora-sports', REMIND_LEAD = 10 * 60000;
@@ -4811,29 +4811,38 @@
 
   // ---- Finding the games ----
   // Sports channels, their guide listings, the score feed and the aliases, all loaded once and kept for ten minutes.
-  async function sportsLoad() {
+  // light: for Home's "game on" tile, which finds a game's channels from the networks showing it, so it skips asking the provider what's
+  // on each channel (a request per channel, which in a browser all go through Aurora Guard on the PC).
+  async function sportsLoad({ light = false } = {}) {
     const src = await iptvSource();
     const cats = src.categories.filter((c) => SPORT_CATS.test(c.name)).slice(0, 24);
     const seen = new Set(), channels = [];
-    const queue = cats.slice();
-    const worker = async () => {
-      while (queue.length) {
-        const c = queue.shift();
-        let list = [];
-        try { list = await iptvChannels(c.id); } catch { continue; }
-        for (const ch of list) { const k = ch.id || ch.name; if (!seen.has(k) && channels.length < 800) { seen.add(k); channels.push({ ch, cat: c.name }); } }
-      }
-    };
-    await Promise.all([0, 1, 2, 3].map(worker));
+    const add = (list, cat) => { for (const ch of list) { const k = ch.id || ch.name; if (!seen.has(k) && channels.length < 800) { seen.add(k); channels.push({ ch, cat }); } } };
+    // One whole channel list, sorted into the sports groups here. Asking the provider for each group took up to 24 more requests, and in a
+    // browser every one of them goes through Aurora Guard on the PC: on a game day each sign-in was a burst of requests to it.
+    let all = null;
+    try { all = await iptvAllChannels(); } catch { /* the groups one by one, below */ }
+    if (all) {
+      for (const c of cats) add(src.groups.has(c.id) ? src.groups.get(c.id) : all.filter((ch) => String(ch.group) === c.id), c.name);
+    } else {
+      const queue = cats.slice();
+      const worker = async () => {
+        while (queue.length) {
+          const c = queue.shift();
+          let list = [];
+          try { list = await iptvChannels(c.id); } catch { continue; }
+          add(list, c.name);
+        }
+      };
+      await Promise.all([0, 1].map(worker));
+    }
     // Sports channels are not always in a group with a sports name: a provider may keep ESPN, FS1, TNT or the local ABC, CBS, NBC and FOX in
     // "USA", "Entertainment" or "Locals". Channels whose own name is a well-known sports broadcaster are added from the whole lineup too.
-    try {
-      for (const ch of await iptvAllChannels()) {
-        const k = ch.id || ch.name;
-        if (channels.length >= 1200) break;
-        if (!seen.has(k) && SPORT_NETS.test(ch.name || '')) { seen.add(k); channels.push({ ch, cat: iptv.catNames?.get(String(ch.group)) || 'Sports' }); }
-      }
-    } catch { /* the sports groups alone */ }
+    for (const ch of all || []) {
+      const k = ch.id || ch.name;
+      if (channels.length >= 1200) break;
+      if (!seen.has(k) && SPORT_NETS.test(ch.name || '')) { seen.add(k); channels.push({ ch, cat: iptv.catNames?.get(String(ch.group)) || 'Sports' }); }
+    }
     const [guide, feed, al] = await Promise.all([
       loadIptvGuide().catch(() => null),
       guardEnabled ? guard('/sports/games', { params: { userId: state.userId }, quick: true }).catch(() => null) : null,
@@ -4848,13 +4857,14 @@
           if (pr.end > Date.now() - 3 * 3600000 && pr.start < to) events.push({ ch, cat, title: pr.title || '', start: pr.start, end: pr.end });
         }
       }
-    } else if (iptv.config?.type === 'xtream') {
+    } else if (iptv.config?.type === 'xtream' && !light) {
       // No full guide (a browser, or the provider has none): the provider's short listing says what's on now, for the first few channels.
-      const queue2 = channels.slice(0, 150);
+      // Each channel is a request (through Aurora Guard in a browser), so only the Sports page asks, for 40 channels, 3 at a time.
+      const queue2 = channels.slice(0, 40);
       const w2 = async () => { while (queue2.length) { const { ch, cat } = queue2.shift(); const n = await iptvNow(ch).catch(() => null); if (n?.title) events.push({ ch, cat, title: n.title, start: n.start || Date.now() - 600000, end: n.end || Date.now() + 1800000 }); } };
-      await Promise.all([0, 1, 2, 3, 4, 5].map(w2));
+      await Promise.all([0, 1, 2].map(w2));
     }
-    return { channels: channels.map((x) => x.ch), events, feed: feed && feed.enabled ? feed : null, aliases: al?.aliases || [], cats: cats.length, guide: !!guide };
+    return { channels: channels.map((x) => x.ch), events, feed: feed && feed.enabled ? feed : null, aliases: al?.aliases || [], cats: cats.length, guide: !!guide, light: light && !guide };
   }
 
   // Turns the guide events and the feed's games into cards (each a game, with its channels).
@@ -5271,7 +5281,7 @@
     body.innerHTML = '<div class="spinner"></div>';
     let S;
     try {
-      if (!sports.loading || Date.now() - sports.at > 5 * 60000) { sports.at = Date.now(); sports.loading = sportsLoad(); sports.loading.catch(() => { sports.loading = null; }); }
+      if (!sports.loading || sports.light || Date.now() - sports.at > 5 * 60000) { sports.at = Date.now(); sports.light = false; sports.loading = sportsLoad(); sports.loading.catch(() => { sports.loading = null; }); }
       S = await sports.loading;
     } catch (e) { if (isCurrent()) liveError(body, `Couldn't load the sports schedule: ${esc(e.message)}`, () => { sports.loading = null; route(); }); return; }
     if (!isCurrent()) return;
@@ -13535,6 +13545,8 @@
           [['', "Customer's choice (Direct unless they change it)"], ['direct', 'Direct for everyone'], ['server', 'Through the Aurora server for everyone']], cfg.liveVia || '')}
         ${sel('maxQuality', 'Streaming quality limit', 'The highest quality movies and shows may use, whatever the customer picks. Lowering it saves your server and upload bandwidth.',
           [[0, 'No limit'], ...QUALITY_OPTIONS.slice(1).map((q) => [q.bitrate, q.label])], Number(cfg.maxQuality) || 0)}
+        ${sel('nearLimit', 'A little over the quality limit', "A movie or show up to a quarter over the limit (your limit above, or what the customer's speed test allows) plays as it is instead of being converted to fit. Converting it takes your server's whole processor to save very little. It never overrides a lower quality a customer picked themselves.",
+          [['', 'Play as it is (recommended)'], ['convert', 'Convert to fit']], cfg.nearLimit || '')}
         ${sel('stallSeconds', 'Reconnect a stalled stream after', 'If a movie, show or channel sits buffering this long without recovering, the player reconnects at the same spot. Shorter recovers faster from a dead connection but may cut in on a slow one. Normal is 30 seconds for movies and shows, 25 for Live TV.',
           [[0, 'Normal'], [10, '10 seconds'], [15, '15 seconds'], [20, '20 seconds'], [30, '30 seconds'], [45, '45 seconds'], [60, '60 seconds']], Number(cfg.stallSeconds) || 0)}
         ${sel('appLock', 'Lock Aurora with the phone\'s PIN or fingerprint', "Phones only (never on TVs). With 'Required', Aurora asks for the phone's screen lock when it opens and after a minute away. Phones with no screen lock set are not affected.",
@@ -13614,7 +13626,7 @@
     };
     const pick = (id) => $(`[data-pb="${id}"]`, body).value;
     $('[data-save]', body).addEventListener('click', () => {
-      const value = { liveBuffer: pick('liveBuffer'), maxQuality: Number(pick('maxQuality')) || 0, stallSeconds: Number(pick('stallSeconds')) || 0, appLock: pick('appLock'), player: pick('player'), asIs: pick('asIs'), rtScores: pick('rtScores'), downloads: pick('downloads'), seasonal: pick('seasonal'), santa: pick('santa'), liveVia: pick('liveVia'), t: Date.now() };
+      const value = { liveBuffer: pick('liveBuffer'), maxQuality: Number(pick('maxQuality')) || 0, stallSeconds: Number(pick('stallSeconds')) || 0, appLock: pick('appLock'), player: pick('player'), asIs: pick('asIs'), nearLimit: pick('nearLimit'), rtScores: pick('rtScores'), downloads: pick('downloads'), seasonal: pick('seasonal'), santa: pick('santa'), liveVia: pick('liveVia'), t: Date.now() };
       save(value, 'Playback settings saved.');
     });
     $('[data-reset]', body).addEventListener('click', () => save(null, 'Customers choose again.'));
@@ -13962,6 +13974,30 @@
     });
   }
 
+  // What a program on the PC is, in plain words, for Admin → Server health's list of the busiest ones (guard 1.99.0).
+  const PROC_INFO = [
+    [/^ffmpeg$/i, 'Emby converting video', "Emby's converter. It also makes thumbnails and chapter pictures for new titles (Emby → Scheduled tasks), which never show as a conversion."],
+    [/^embyserver$/i, 'Emby', 'Scanning the libraries, getting pictures and details, or serving the apps.'],
+    [/^(radarr|sonarr|prowlarr|lidarr|readarr|bazarr)$/i, '', 'Finding, downloading or importing titles.'],
+    [/^(qbittorrent|utorrent|bittorrent|transmission.*|deluge.*|vuze)$/i, 'A download program', 'Downloading, or checking a finished download.'],
+    [/^(sabnzbd.*|nzbget)$/i, 'A download program', 'Downloading, repairing or unpacking a download.'],
+    [/^(unrar|rar|winrar|7z|7zg|par2.*|multipar.*)$/i, 'Unpacking a download', 'It stops when the download is unpacked.'],
+    [/^msmpeng$/i, 'Windows Security', 'Scanning files, often new downloads. It calms down when the scan is done.'],
+    [/^(searchindexer|searchprotocolhost|searchfilterhost)$/i, 'Windows Search', 'Indexing files on the drives.'],
+    [/^(tiworker|trustedinstaller|mousocoreworker|wuauclt|usoclient|wuaucltcore)$/i, 'Windows Update', 'Installing updates. It finishes by itself.'],
+    [/^(chrome|msedge|firefox|opera|brave)$/i, 'A web browser', ''],
+    [/^(plex media server|plex transcoder)$/i, 'Plex', ''],
+    [/^system$/i, 'Windows itself', 'Drivers and disks.'],
+    [/^svchost$/i, 'Windows services', ''],
+    [/^dwm$/i, 'Windows display', ''],
+  ];
+  function procInfo(p, guardPids = []) {
+    if (/^node$/i.test(p.name) && guardPids.includes(p.pid)) return { label: 'Aurora Guard', note: '' };
+    const hit = PROC_INFO.find(([re]) => re.test(p.name));
+    if (!hit) return { label: p.name, note: '' };
+    return { label: hit[1] || p.name.charAt(0).toUpperCase() + p.name.slice(1), note: hit[2] };
+  }
+
   async function adminServer(body, isCurrent) {
     if (!guardEnabled) return needGuard(body, 'Server health');
     // The message customers see at the top of Settings → Status. Kept apart from the numbers below, which redraw every 15 s.
@@ -13988,6 +14024,34 @@
     let checkHtml = '<p class="muted">Press Run checks to test the Emby server, Aurora Guard, your TV provider, app updates and the last day of playback problems.</p>', checkBtn = 'Run checks', checking = false;
     const ago = (t) => { const sec = Math.max(0, Math.round((Date.now() - t) / 1000)); return sec < 5 ? 'just now' : sec < 60 ? sec + ' seconds ago' : Math.round(sec / 60) + ' min ago'; };
     let lastDrawn = null;
+    // The busiest programs (guard 1.99.0): asked for when the page opens and every 30 seconds after, apart from the 15-second numbers.
+    let top = null;
+    const topHtml = () => {
+      const head = '<h2>What\'s using the processor <small>Right now · checked every 30 seconds while this page is open</small></h2>';
+      if (!top) return `${head}<p class="muted">Checking which programs are busy…</p>`;
+      if (top.old) return `${head}<p class="muted">Update Aurora Guard to 1.99.0 (Settings and tools, below) to see which programs are using the processor.</p>`;
+      if (top.failed) return `${head}<p class="muted">${esc(top.failed)}</p>`;
+      if (top.checking && !(top.list || []).length) return `${head}<p class="muted">Checking which programs are busy… The PC is slow to answer, so this can take a few seconds.</p>`;
+      const list = top.list || [], explained = new Set();
+      const rows = list.map((p) => {
+        const info = procInfo(p, top.guardPids || []), pct = Math.round(p.pct);
+        if (explained.has(info.label)) info.note = ''; else explained.add(info.label); // the same program twice: its note once
+        return `<div class="admin-row"><div class="admin-row-main"><strong>${esc(info.label)}</strong>${info.label.toLowerCase() !== p.name.toLowerCase() ? ` <span class="muted">${esc(p.name)}</span>` : ''}
+          <div class="usage-bar${pct >= 50 ? ' bad' : ''}"><span style="width:${Math.max(2, Math.min(100, pct))}%"></span></div>${info.note ? `<div class="muted">${esc(info.note)}</div>` : ''}</div>
+          <div class="admin-row-time">${pct < 1 ? '<1' : pct}%${p.mem ? `<div class="muted">${esc(fmtBytes(p.mem))}</div>` : ''}</div></div>`;
+      }).join('');
+      return `${head}${top.error ? `<p class="muted">${esc(top.error)}</p>` : rows ? `<div class="admin-list">${rows}</div>` : '<p class="muted">Nothing is busy right now.</p>'}
+        ${top.platform && top.platform !== 'win32' ? '<p class="muted">On this system each program\'s share is since it started, not just right now.</p>' : ''}`;
+    };
+    const paintTop = () => { const el = $('[data-top-card]', main); if (el) el.innerHTML = topHtml(); };
+    let topRetry = 0;
+    const loadTop = async () => {
+      try { top = await guard('/server/top'); } catch (e) { top = e.status === 404 ? { old: true } : { failed: "Couldn't ask Aurora Guard which programs are busy: " + e.message }; }
+      if (!isCurrent()) return;
+      paintTop();
+      // The PC was too busy to answer in time: what it measured shows a few seconds later.
+      if (top?.checking && topRetry++ < 2) setTimeout(() => { if (isCurrent() && body.isConnected) loadTop(); }, 6000);
+    };
     const pill = (lvl, kind) => `<span class="srv-pill ${lvl}">${lvl === 'ok' ? 'Healthy' : kind === 'disk' ? (lvl === 'warn' ? 'Getting full' : 'Almost full') : lvl === 'warn' ? 'Busy' : 'Needs attention'}</span>`;
     const draw = (s) => {
       lastDrawn = s;
@@ -13997,7 +14061,7 @@
       const diskL = (d) => (d.error ? 'warn' : d.freePct < 10 ? 'bad' : d.freePct < 20 ? 'warn' : 'ok');
       const problems = [];
       if (!s.emby.online) problems.push('Emby cannot be reached, so nobody can watch. Check that Emby is running on the PC.');
-      if (cpuL !== 'ok') problems.push(cpuL === 'bad' ? 'The processor is almost maxed out. Streams may stutter. Fewer people converting video would help.' : 'The processor is working hard right now.');
+      if (cpuL !== 'ok') problems.push(cpuL === 'bad' ? 'The processor is almost maxed out. Streams may stutter, and the website and Windows app get slow. See what\'s using it below.' : 'The processor is working hard right now. See what\'s using it below.');
       if (memL !== 'ok') problems.push(memL === 'bad' ? 'The PC is nearly out of memory. Restart a heavy program or the PC at a quiet time.' : 'Memory use is high.');
       for (const d of s.disks || []) { const l = diskL(d); if (l === 'bad') problems.push(`${d.path} is almost full (${d.freePct}% free). Free up space soon.`); else if (l === 'warn' && !d.error) problems.push(`${d.path} is getting full (${d.freePct}% free).`); }
       const level = problems.length === 0 ? 'ok' : (!s.emby.online || cpuL === 'bad' || memL === 'bad' || (s.disks || []).some((d) => diskL(d) === 'bad')) ? 'bad' : 'warn';
@@ -14019,6 +14083,7 @@
           ${tile('Memory', s.mem.pct == null ? '…' : s.mem.pct + '%', `${fmtBytes(s.mem.used)} of ${fmtBytes(s.mem.total)}`, memL)}
           ${tile('Watching now', total, total ? `${s.streams.playing} playing${s.streams.live ? ` · ${s.streams.live} live TV` : ''} · ${s.streams.transcoding} converting` : 'Nobody is watching', 'ok')}
         </div>
+        <section class="admin-card" data-top-card>${topHtml()}</section>
         <section class="admin-card"><h2>Service checks</h2>
           <div data-health>${checkHtml}</div>
           <button class="btn btn-white" data-srv-check ${checking ? 'disabled' : ''}>${esc(checkBtn)}</button></section>
@@ -14060,6 +14125,11 @@
     try { s = await guard('/server'); } catch (e) { if (isCurrent()) body.innerHTML = `<section class="admin-card"><h2>Server health</h2><p class="live-result bad">${guardOldNote(e, 'server health')}</p></section>`; return; }
     if (!isCurrent()) return;
     s.__at = Date.now(); draw(s);
+    loadTop();
+    const topTimer = routeInterval(() => {
+      if (!isCurrent() || !body.isConnected) { clearInterval(topTimer); return; }
+      if (!document.hidden && !top?.old) { topRetry = 0; loadTop(); }
+    }, 30000);
     // Refresh every 15 s while the page is open.
     const timer = routeInterval(async () => {
       if (!isCurrent() || !body.isConnected) { clearInterval(timer); return; }
@@ -14637,6 +14707,16 @@
   const qualityChoices = () => QUALITY_OPTIONS.filter((q, i) => i === 0 || !qualityCap() || q.bitrate <= qualityCap());
   const shownQuality = () => (autoQuality() || !qualityCap() ? ownBitrate() : Math.min(ownBitrate(), qualityCap()));
   const autoQuality = () => ownBitrate() === QUALITY_OPTIONS[0].bitrate;
+  // A file only a little over the limit (up to a quarter over) plays as it is. Converting it to fit takes the server's whole processor
+  // (a 6.7 Mbps film re-encoded to 6.2 Mbps, say) to save next to nothing. It covers the speed test and the admin's limit, not a lower
+  // quality the customer picked themselves. Admin → Playback "A little over the quality limit" can turn it off.
+  const NEAR_LIMIT = 1.25;
+  function nearLimitBitrate(item, limit, skip) {
+    if (skip || playbackCfg.nearLimit === 'convert' || !autoQuality()) return limit;
+    const file = Number(item?.MediaSources?.[0]?.Bitrate) || 0;
+    if (!file || file <= limit || file > limit * NEAR_LIMIT) return limit;
+    return Math.ceil(file * 1.05);
+  }
 
   // "Auto" quality: measure the connection to the Emby server (as Emby's own apps do) so a film that's bigger
   // than the connection can carry gets sized down by Emby instead of stopping to buffer every few seconds.
@@ -14907,15 +14987,17 @@
       const asIs = (native ? !forceTranscode : iosLight) && autoQuality() && playAsIs(full);
       player.asIs = asIs;
       // noCap: Emby's conversion failed at the measured limit, so this time let the file play as it is (an admin's limit still holds).
-      const bitrate = noCap || asIs ? (qualityCap() || QUALITY_OPTIONS[0].bitrate) : await playbackBitrate();
+      const limit = noCap || asIs ? (qualityCap() || QUALITY_OPTIONS[0].bitrate) : await playbackBitrate();
       if (stale()) return;
+      const bitrate = nearLimitBitrate(full, limit, isLive || forceTranscode);
+      if (bitrate !== limit) appLog.add('info', `Playing ${full.Name} as it is: at ${(bitrate / 1.05 / 1e6).toFixed(1)} Mbps it is only a little over the ${(limit / 1e6).toFixed(1)} Mbps limit, and converting it would take the server's whole processor`);
       player.bitrate = bitrate;
       // Tell the Guard whose limit this is (the customer's own quality choice, the admin's, or the speed test), so Admin → Usage can say
       // why a file was converted to fit. Only the reason and the number are sent.
       if (guardEnabled && !player.isLive) {
         const cap = qualityCap(), top = QUALITY_OPTIONS[0].bitrate;
-        const why = !autoQuality() ? (cap && cap < ownBitrate() ? 'admin' : 'own') : cap && bitrate >= cap ? 'admin' : bitrate < top ? 'speed' : 'none';
-        guard('/play-limit', { method: 'POST', quick: true, body: { deviceId: state.deviceId, why, bitrate }, params: { userId: state.userId } }).catch(() => { /* an older Guard */ });
+        const why = !autoQuality() ? (cap && cap < ownBitrate() ? 'admin' : 'own') : cap && limit >= cap ? 'admin' : limit < top ? 'speed' : 'none';
+        guard('/play-limit', { method: 'POST', quick: true, body: { deviceId: state.deviceId, why, bitrate: limit }, params: { userId: state.userId } }).catch(() => { /* an older Guard */ });
       }
       const params = { UserId: state.userId, IsPlayback: true, AutoOpenLiveStream: true, MaxStreamingBitrate: bitrate };
       if (audioIndex != null) params.AudioStreamIndex = audioIndex;
