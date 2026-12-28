@@ -2786,6 +2786,25 @@
       src.groups.set(id, chans);
       if (src.all) src.all.push(...chans); else (src.customAll = src.customAll || []).push(...chans);
     }
+    // Channels of yours added to one of the provider's own groups (guard 1.99.1): they join that group, after the provider's channels.
+    // An M3U list has its groups already; an Xtream group is read when it is opened (iptvChannels adds them then). A group the customer's
+    // plan doesn't show keeps them out too.
+    const norm = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+    const shown = new Map(src.categories.filter((c) => !c.custom).map((c) => [norm(c.id), c]));
+    const into = new Map();
+    for (const i of customCh.items || []) {
+      if (!i.pcat || i.cat) continue;
+      const cat = shown.get(norm(i.pcat));
+      if (!cat) continue;
+      const gid = String(cat.id);
+      if (!into.has(gid)) into.set(gid, []);
+      into.get(gid).push({ id: 'c' + i.id, custom: true, name: i.name, logo: i.logo || '', num: i.num || '', group: cat.id, epgId: i.epgId || '', url: i.url, editKey: '', alts: (i.backups || []).map((b) => b.url).filter(Boolean) });
+    }
+    for (const [gid, chans] of into) {
+      if (src.groups.has(gid)) { src.groups.set(gid, [...src.groups.get(gid), ...chans]); const cat = shown.get(norm(gid)); if (cat && cat.count != null) cat.count += chans.length; }
+      if (src.all) src.all.push(...chans); else (src.customAll = src.customAll || []).push(...chans);
+    }
+    src.customIn = into;
     return src;
   }
   function xtChannel(cfg, st) {
@@ -3062,6 +3081,8 @@
       if (ok && !ok(catId)) return [];
       const list = await xtJson(cfg, { action: 'get_live_streams', category_id: catId }, { saved: true, maxAge: LIST_MAX_AGE });
       const chans = (Array.isArray(list) ? list : []).map((st) => xtChannel(cfg, st)).filter((c) => !c.hidden);
+      const mine = src.customIn?.get(String(catId)); // channels of yours added to this group of the provider's
+      if (mine?.length) chans.push(...mine);
       src.groups.set(catId, chans);
       return chans;
     }
@@ -13032,7 +13053,22 @@
     try { await load(); } catch (e) { if (isCurrent()) body.innerHTML = `<section class="admin-card"><h2>Channels</h2><p class="empty-msg">${e.status === 404 ? 'Update Aurora Guard to 1.28.0 first.' : esc(e.message)}</p></section>`; return; }
     if (!isCurrent()) return;
     const catName = (id) => (cu.cats.find((c) => c.id === id) || {}).name || '';
-    const catOptions = (sel) => cu.cats.map((c) => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
+    // The groups a channel can go in: your own categories, and (guard 1.99.1) the provider's own groups. Values: "c:<id>" or "p:<group id>".
+    let provGroups = null; // [{ id, name }] once read; [] when Live TV isn't set up
+    const groupOf = (i) => (i.pcat ? 'p:' + i.pcat : 'c:' + (i.cat || ''));
+    const groupLabel = (i) => (i.pcat ? `${i.pcatName || (provGroups || []).find((g) => String(g.id) === String(i.pcat))?.name || i.pcat} (provider's group)` : catName(i.cat));
+    const catOptions = (sel, first = 'Pick a group') => {
+      const own = cu.cats.map((c) => `<option value="c:${esc(c.id)}"${'c:' + c.id === sel ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
+      const prov = (provGroups || []).map((g) => `<option value="p:${esc(g.id)}"${'p:' + g.id === sel ? ' selected' : ''}>${esc(g.name)}</option>`).join('');
+      const empty = !own && !prov;
+      return `<option value="">${esc(empty ? (provGroups ? 'Make a category above first' : 'Loading the groups…') : first)}</option>`
+        + (own ? `<optgroup label="Your categories">${own}</optgroup>` : '')
+        + (prov ? `<optgroup label="Your provider's groups">${prov}</optgroup>` : (provGroups ? '' : '<option value="" disabled>Loading your provider\'s groups…</option>'));
+    };
+    const groupBody = (v) => {
+      if (v.startsWith('p:')) { const id = v.slice(2); return { pcat: id, pcatName: (provGroups || []).find((g) => String(g.id) === id)?.name || id }; }
+      return { cat: v.startsWith('c:') ? v.slice(2) : v };
+    };
     let filterCat = '', q = '', pq = '';
     const field = (k, label, val = '', ph = '', type = 'text') => `<label class="admin-field"><span>${esc(label)}</span><input type="${type}" data-k="${k}" value="${esc(val)}" placeholder="${esc(ph)}" autocomplete="off"></label>`;
     const say = (sel, html, cls = '') => { const el = $(sel, body); if (el) { el.className = 'live-result' + (cls ? ' ' + cls : ''); el.innerHTML = html; } };
@@ -13043,7 +13079,7 @@
     };
 
     const itemRow = (i) => `<div class="admin-row chan-row" data-item="${esc(i.id)}"><div class="admin-row-main"><strong>${esc(i.name)}</strong>${i.on === false ? ' <span class="pill">off</span>' : ''}
-        <div class="muted">${esc(catName(i.cat))}${i.num ? ' · #' + esc(i.num) : ''} · ${esc(i.url.length > 70 ? i.url.slice(0, 70) + '…' : i.url)}</div></div>
+        <div class="muted">${esc(groupLabel(i))}${i.num ? ' · #' + esc(i.num) : ''} · ${esc(i.url.length > 70 ? i.url.slice(0, 70) + '…' : i.url)}</div></div>
         <div class="plan-actions"><button class="btn btn-gray" data-edit-item>Edit</button><button class="btn btn-gray" data-backups>Backups${i.backups && i.backups.length ? ` (${i.backups.length})` : ''}</button><button class="btn btn-gray" data-toggle-item>${i.on === false ? 'Turn on' : 'Turn off'}</button><button class="btn btn-gray" data-del-item>Delete</button></div>
         <div class="chan-edit hidden" data-edit-box></div></div>`;
     const provRow = (c) => `<div class="admin-row chan-row" data-pkey="${esc(c.editKey)}"><div class="admin-row-main"><strong>${esc(c.name)}</strong>${c.edited ? ' <span class="pill warn">fixed</span>' : ''}${c.hidden ? ' <span class="pill">hidden</span>' : ''}
@@ -13083,13 +13119,20 @@
       } catch (e) { res.innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
     };
     const paintLists = () => {
-      const list = cu.items.filter((i) => (!filterCat || i.cat === filterCat) && (!q || i.name.toLowerCase().includes(q)));
+      const list = cu.items.filter((i) => (!filterCat || groupOf(i) === filterCat) && (!q || i.name.toLowerCase().includes(q)));
       $('[data-items]', body).innerHTML = list.slice(0, 200).map(itemRow).join('') || `<p class="muted">${cu.items.length ? 'No channels match.' : 'No channels of your own yet. Add one above, or import a playlist.'}</p>`;
       $('[data-count]', body).textContent = `${cu.items.length}`;
       $('[data-cats]', body).innerHTML = cu.cats.map((c) => `<div class="admin-row" data-cat="${esc(c.id)}"><div class="admin-row-main"><strong>${esc(c.name)}</strong> <span class="pill">${cu.items.filter((i) => i.cat === c.id).length} channels</span>${c.adult ? ' <span class="pill warn">adult</span>' : ''}</div>
         <div class="plan-actions"><button class="btn btn-gray" data-rename-cat>Rename</button><button class="btn btn-gray" data-adult-cat>${c.adult ? 'Not adult' : 'Mark adult'}</button><button class="btn btn-gray" data-del-cat>Delete</button></div></div>`).join('') || '<p class="muted">No categories yet. Make one first (for example "My channels").</p>';
       for (const sel of $$('[data-catsel]', body)) { const keep = sel.value; sel.innerHTML = catOptions(keep || ''); if (keep) sel.value = keep; }
-      const fc = $('[data-filter-cat]', body); if (fc) { fc.innerHTML = '<option value="">All categories</option>' + catOptions(filterCat); fc.value = filterCat; }
+      // Show: your categories, and the provider's groups that hold channels of yours
+      const fc = $('[data-filter-cat]', body);
+      if (fc) {
+        const used = [...new Map(cu.items.filter((i) => i.pcat).map((i) => [String(i.pcat), i])).values()];
+        fc.innerHTML = '<option value="">All categories</option>' + cu.cats.map((c) => `<option value="c:${esc(c.id)}">${esc(c.name)}</option>`).join('')
+          + (used.length ? `<optgroup label="Your provider's groups">${used.map((i) => `<option value="p:${esc(i.pcat)}">${esc(i.pcatName || i.pcat)}</option>`).join('')}</optgroup>` : '');
+        fc.value = filterCat;
+      }
       paintProv(); paintProvs();
     };
     const paintProv = () => {
@@ -13119,7 +13162,7 @@
         <div class="m-actions"><button class="btn btn-white" data-add-cat>Add category</button></div></section>
       <section class="admin-card"><h2>Add a channel</h2>
         <div class="plan-grid">
-          <label class="admin-field"><span>Category</span><select data-k="cat" data-catsel>${catOptions('')}</select></label>
+          <label class="admin-field"><span>Group</span><select data-k="cat" data-catsel>${catOptions('')}</select></label>
           ${field('name', 'Channel name', '', 'e.g. My Sports')}
           ${field('url', 'Stream address', '', 'https://…/stream.m3u8')}
           ${field('logo', 'Picture address (optional)', '', 'https://…/logo.png')}
@@ -13128,8 +13171,8 @@
         </div>
         <div class="m-actions"><button class="btn btn-white" data-add-item>Add channel</button></div></section>
       <section class="admin-card"><h2>Import a playlist (M3U)</h2>
-        <p class="muted">Paste an M3U playlist, or choose a file. Every channel in it is added to the category you pick.</p>
-        <label class="admin-field"><span>Category</span><select data-catsel data-imp-cat>${catOptions('')}</select></label>
+        <p class="muted">Paste an M3U playlist, or choose a file. Every channel in it is added to the group you pick: a category of yours, or one of your provider's groups.</p>
+        <label class="admin-field"><span>Group</span><select data-catsel data-imp-cat>${catOptions('')}</select></label>
         <label class="admin-field"><span>Playlist</span><textarea rows="5" data-imp-text placeholder="#EXTM3U&#10;#EXTINF:-1 tvg-logo=&quot;…&quot; group-title=&quot;…&quot;,Channel name&#10;https://…"></textarea></label>
         <div class="m-actions"><input type="file" data-imp-file accept=".m3u,.m3u8,.txt,text/plain"><button class="btn btn-white" data-import>Import</button></div>
         <div class="live-result" data-imp-result></div></section>
@@ -13141,6 +13184,15 @@
         <p class="muted">Rename a channel, change its picture or number, point it at the right guide listing, play another stream instead, or hide it. The fix stays when the provider updates its list.</p>
         <div data-prov></div></section>`;
     paintLists();
+    // The provider's groups, for the Group menus (the same list the apps show; categories of yours are left out here).
+    (async () => {
+      try {
+        if (!iptvOn(iptv.config)) await refreshIptvConfig(); // the Live TV settings may still be on their way when Admin opens straight on this page
+        provGroups = iptvOn(iptv.config) ? (await iptvSource(iptv.config)).categories.filter((c) => !c.custom).map((c) => ({ id: String(c.id), name: c.name })) : [];
+      }
+      catch { provGroups = []; }
+      if (isCurrent()) paintLists();
+    })();
 
     const itemOf = (el) => cu.items.find((i) => i.id === el.closest('[data-item]')?.dataset.item);
     const editBox = (row, html, onSave) => {
@@ -13233,19 +13285,21 @@
       }
       if (t.matches('[data-add-item]')) {
         const get = (k) => $(`[data-k="${k}"]`, body).value;
-        const r = await call('/channels/items', 'POST', { cat: get('cat'), name: get('name'), url: get('url'), logo: get('logo'), num: get('num'), epgId: get('epgId') });
+        if (!get('cat')) return say('[data-chan-result]', 'Pick a group first: one of your categories, or one of your provider\'s groups.', 'bad');
+        const r = await call('/channels/items', 'POST', { ...groupBody(get('cat')), name: get('name'), url: get('url'), logo: get('logo'), num: get('num'), epgId: get('epgId') });
         if (r) { for (const k of ['name', 'url', 'logo', 'num', 'epgId']) $(`[data-k="${k}"]`, body).value = ''; say('[data-chan-result]', 'Channel added.', 'good'); paintLists(); }
         return;
       }
       if (t.matches('[data-import]')) {
         const text = $('[data-imp-text]', body).value, catId = $('[data-imp-cat]', body).value;
+        if (!catId) return say('[data-imp-result]', 'Pick a group first.', 'bad');
         if (!/#EXTINF/.test(text)) return say('[data-imp-result]', 'That does not look like an M3U playlist.', 'bad');
         const chans = parseM3u(text).all.filter((c) => /^https?:\/\//i.test(c.url)).map((c) => ({ name: c.name, url: c.url, logo: c.logo, num: c.num, epgId: c.epgId }));
         if (!chans.length) return say('[data-imp-result]', 'No channels with an http(s) address found.', 'bad');
         say('[data-imp-result]', '<div class="spinner"></div>');
         let added = 0, skipped = 0;
         for (let i = 0; i < chans.length; i += 500) {
-          const r = await call('/channels/items/bulk', 'POST', { cat: catId, items: chans.slice(i, i + 500) }, '[data-imp-result]');
+          const r = await call('/channels/items/bulk', 'POST', { ...groupBody(catId), items: chans.slice(i, i + 500) }, '[data-imp-result]');
           if (!r) return; added += r.added; skipped += r.skipped;
         }
         $('[data-imp-text]', body).value = '';
@@ -13269,8 +13323,8 @@
       if (row) {
         const it = itemOf(t);
         if (t.matches('[data-edit-item]')) {
-          editBox(row, `<div class="plan-grid"><label class="admin-field"><span>Category</span><select data-k="cat">${catOptions(it.cat)}</select></label>${field('name', 'Name', it.name)}${field('url', 'Stream address', it.url)}${field('logo', 'Picture address', it.logo)}${field('num', 'Number', it.num)}${field('epgId', 'Guide ID', it.epgId)}</div>`,
-            async (get) => !!(await call(`/channels/items/${it.id}`, 'PUT', { cat: get('cat'), name: get('name'), url: get('url'), logo: get('logo'), num: get('num'), epgId: get('epgId') })));
+          editBox(row, `<div class="plan-grid"><label class="admin-field"><span>Group</span><select data-k="cat">${catOptions(groupOf(it))}</select></label>${field('name', 'Name', it.name)}${field('url', 'Stream address', it.url)}${field('logo', 'Picture address', it.logo)}${field('num', 'Number', it.num)}${field('epgId', 'Guide ID', it.epgId)}</div>`,
+            async (get) => !!(await call(`/channels/items/${it.id}`, 'PUT', { ...(get('cat') ? groupBody(get('cat')) : {}), name: get('name'), url: get('url'), logo: get('logo'), num: get('num'), epgId: get('epgId') })));
         } else if (t.matches('[data-toggle-item]')) { if (await call(`/channels/items/${it.id}`, 'PUT', { on: it.on === false })) paintLists(); }
         else if (t.matches('[data-del-item]')) { if (await confirmAction(`Delete "${it.name}"?`, 'It disappears from every customer\'s Live TV.', 'Delete') && await call(`/channels/items/${it.id}`, 'DELETE')) paintLists(); }
         return;

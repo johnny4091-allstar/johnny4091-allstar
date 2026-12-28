@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.98.1';
+const VERSION = '1.99.1';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -2860,10 +2860,14 @@ function chanItemFrom(b, old) {
   const pick = (k, f) => (b[k] !== undefined ? f(b[k]) : o[k] || '');
   const item = { id: o.id, cat: o.cat, name: pick('name', (v) => chanText(v, 80)), url: pick('url', chanUrl), logo: pick('logo', (v) => { const t = chanUrl(v); return t; }), num: pick('num', chanNum), epgId: pick('epgId', (v) => chanText(v, 80)), on: b.on !== undefined ? b.on !== false : o.on !== false };
   if (Array.isArray(o.backups) && o.backups.length) item.backups = o.backups; // editing a channel keeps its backups
+  if (o.pcat) { item.pcat = o.pcat; item.pcatName = o.pcatName || ''; } // and the provider's group it was added to
   if (o.from) item.from = o.from; // and, for a channel shown from another provider, which provider it came from
   return item;
 }
 const chanBump = () => { const c = chanStore(); c.v = (c.v || 1) + 1; };
+// A channel of yours can go into one of the provider's own groups (guard 1.99.1) instead of a category of yours: { pcat: the group's id as
+// the provider gives it (an Xtream category number, or an M3U group name), pcatName: its name, for the lists here }. The apps add it to that group.
+const provGroupOf = (b) => { const id = chanText(b && b.pcat, 120); return id ? { pcat: id, pcatName: chanText(b.pcatName, 80) || id } : null; };
 // Backups: other stream addresses for the same channel, tried in order when the first one stops working. A backup picked from one of your other
 // providers carries that provider's login in its address, so the editor views (admins and moderators) show only its label.
 const CHAN_MAX_BACKUPS = 3;
@@ -2873,7 +2877,7 @@ const backupView = (b, all) => (all ? (b.src ? { label: b.label || '', src: b.sr
 function chanPublic(all) {
   const c = chanStore();
   const cats = c.cats.map((x) => ({ id: x.id, name: x.name, adult: !!x.adult, ...(all && x.from ? { from: x.from.src } : {}) }));
-  const items = (all ? c.items : c.items.filter((i) => i.on !== false)).map((i) => ({ id: i.id, cat: i.cat, ...(all && i.from ? { from: i.from.src } : {}), name: i.name, url: i.url, logo: i.logo, num: i.num, epgId: i.epgId, on: i.on !== false, backups: backupsOf(i).map((b) => backupView(b, all)) }));
+  const items = (all ? c.items : c.items.filter((i) => i.on !== false)).map((i) => ({ id: i.id, cat: i.cat || '', ...(i.pcat ? { pcat: i.pcat, pcatName: i.pcatName || '' } : {}), ...(all && i.from ? { from: i.from.src } : {}), name: i.name, url: i.url, logo: i.logo, num: i.num, epgId: i.epgId, on: i.on !== false, backups: backupsOf(i).map((b) => backupView(b, all)) }));
   const edits = {};
   for (const [k, e] of Object.entries(c.edits || {})) edits[k] = Array.isArray(e.backups) ? { ...e, backups: e.backups.map((b) => backupView(b, all)) } : e;
   return { v: c.v || 1, cats, items, edits };
@@ -3207,9 +3211,10 @@ async function chanRoutes(req, url, res, auditBy) {
   }
   if (p === '/channels/items' && m === 'POST') {
     const b = await readJson(); if (!b) return true;
-    const cat = c.cats.find((x) => x.id === b.cat);
-    if (!cat) { send(res, 400, { error: 'Pick a category first.' }); return true; }
-    const item = chanItemFrom(b); item.id = crypto.randomBytes(5).toString('hex'); item.cat = cat.id;
+    const pg = provGroupOf(b), cat = pg ? null : c.cats.find((x) => x.id === b.cat);
+    if (!cat && !pg) { send(res, 400, { error: 'Pick a group first.' }); return true; }
+    const item = chanItemFrom(b); item.id = crypto.randomBytes(5).toString('hex');
+    if (pg) { item.cat = ''; Object.assign(item, pg); } else item.cat = cat.id;
     if (!item.name) { send(res, 400, { error: 'Give the channel a name.' }); return true; }
     if (!item.url) { send(res, 400, { error: 'The stream address must start with http:// or https:// and have no spaces.' }); return true; }
     if (c.items.length >= CHAN_LIMITS.items) { send(res, 400, { error: 'That is the most channels Aurora can keep.' }); return true; }
@@ -3217,12 +3222,13 @@ async function chanRoutes(req, url, res, auditBy) {
   }
   if (p === '/channels/items/bulk' && m === 'POST') {
     const b = await readJson(); if (!b) return true;
-    const cat = c.cats.find((x) => x.id === b.cat);
-    if (!cat) { send(res, 400, { error: 'Pick a category first.' }); return true; }
+    const pg = provGroupOf(b), cat = pg ? null : c.cats.find((x) => x.id === b.cat);
+    if (!cat && !pg) { send(res, 400, { error: 'Pick a group first.' }); return true; }
     const list = (Array.isArray(b.items) ? b.items : []).slice(0, 1000);
     let added = 0, skipped = 0;
     for (const x of list) {
-      const item = chanItemFrom(x || {}); item.id = crypto.randomBytes(5).toString('hex'); item.cat = cat.id;
+      const item = chanItemFrom(x || {}); item.id = crypto.randomBytes(5).toString('hex');
+      if (pg) { item.cat = ''; Object.assign(item, pg); } else item.cat = cat.id;
       if (!item.name || !item.url || c.items.length >= CHAN_LIMITS.items) { skipped++; continue; }
       c.items.push(item); added++;
     }
@@ -3236,7 +3242,9 @@ async function chanRoutes(req, url, res, auditBy) {
     if (m === 'PUT') {
       const b = await readJson(); if (!b) return true;
       const next = chanItemFrom(b, c.items[i]);
-      if (b.cat !== undefined) { if (!c.cats.some((x) => x.id === b.cat)) { send(res, 400, { error: 'No such category.' }); return true; } next.cat = b.cat; }
+      const pg = provGroupOf(b);
+      if (pg) { next.cat = ''; Object.assign(next, pg); } // moved into one of the provider's groups
+      else if (b.cat !== undefined) { if (!c.cats.some((x) => x.id === b.cat)) { send(res, 400, { error: 'No such category.' }); return true; } next.cat = b.cat; delete next.pcat; delete next.pcatName; }
       if (!next.name) { send(res, 400, { error: 'Give the channel a name.' }); return true; }
       if (!next.url) { send(res, 400, { error: 'The stream address must start with http:// or https:// and have no spaces.' }); return true; }
       c.items[i] = next; return done({ item: { ...next, backups: undefined } });
