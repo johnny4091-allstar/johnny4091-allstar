@@ -3832,7 +3832,9 @@
     store.del('ef.liveReturn');
     const p = iptvPlaying;
     // Opened from the Guide: the page has lost its focus meanwhile, so the next Down would start again from the top bar. Put it back.
-    const backToGuide = () => { const g = $('#page .tm-guide'); if (g?.__restore) g.__restore(p?.list?.[index]); };
+    const wantGroups = !!stats?.groups;
+    const backToGuide = () => { const g = $('#page .tm-guide'); if (g?.__restore) g.__restore(p?.list?.[index], { groups: wantGroups }); };
+    if (wantGroups && !$('#page .tm-guide')) { store.set('ef.guide.groups', '1'); location.hash = '#/livetv?tab=guide'; }
     setTimeout(backToGuide, 0);
     setTimeout(() => { if (!document.activeElement || document.activeElement === document.body) backToGuide(); }, 400);
     iptvPlaying = null;
@@ -3994,17 +3996,21 @@
     if (current === '__adult' || !cats.some((c) => c.id === current)) current = cats[0].id;
     // A small live picture beside the details (Android app only): the channel you pick keeps playing while you browse the guide.
     const previewOn = !!nativeApp?.previewStart && getPref('guidePreview') !== 'off';
-    const CH_W = nav.tv ? 170 : (window.innerWidth < 600 ? 160 : 320);
+    // A TV and a big screen get the guide laid out like TiviMate (.tmv): flat and full screen, the details and the live picture at the top,
+    // the groups sliding in with Left. A phone keeps its own layout.
+    const tmv = !!nav.tv || window.innerWidth >= 900;
+    const CH_W = tmv ? 300 : (window.innerWidth < 600 ? 160 : 320);
+    const PPM = tmv ? 8 : GUIDE_PX_PER_MIN; // pixels per minute: about two hours across a TV
     const start = new Date();
     start.setMinutes(start.getMinutes() < 30 ? 0 : 30, 0, 0);
     const end = new Date(start.getTime() + GUIDE_HOURS * 3600000);
-    const width = GUIDE_HOURS * 60 * GUIDE_PX_PER_MIN;
-    const xOf = (t) => ((t - start) / 60000) * GUIDE_PX_PER_MIN;
+    const width = GUIDE_HOURS * 60 * PPM;
+    const xOf = (t) => ((t - start) / 60000) * PPM;
     const slots = [];
     for (let t = start.getTime(); t < end.getTime(); t += 1800000) slots.push(new Date(t));
     const dayLabel = (d) => (new Date().toDateString() === d.toDateString() ? 'Today' : d.toLocaleDateString([], { weekday: 'short' }));
     body.innerHTML = `
-      <div class="tm-guide tm2${previewOn ? ' has-preview' : ''}" style="--tm-ch:${CH_W}px">
+      <div class="tm-guide tm2${tmv ? ' tmv' : ''}${previewOn ? ' has-preview' : ''}" style="--tm-ch:${CH_W}px">
         <div class="tm-top">
           <div class="tm-top-main">
             <header class="tm-head">
@@ -4015,7 +4021,14 @@
                 <button type="button" class="tm-pill tm-gear" aria-label="Channel groups" title="Channel groups"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M3 6h18v2H3V6Zm0 5h18v2H3v-2Zm0 5h18v2H3v-2Z"/></svg></button>
               </div>
             </header>
-            <section class="tm-info">
+            ${tmv ? `<section class="tm-info">
+              <div class="tm-info-row"><span class="tm-info-logo"></span><span class="tm-info-ch"></span><div class="tm-clock"><strong></strong><span></span></div></div>
+              <h2 class="tm-info-title"></h2>
+              <div class="tm-info-time"><span class="tm-info-range"></span><div class="tm-info-bar"><i></i></div><span class="tm-left"></span></div>
+              <p class="tm-info-desc"></p>
+              <p class="tm-info-next"></p>
+              <span class="tm-badge" hidden></span><button type="button" class="btn btn-red tm-watch" hidden>Watch</button>
+            </section>` : `<section class="tm-info">
               <div class="tm-info-logo"></div>
               <div class="tm-info-text">
                 <div class="tm-info-meta"><span class="tm-badge"></span><span class="tm-info-ch"></span></div>
@@ -4025,7 +4038,7 @@
               </div>
               <div class="tm-clock"><strong></strong><span></span></div>
               <button type="button" class="btn btn-red tm-watch">Watch</button>
-            </section>
+            </section>`}
           </div>
           ${previewOn ? '<div class="tm-preview" aria-label="Live preview"><span class="tm-pv-hint">Press OK on a channel to watch it here. OK again for full screen.</span><span class="tm-pv-name"></span></div>' : ''}
         </div>
@@ -4038,12 +4051,12 @@
         <div class="tm-results hidden" aria-live="polite"></div>
         <div class="guide tm-grid" tabindex="-1">
           <div class="guide-head">
-            <button class="guide-corner tm-group-btn" title="Channel groups"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M3 6h18v2H3V6Zm0 5h18v2H3v-2Zm0 5h18v2H3v-2Z"/></svg><span></span></button>
+            <button class="guide-corner tm-group-btn" title="Channel groups"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M3 6h18v2H3V6Zm0 5h18v2H3v-2Zm0 5h18v2H3v-2Z"/></svg><span></span><small class="tm-gcount"></small></button>
             <div class="guide-times" style="width:${width}px">
               ${slots.map((t) => `<span style="left:${xOf(t)}px">${t.getMinutes() === 0 && t.getHours() === 0 ? esc(dayLabel(t)) + ' ' : ''}${esc(clock(t))}</span>`).join('')}
             </div>
           </div>
-          <div class="tm-body"><div class="guide-rows"></div><div class="tm-now-line"></div></div>
+          <div class="tm-body"><div class="guide-rows"></div><div class="tm-past"></div><div class="tm-now-line"></div></div>
           <div class="sentinel"></div>
         </div>
         <aside class="tm-groups" data-nav-zone aria-label="Channel groups">
@@ -4076,7 +4089,13 @@
       focusEl($('.guide-prog.now', el) || $('.guide-prog, .guide-empty', el) || $('.guide-ch', el));
       return true;
     };
-    root.__restore = (ended) => { const last = readLast(); const ok = focusChannel(ended?.id || last?.id); endPending(); const back = ended || (last && list.find((c) => c.id === last.id)); if (previewOn && back) setTimeout(() => startPreview(back), 150); return ok; };
+    root.__restore = (ended, opts = {}) => {
+      const last = readLast(); const ok = focusChannel(ended?.id || last?.id); endPending();
+      const back = ended || (last && list.find((c) => c.id === last.id));
+      if (previewOn && back) setTimeout(() => startPreview(back), 150);
+      if (opts.groups) setTimeout(() => openGroups(), 60); // Groups in the full-screen channel list: the channel goes on playing at the top
+      return ok;
+    };
 
     // ----- The small live picture -----
     const pvBox = previewOn ? $('.tm-preview', root) : null;
@@ -4147,6 +4166,14 @@
     const info = {
       logo: $('.tm-info-logo', root), ch: $('.tm-info-ch', root), title: $('.tm-info-title', root),
       time: $('.tm-left', root), badge: $('.tm-badge', root), bar: $('.tm-info-bar', root), fill: $('.tm-info-bar i', root), desc: $('.tm-info-desc', root),
+      range: $('.tm-info-range', root), next: $('.tm-info-next', root),
+    };
+    // What follows a programme on its channel (the "Next" line).
+    const nextOf = (ch, p) => {
+      if (!p) return null;
+      const full = guideFor(ch)?.progs;
+      const all = full?.length ? full : ($$('.guide-row', rows).find((r) => r.__guide.ch === ch)?.__guide.progs || []);
+      return all.find((x) => x !== p && x.start >= p.end - 60000) || null;
     };
     let shownInfo = null, autoPv = 0, autoPvTimes = [];
     const showInfo = (ch, p) => {
@@ -4155,9 +4182,11 @@
       const logo = channelLogo(ch);
       if (info.logo.dataset.src !== logo) {
         info.logo.dataset.src = logo;
-        info.logo.innerHTML = logo ? '<img alt="">' : `<span>${esc(ch.name)}</span>`;
+        // TiviMate's line has the name beside the logo, so a channel with no logo shows no box at all there.
+        info.logo.innerHTML = logo ? '<img alt="">' : (tmv ? '' : `<span>${esc(ch.name)}</span>`);
+        info.logo.hidden = tmv && !logo;
         const img = $('img', info.logo);
-        if (img) setLogo(img, logo, (ok) => { if (!ok) info.logo.innerHTML = `<span>${esc(ch.name)}</span>`; });
+        if (img) setLogo(img, logo, (ok) => { if (!ok) { info.logo.innerHTML = tmv ? '' : `<span>${esc(ch.name)}</span>`; info.logo.hidden = tmv; } });
       }
       const dur = p ? Math.round((p.end - p.start) / 60000) : 0;
       info.title.textContent = p?.title || ch.name;
@@ -4178,7 +4207,14 @@
         info.time.textContent = guidePending ? 'Loading the TV guide\u2026' : 'No listings for this channel';
         info.bar.classList.add('hidden');
       }
-      info.ch.textContent = [[ch.num, ch.name].filter(Boolean).join('  '), range, dur ? `${dur} min` : ''].filter(Boolean).join('  \u00b7  ');
+      if (tmv) {
+        const soon = p && p.start > now ? Math.round((p.start - now) / 60000) : 0;
+        info.ch.textContent = [ch.num, ch.name].filter(Boolean).join('   ');
+        info.range.textContent = p ? range.replace(' - ', ' \u2013 ') : '';
+        if (p && soon) info.time.textContent = `starts in ${soon >= 60 ? Math.floor(soon / 60) + ' h ' : ''}${soon % 60} min`;
+        const nx = nextOf(ch, p);
+        info.next.innerHTML = nx ? `Next <b>${esc(clock(new Date(nx.start)))}</b>&nbsp; ${esc(nx.title || '')}` : '';
+      } else info.ch.textContent = [[ch.num, ch.name].filter(Boolean).join('  '), range, dur ? `${dur} min` : ''].filter(Boolean).join('  \u00b7  ');
       info.desc.textContent = p?.desc || '';
     };
     $('.tm-watch', root).addEventListener('click', () => {
@@ -4248,6 +4284,8 @@
       const x = xOf(Date.now());
       nowLine.style.left = `${CH_W + x}px`;
       nowLine.classList.toggle('hidden', x < 0 || x > width);
+      const past = $('.tm-past', root); // the part of the timeline that has gone by is shaded, as in TiviMate
+      if (past) { past.style.left = `${CH_W}px`; past.style.width = `${Math.max(0, Math.min(width, x))}px`; }
       $$('.guide-prog.now', rows).forEach((b) => {
         const p = b.__prog;
         if (p.end <= Date.now()) b.classList.remove('now');
@@ -4345,8 +4383,8 @@
     new IntersectionObserver((en) => { if (en[0].isIntersecting && drawn < list.length) drawMore(); }, { root: guideEl, rootMargin: '400px' }).observe(sentinel);
 
     // ----- Groups -----
-    // On a TV and on a wide screen the groups are always showing, in a column at the left (as in TiviMate); on a phone they open over the guide.
-    const groupsDocked = () => nav.tv || window.innerWidth >= 900;
+    // The groups slide in over the guide with Left from the channels (or the group button), as in TiviMate, on every screen.
+    const groupsDocked = () => false;
     function openGroups() {
       if (groupsDocked()) { if (nav.on) focusEl($('.tm-group.active', groupsEl) || $('.tm-group', groupsEl)); return; }
       groupsEl.classList.add('open');
@@ -4372,7 +4410,7 @@
     // The grid runs to the bottom of the screen, like a full-screen guide.
     function fit() {
       if (!root.isConnected) { window.removeEventListener('resize', fit); return; }
-      root.classList.toggle('docked', groupsDocked()); // the groups in a column at the left (styles.css, .tm2.docked)
+      root.classList.toggle('docked', groupsDocked());
       const top = guideEl.getBoundingClientRect().top + window.scrollY;
       // On a TV the whole guide must fit the screen (above the key hints at the bottom): a page taller than the screen scrolled by itself on
       // every Up and Down, which looked like glitching. A phone or browser keeps its older minimum.
@@ -4508,6 +4546,7 @@
         const chans = id === '__fav' ? iptvFavChannels() : id === '__recent' ? iptvRecent() : await iptvChannels(id);
         if (t !== token || !isCurrent()) return;
         list = chans; drawn = 0; groupName = cat?.name || '';
+        const gc = $('.tm-gcount', groupBtn); if (gc) gc.textContent = list.length ? String(list.length) : '';
         rows.innerHTML = list.length ? '' : '<p class="empty-msg">No channels here.</p>';
         guideEl.scrollTop = 0;
         guideEl.scrollLeft = 0;
@@ -4549,6 +4588,8 @@
     }
     await openCat(current);
     tick();
+    // Groups was picked in the full-screen channel list of a channel opened from somewhere else (Sports, the channel tiles, Home).
+    if (store.get('ef.guide.groups')) { store.del('ef.guide.groups'); setTimeout(() => { if (root.isConnected) openGroups(); }, 300); }
     const lastSeen = readLast();
     if (lastSeen?.pending && lastSeen.group === current && focusChannel(lastSeen.id)) endPending();
     else if (!body.contains(document.activeElement)) autoFocus($('.guide-prog.now, .guide-empty', rows) || $('.guide-ch', rows) || groupBtn);
