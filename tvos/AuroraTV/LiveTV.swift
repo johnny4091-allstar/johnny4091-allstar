@@ -233,6 +233,21 @@ extension EmbyClient {
               let cfg = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] else { return nil }
         return LiveSetup(json: cfg)
     }
+
+    /// The administrator's "Are you still there?" numbers (Admin -> Playback): the hours of Live TV with no button pressed before
+    /// asking, and the seconds to answer. 7 hours and a minute unless changed.
+    func liveAskSettings() async -> (hours: Int, wait: Int) {
+        guard let data = try? await request("/DisplayPreferences/aurora-playback", query: ["userId": userId, "client": "aurora"]),
+              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let prefs = json["CustomPrefs"] as? [String: Any], let raw = prefs["config"] as? String, !raw.isEmpty,
+              let cfg = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any] else { return (7, 60) }
+        func number(_ key: String, _ fallback: Int) -> Int {
+            if let n = cfg[key] as? NSNumber, n.intValue > 0 { return n.intValue }
+            if let t = cfg[key] as? String, let n = Int(t), n > 0 { return n }
+            return fallback
+        }
+        return (min(24, max(1, number("liveAsk", 7))), min(600, max(10, number("liveAskWait", 60))))
+    }
 }
 
 // MARK: - Screens
@@ -241,6 +256,7 @@ struct LiveTVView: View {
     @EnvironmentObject var session: Session
     @StateObject private var model = LiveModel()
     @State private var playing: LiveChannelItem?
+    @State private var ask = (hours: 7, wait: 60)
 
     private let columns = [GridItem(.adaptive(minimum: 300), spacing: 30)]
 
@@ -289,9 +305,12 @@ struct LiveTVView: View {
             }
         }
         .padding(.horizontal, 60)
-        .task { await model.load(client: session.client) }
+        .task {
+            await model.load(client: session.client)
+            if let client = session.client { ask = await client.liveAskSettings() }
+        }
         .fullScreenCover(item: $playing) { channel in
-            LivePlayerScreen(channels: model.channels, start: channel, userAgent: model.userAgent)
+            LivePlayerScreen(channels: model.channels, start: channel, userAgent: model.userAgent, askHours: ask.hours, askWait: ask.wait)
         }
     }
 }
@@ -321,12 +340,22 @@ struct LivePlayerScreen: View {
     let channels: [LiveChannelItem]
     let start: LiveChannelItem
     let userAgent: String
+    var askHours = 7
+    var askWait = 60
     @State private var index = 0
     @State private var player = AVPlayer()
     @State private var banner = true
     @State private var failed = false
     @State private var lastIndex = -1
     @State private var screens = false
+    // "Are you still there?": Live TV with no button pressed for the admin's hours asks; nobody answering in time stops the channel.
+    @State private var lastInput = Date()
+    @State private var asking = false
+    @State private var idleStopped = false
+    @State private var left = 60
+    @FocusState private var askFocus: Bool
+    private let minute = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
+    private let second = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     private var current: LiveChannelItem { channels.indices.contains(index) ? channels[index] : start }
 
@@ -351,8 +380,18 @@ struct LivePlayerScreen: View {
             tune()
         }
         .onDisappear { player.pause() }
+        .onPlayPauseCommand { lastInput = Date() }
+        .onReceive(minute) { _ in
+            if !asking && !idleStopped && Date().timeIntervalSince(lastInput) >= Double(askHours) * 3600 { showAsk() }
+        }
+        .onReceive(second) { _ in
+            guard asking else { return }
+            left -= 1
+            if left <= 0 { stopIdle() }
+        }
         .onMoveCommand { direction in
-            guard !channels.isEmpty else { return }
+            lastInput = Date()
+            guard !channels.isEmpty, !asking, !idleStopped else { return }
             if direction == .up { go(to: (index + 1) % channels.count) }
             else if direction == .down { go(to: (index - 1 + channels.count) % channels.count) }
             else if direction == .left, channels.indices.contains(lastIndex), lastIndex != index { go(to: lastIndex) } // Last channel: pressed again, it goes forward again
@@ -362,14 +401,76 @@ struct LivePlayerScreen: View {
             if screens {
                 MultiScreenView(channels: channels, userAgent: userAgent, startIndex: index,
                                 onFull: { chosen in screens = false; go(to: chosen) },
-                                onClose: { screens = false; tune() })
+                                onClose: { screens = false; lastInput = Date(); tune() })
                     .transition(.opacity)
             }
         }
+        .overlay {
+            if asking || idleStopped { askBox }
+        }
+    }
+
+    private var askBox: some View {
+        ZStack {
+            Color.black.opacity(idleStopped ? 0.92 : 0.72).ignoresSafeArea()
+            VStack(spacing: 18) {
+                if asking {
+                    Text("\(left / 60):\(String(format: "%02d", left % 60))").font(.system(size: 54, weight: .bold)).monospacedDigit().foregroundColor(.auroraAccent)
+                }
+                Text(asking ? "Are you still there?" : "Live TV has stopped").font(.system(size: 52, weight: .bold))
+                Text(asking
+                     ? "You've been watching \(current.name) for \(askHours) \(askHours == 1 ? "hour" : "hours"). To save your connection, Live TV stops in \(left) \(left == 1 ? "second" : "seconds") unless you're still watching."
+                     : "Nobody answered, so \(current.name) was stopped to save your connection.")
+                    .font(.title3).foregroundColor(.secondary).multilineTextAlignment(.center).frame(maxWidth: 900)
+                HStack(spacing: 30) {
+                    Button(asking ? "Yes, keep watching" : "Watch \(current.name) again") {
+                        if asking { keepWatching() } else { watchAgain() }
+                    }
+                    .focused($askFocus)
+                    Button(asking ? "Stop watching" : "TV guide") {
+                        if asking { stopIdle() } else { dismiss() }
+                    }
+                }
+                .padding(.top, 14)
+            }
+            .padding(60)
+            .background(RoundedRectangle(cornerRadius: 30).fill(Color(red: 0.055, green: 0.082, blue: 0.188)))
+            .frame(maxWidth: 1200)
+        }
+        .onAppear { askFocus = true }
+        .onExitCommand { dismiss() }
+    }
+
+    private func showAsk() {
+        if screens { screens = false }
+        left = askWait
+        asking = true
+        DispatchQueue.main.async { askFocus = true }
+    }
+
+    private func keepWatching() {
+        asking = false
+        lastInput = Date()
+    }
+
+    /// Nobody answered, or Stop watching: close the stream so the provider connection is free again.
+    private func stopIdle() {
+        asking = false
+        idleStopped = true
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        DispatchQueue.main.async { askFocus = true }
+    }
+
+    private func watchAgain() {
+        idleStopped = false
+        lastInput = Date()
+        tune()
     }
 
     /// Changes channel, remembering the one left (the Last channel).
     private func go(to newIndex: Int) {
+        lastInput = Date()
         if newIndex != index { lastIndex = index }
         index = newIndex
         tune()

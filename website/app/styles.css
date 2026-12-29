@@ -296,6 +296,11 @@ img { display: block; }
 .still-box { text-align: center; max-width: 640px; }
 .still-box h2 { font-size: clamp(1.4rem, 3vw, 2.2rem); margin: 0 0 1.5rem; }
 .still-box h2 span { display: block; color: var(--accent); margin-top: .4rem; }
+/* "Are you still there?" (Live TV left on for hours with no button pressed): a countdown over the channel, then "Live TV has stopped". */
+.still-there { background: #0e1530; border: 1px solid #2b3868; border-radius: 20px; padding: 2rem 2.2rem; box-shadow: 0 30px 80px rgba(0, 0, 0, .6); }
+.still-there h2 { margin: 0 0 .6rem; }
+.still-there p { color: #c3cbe8; font-size: 1.05rem; line-height: 1.45; margin: 0 auto 1.6rem; max-width: 34rem; }
+.still-count { font: 800 2rem/1 var(--font); color: var(--accent); margin-bottom: .9rem; font-variant-numeric: tabular-nums; }
 .still-actions { display: flex; gap: .8rem; justify-content: center; flex-wrap: wrap; }
 @media (max-width: 700px) {
   .up-next { right: 1rem; left: 1rem; width: auto; bottom: 6.5rem; }
@@ -3493,6 +3498,8 @@ html body .tm-guide.tm2.tmv > .tm-bar { display: none; margin: 0; padding: 0 40p
 html body .tm-guide.tm2.tmv.searching > .tm-bar { display: flex; }
 html body .tm-guide.tm2.tmv > .tm-results { margin: 0 40px; }
 
+/* While the Aurora logo shows (Starting..., Buffering...): only Back and the title, so the Play button doesn't cover the logo */
+.player.loading .player-osd { visibility: hidden; }
 /* ---- Kids TV (Kids mode with Live TV): big channel tiles, as the preview. Sizes are the TV's (the app is 1280 wide there). ---- */
 .kt-page { min-height: 100vh; padding: 40px 64px 90px; background: #070c1c; color: #fff; }
 .kt-head { display: flex; align-items: center; gap: 18px; }

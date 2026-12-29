@@ -3840,7 +3840,7 @@
       index - from, groupName || '', iptv.config?.userAgent || '',
       // So the player can tell the Emby server what's on (Admin shows it; the provider's streams bypass Emby).
       JSON.stringify({ base: state.server + '/emby', apiKey: state.apiKey, userId: state.userId, deviceId: state.deviceId,
-        device: nativeApp.getDeviceName?.() || 'Android', auth: authHeader(), guardUrl: guardEnabled ? guardUrl : undefined, buffer: getPref('liveBuffer'), ffmpeg: getPref('ffmpeg'), streamInfo: getPref('streamInfo'), stallSeconds: stallSeconds() || undefined, kids: kidsTvOn() || undefined }));
+        device: nativeApp.getDeviceName?.() || 'Android', auth: authHeader(), guardUrl: guardEnabled ? guardUrl : undefined, buffer: getPref('liveBuffer'), ffmpeg: getPref('ffmpeg'), streamInfo: getPref('streamInfo'), stallSeconds: stallSeconds() || undefined, askHours: liveAskHours(), askWait: liveAskWait(), kids: kidsTvOn() || undefined }));
   }
   // The Aurora loading screen of the video player: a glowing ring around the name, with words under it.
   function auroraLoaderHtml(words, hint = '') {
@@ -4150,6 +4150,10 @@
   // TV guide in the style of TiviMate: details of the selected show along the top, a compact grid of channels
   // and the next six hours below, and the channel groups in a panel that slides out on the left
   // (Left from the channel column, or the group button).
+  // The last button, click or tap anywhere in the page: the guide's small live picture stops after the admin's Live TV hours without one.
+  let pageInputAt = Date.now();
+  for (const ev of ['keydown', 'pointerdown', 'touchstart']) document.addEventListener(ev, () => { pageInputAt = Date.now(); }, { capture: true, passive: true });
+
   async function renderIptvGuide(body, isCurrent) {
     body.innerHTML = '<div class="spinner"></div>';
     let src;
@@ -4472,6 +4476,11 @@
         else b.style.setProperty('--done', `${Math.min(100, ((Date.now() - Math.max(p.start, start.getTime())) / (p.end - Math.max(p.start, start.getTime()))) * 100)}%`);
       });
       if (shownInfo) showInfo(shownInfo.ch, shownInfo.p);
+      // The small picture left playing for the admin's Live TV hours with no button pressed (as "Are you still there?" in full screen).
+      if (previewOn && previewCh && Date.now() - pageInputAt >= liveAskMs()) {
+        stopPreview();
+        setStatus(`The picture at the top stopped after ${liveAskHours()} hours with no button pressed, to save your connection. Press OK on a channel to watch again.`);
+      }
     };
     const timer = routeInterval(tick, 30000);
 
@@ -7650,7 +7659,7 @@
         ${settingRow('Seasonal logo', playbackCfg.seasonal ? 'Set by Aurora for everyone right now.' : 'On holidays like Christmas and Halloween the Aurora logo gets a small decoration. Auto follows the calendar; Off keeps the plain logo.', selectHtml('seasonalLogo', [['auto', 'Auto'], ['off', 'Off']], store.get('ef.pref.seasonalLogo') === 'off' ? 'off' : 'auto', !!playbackCfg.seasonal))}
         ${settingRow('Sound when Aurora opens', 'Play the Aurora intro sound with the opening animation.', selectHtml('splashSound', [['on', 'On'], ['off', 'Off']], getPref('splashSound')))}
         ${settingRow('Auto-play next episode', 'Count down and start the next episode when the credits roll.', selectHtml('autoplay', [['on', 'On'], ['off', 'Off']], getPref('autoplay')))}
-        ${settingRow('"Are you still watching?"', 'Pause after 3 episodes, or 4 hours of Live TV, with no button pressed.', selectHtml('stillWatching', [['on', 'On'], ['off', 'Off']], getPref('stillWatching')))}
+        ${settingRow('"Are you still watching?"', 'Pause after 3 episodes in a row with no button pressed. (Live TV asks "Are you still there?" after a few hours for everyone.)', selectHtml('stillWatching', [['on', 'On'], ['off', 'Off']], getPref('stillWatching')))}
         ${nativeApp?.playVod ? settingRow('Video player', lockedPref('player') ? 'Set by Aurora for everyone.' : 'Aurora player plays most files as they are, with no converting. Switch to Basic only if a video won\'t play.', selectHtml('player', [['aurora', 'Aurora player (smoothest)'], ['web', 'Basic']], getPref('player'), !!lockedPref('player'))) : ''}
         ${iptvOn() ? settingRow('Live TV opens on', 'Where Live TV starts: the Guide, the Channels, or the one you used last.', selectHtml('liveStart', [['last', 'The one I used last'], ['guide', 'Guide'], ['channels', 'Channels']], getPref('liveStart'))) : ''}
         ${nativeApp?.previewStart ? settingRow('Live picture in the guide', 'Keeps a small live picture of your channel at the top of the Live TV guide while you browse. It uses one connection from the TV provider. Turn it off if you only have one.', selectHtml('guidePreview', [['on', 'On'], ['off', 'Off']], getPref('guidePreview'))) : ''}
@@ -13766,6 +13775,10 @@
           [['', 'Play as it is (recommended)'], ['convert', 'Convert to fit']], cfg.nearLimit || '')}
         ${sel('stallSeconds', 'Reconnect a stalled stream after', 'If a movie, show or channel sits buffering this long without recovering, the player reconnects at the same spot. Shorter recovers faster from a dead connection but may cut in on a slow one. Normal is 30 seconds for movies and shows, 25 for Live TV.',
           [[0, 'Normal'], [10, '10 seconds'], [15, '15 seconds'], [20, '20 seconds'], [30, '30 seconds'], [45, '45 seconds'], [60, '60 seconds']], Number(cfg.stallSeconds) || 0)}
+        ${sel('liveAsk', 'Ask "Are you still there?" after', "Live TV with no button pressed for this long asks the viewer, on every app. Nobody answering stops the channel, which frees the connection at your provider and, on the website, your server's upload. Customers can't switch it off.",
+          [[3, '3 hours'], [4, '4 hours'], [5, '5 hours'], [6, '6 hours'], [7, '7 hours'], [8, '8 hours'], [10, '10 hours'], [12, '12 hours']], Number(cfg.liveAsk) || 7)}
+        ${sel('liveAskWait', 'Stop the channel if nobody answers within', 'How long "Are you still there?" waits for an answer.',
+          [[30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes']], Number(cfg.liveAskWait) || 60)}
         ${sel('appLock', 'Lock Aurora with the phone\'s PIN or fingerprint', "Phones only (never on TVs). With 'Required', Aurora asks for the phone's screen lock when it opens and after a minute away. Phones with no screen lock set are not affected.",
           [['', "Customer's choice"], ['on', 'Required']], cfg.appLock)}
         ${sel('asIs', 'Play as they are', "Converting needs your server's ffmpeg to start in time; when it can't, a video never starts. 'Shows and movies' sends every file untouched (no converting, no limit; a customer on a slow line may buffer). 'Each device decides' plays shows as they are, and any device whose conversions fail twice stops asking for them for 6 hours. 'Let Aurora convert' is the old behaviour. Applies to the Android apps and the iPhone app.",
@@ -13843,7 +13856,7 @@
     };
     const pick = (id) => $(`[data-pb="${id}"]`, body).value;
     $('[data-save]', body).addEventListener('click', () => {
-      const value = { liveBuffer: pick('liveBuffer'), maxQuality: Number(pick('maxQuality')) || 0, stallSeconds: Number(pick('stallSeconds')) || 0, appLock: pick('appLock'), player: pick('player'), asIs: pick('asIs'), nearLimit: pick('nearLimit'), rtScores: pick('rtScores'), downloads: pick('downloads'), seasonal: pick('seasonal'), santa: pick('santa'), liveVia: pick('liveVia'), t: Date.now() };
+      const value = { liveBuffer: pick('liveBuffer'), maxQuality: Number(pick('maxQuality')) || 0, stallSeconds: Number(pick('stallSeconds')) || 0, appLock: pick('appLock'), liveAsk: Number(pick('liveAsk')) || 7, liveAskWait: Number(pick('liveAskWait')) || 60, player: pick('player'), asIs: pick('asIs'), nearLimit: pick('nearLimit'), rtScores: pick('rtScores'), downloads: pick('downloads'), seasonal: pick('seasonal'), santa: pick('santa'), liveVia: pick('liveVia'), t: Date.now() };
       save(value, 'Playback settings saved.');
     });
     $('[data-reset]', body).addEventListener('click', () => save(null, 'Customers choose again.'));
@@ -15486,6 +15499,8 @@
       },
       stallSeconds: stallSeconds() || undefined,
       softwareDecoders: getPref('ffmpeg') !== 'off',
+      // The Quality button in the player: the same choices as Settings; picking one plays the video again from there.
+      qualities: qualityChoices(), quality: shownQuality(),
       // If Emby's conversion never starts, hand back at once (no "press OK" screen) so Aurora can try playing the file as it is.
       canFallback: player.playMethod === 'Transcode' && !player.noCap && !forceTranscode && autoQuality() && (player.bitrate || 0) < (qualityCap() || QUALITY_OPTIONS[0].bitrate),
     };
@@ -15549,6 +15564,14 @@
       return;
     }
     if (r.touched) noteInput();
+    // A quality picked with the player's Quality button: keep it (as in Settings) and play again from the same spot.
+    if (r.quality && !r.error && !r.ended) {
+      store.set('ef.maxBitrate', String(r.quality));
+      const q = QUALITY_OPTIONS.find((o) => o.bitrate === Number(r.quality));
+      toast(`Quality: ${q ? q.label : Math.round(r.quality / 1e6) + ' Mbps'}`, 2500);
+      playItem(s.item, { startTicks: Math.round((r.ready ? r.positionMs : s.startMs) * 10000) });
+      return;
+    }
     if (r.error) {
       const converting = r.error.startsWith('unplayable') && !s.forceTranscode;
       playLog.add({ kind: converting ? 'converted' : 'failed', title: itemTitle(s.item), itemId: s.item.Id, method: s.playMethod, error: r.error,
@@ -15697,6 +15720,60 @@
 
   // ----- "Are you still watching?" -----
   const stillWatchingVisible = () => !$('#still-watching').classList.contains('hidden');
+  // Live TV with no button pressed for this long asks "Are you still there?" on every app (Admin -> Playback, 7 hours unless changed);
+  // nobody answering within liveAskWait() seconds stops the channel, which frees the provider connection (and on the website the PC's upload).
+  const liveAskHours = () => { const h = Number(playbackCfg.liveAsk) || 7; return Math.min(24, Math.max(1, h)); };
+  const liveAskMs = () => liveAskHours() * 3600000;
+  const liveAskWait = () => { const sec = Number(playbackCfg.liveAskWait) || 60; return Math.min(600, Math.max(10, sec)); };
+  let stillThereTimer = 0;
+  function showStillThere() {
+    const web = player.iptvWeb, chan = web ? web.list?.[web.index] : null;
+    const name = chan ? chan.name : channelLabel(player.item || {});
+    const again = web ? () => startIptvWeb(web.list, web.index) : (() => { const it = player.item; return () => playItem(it); })();
+    const box = $('#still-watching');
+    let left = liveAskWait();
+    hideUpNext();
+    box.innerHTML = `
+      <div class="still-box still-there">
+        <div class="still-count" data-count></div>
+        <h2>Are you still there?</h2>
+        <p data-msg></p>
+        <div class="still-actions">
+          <button class="btn btn-white" data-act="yes" data-autofocus>Yes, keep watching</button>
+          <button class="btn btn-gray" data-act="stop">Stop watching</button>
+        </div>
+      </div>`;
+    const paint = () => {
+      $('[data-count]', box).textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+      $('[data-msg]', box).textContent = `You've been watching ${name || 'Live TV'} for ${liveAskHours()} ${liveAskHours() === 1 ? 'hour' : 'hours'}. To save your connection, Live TV stops in ${left} ${left === 1 ? 'second' : 'seconds'} unless you're still watching.`;
+    };
+    // Nobody answered, or Stop watching: close the stream, and say so with a way back.
+    const stopNow = async () => {
+      clearInterval(stillThereTimer);
+      player.token++;
+      await stopPlayback();
+      box.innerHTML = `
+        <div class="still-box still-there">
+          <h2>Live TV has stopped</h2>
+          <p>Nobody answered, so ${esc(name || 'the channel')} was stopped to save your connection.</p>
+          <div class="still-actions">
+            <button class="btn btn-white" data-act="again" data-autofocus>Watch ${esc(name || 'it')} again</button>
+            <button class="btn btn-gray" data-act="guide">TV guide</button>
+          </div>
+        </div>`;
+      $('[data-act="again"]', box).addEventListener('click', () => { noteInput(); hideStillWatching(); again(); });
+      $('[data-act="guide"]', box).addEventListener('click', () => { hideStillWatching(); closePlayer(); });
+      focusEl($('[data-act="again"]', box));
+    };
+    paint();
+    box.classList.remove('hidden');
+    $('#player').classList.remove('idle');
+    $('[data-act="yes"]', box).addEventListener('click', () => { noteInput(); hideStillWatching(); });
+    $('[data-act="stop"]', box).addEventListener('click', stopNow);
+    focusEl($('[data-act="yes"]', box));
+    clearInterval(stillThereTimer);
+    stillThereTimer = setInterval(() => { left--; if (left <= 0) stopNow(); else paint(); }, 1000);
+  }
 
   async function showStillWatching(onContinue) {
     const name = player.item?.SeriesName || (player.isLive ? channelLabel(player.item || {}) : player.item?.Name) || '';
@@ -15721,6 +15798,7 @@
   }
 
   function hideStillWatching() {
+    clearInterval(stillThereTimer);
     const box = $('#still-watching');
     box.classList.add('hidden');
     box.innerHTML = '';
@@ -16010,6 +16088,10 @@
 
   function setupPlayer() {
     const el = $('#player'), video = $('#video'), seek = $('#osd-seek');
+    // While the Aurora logo shows (Starting..., Buffering...) the Play button and the bar step aside, so they don't cover it.
+    const statusEl = $('#player-status');
+    const syncLoading = () => el.classList.toggle('loading', !statusEl.classList.contains('hidden') && !!statusEl.querySelector('.al'));
+    new MutationObserver(syncLoading).observe(statusEl, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
     $('#player-back').addEventListener('click', closePlayer);
     $('#player-next').addEventListener('click', playNextEpisode);
     $('#osd-play').addEventListener('click', togglePlay);
@@ -16088,13 +16170,12 @@
     });
     el.addEventListener('click', noteInput, true);
     el.addEventListener('touchstart', noteInput, { capture: true, passive: true });
-    // Live TV left on for 4 hours with no input: ask, and free the tuner meanwhile.
+    // Live TV left on with no button pressed for the admin's hours (7 unless changed): "Are you still there?", for everyone.
     setInterval(() => {
-      if (!isPlayerOpen() || !player.isLive || stillWatchingVisible() || getPref('stillWatching') !== 'on') return;
+      if (!isPlayerOpen() || !player.isLive || stillWatchingVisible()) return;
       if (!player.lastInput) player.lastInput = Date.now(); // never counted yet: start counting now, do not ask at once
-      if (Date.now() - player.lastInput < 4 * 3600000) return;
-      const channel = player.item;
-      showStillWatching(() => playItem(channel));
+      if (Date.now() - player.lastInput < liveAskMs()) return;
+      showStillThere();
     }, 60000);
     el.addEventListener('mousemove', wakeOsd);
     el.addEventListener('touchstart', wakeOsd, { passive: true });

@@ -19,6 +19,7 @@ import android.util.LruCache;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -271,12 +272,16 @@ public class LivePlayerActivity extends Activity {
             kids = extra.optBoolean("kids");
             int stallSeconds = extra.optInt("stallSeconds", 25);
             if (stallSeconds >= 8 && stallSeconds <= 120) stallMs = stallSeconds * 1000L;
+            int askHours = extra.optInt("askHours", 7), askWait = extra.optInt("askWait", 60);
+            if (askHours >= 1 && askHours <= 24) askAfterMs = askHours * 3600000L;
+            if (askWait >= 10 && askWait <= 600) askWaitMs = askWait * 1000L;
         } catch (Exception ignored) {
             // Medium.
         }
         try { captionsOn = getSharedPreferences("aurora", MODE_PRIVATE).getBoolean("liveCc", false); } catch (Exception ignored) { }
         buildViews();
         buildPlayer();
+        handler.postDelayed(askCheck, 60000);
         tune(index);
         applyStats();
     }
@@ -1634,6 +1639,13 @@ public class LivePlayerActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getAction() == KeyEvent.ACTION_DOWN) noteInput();
+        // "Are you still there?" or "Live TV has stopped": its two buttons have the remote; Back goes back to the guide.
+        if (askBox != null && askBox.getVisibility() == View.VISIBLE) {
+            int k = event.getKeyCode();
+            if (event.getAction() == KeyEvent.ACTION_DOWN && (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE)) { finishWithResult(); return true; }
+            return super.dispatchKeyEvent(event);
+        }
         // The screens (several channels at once) have the remote while they are up.
         if (multi != null) return multi.onKey(event) || super.dispatchKeyEvent(event);
         // Closing early (no channels): nothing on screen to steer.
@@ -1738,6 +1750,7 @@ public class LivePlayerActivity extends Activity {
     @SuppressWarnings("deprecation")
     @Override
     public void onBackPressed() {
+        if (askBox != null && askBox.getVisibility() == View.VISIBLE) { finishWithResult(); return; }
         if (multi != null) { exitMulti(index); return; }
         if (listPanel != null && listOpen()) { hideList(); return; }
         finishWithResult();
@@ -1791,6 +1804,177 @@ public class LivePlayerActivity extends Activity {
         finish();
     }
 
+    // ---------- "Are you still there?" ----------
+    // Live TV with no button pressed for the admin's hours (Admin -> Playback, 7 unless changed) asks, on every app. Nobody answering
+    // within the admin's wait (a minute unless changed), or Stop watching, closes the stream: the provider connection is free again.
+    private long askAfterMs = 7 * 3600000L, askWaitMs = 60000L, lastInputAt = System.currentTimeMillis();
+    private FrameLayout askBox;
+    private boolean askOpen, idleStopped;
+    private int askLeft;
+    private TextView askCount, askMsg;
+    private final Runnable askCheck = new Runnable() {
+        @Override public void run() {
+            if (!askOpen && !idleStopped && !isFinishing() && player != null && System.currentTimeMillis() - lastInputAt >= askAfterMs) showAsk();
+            handler.postDelayed(this, 60000);
+        }
+    };
+    private final Runnable askTick = new Runnable() {
+        @Override public void run() {
+            if (!askOpen) return;
+            askLeft--;
+            if (askLeft <= 0) { stopIdle(); return; }
+            paintAsk();
+            handler.postDelayed(this, 1000);
+        }
+    };
+
+    private void noteInput() { lastInputAt = System.currentTimeMillis(); }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) noteInput();
+        return super.dispatchTouchEvent(ev);
+    }
+
+    private String channelName() { return channels.isEmpty() ? "Live TV" : channels.get(index).name; }
+
+    private String askHoursText() { long h = askAfterMs / 3600000L; return h + (h == 1 ? " hour" : " hours"); }
+
+    private void showAsk() {
+        if (multi != null) exitMulti(index); // several screens: back to one first
+        if (listOpen()) hideList();
+        askOpen = true;
+        askLeft = (int) (askWaitMs / 1000);
+        buildIdleBox(true);
+        handler.removeCallbacks(askTick);
+        handler.postDelayed(askTick, 1000);
+    }
+
+    private void paintAsk() {
+        if (askCount != null) askCount.setText((askLeft / 60) + ":" + String.format(java.util.Locale.US, "%02d", askLeft % 60));
+        if (askMsg != null) askMsg.setText("You've been watching " + channelName() + " for " + askHoursText() + ". To save your connection, Live TV stops in "
+                + askLeft + (askLeft == 1 ? " second" : " seconds") + " unless you're still watching.");
+    }
+
+    private void keepWatching() {
+        askOpen = false;
+        handler.removeCallbacks(askTick);
+        noteInput();
+        if (askBox != null) askBox.setVisibility(View.GONE);
+        playerView.requestFocus();
+    }
+
+    /** Nobody answered, or Stop watching: close the stream (the provider connection is free again) and say so. */
+    private void stopIdle() {
+        askOpen = false;
+        idleStopped = true;
+        handler.removeCallbacks(askTick);
+        handler.removeCallbacks(reportChannel);
+        handler.removeCallbacks(heartbeat);
+        if (reporter != null) reporter.stopped();
+        releasePlayer();
+        if (loader != null) loader.hide();
+        if (status != null) status.setVisibility(View.GONE);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (playerView != null) playerView.setKeepScreenOn(false);
+        buildIdleBox(false);
+    }
+
+    private void watchAgain() {
+        idleStopped = false;
+        noteInput();
+        if (askBox != null) askBox.setVisibility(View.GONE);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (playerView != null) playerView.setKeepScreenOn(true);
+        if (player == null) buildPlayer();
+        tune(index);
+        playerView.requestFocus();
+    }
+
+    /** The box over the picture: asking (with the countdown), or saying Live TV has stopped. */
+    private void buildIdleBox(boolean asking) {
+        if (rootFrame == null) return;
+        if (askBox == null) {
+            askBox = new FrameLayout(this);
+            askBox.setClickable(true); // a tap outside the buttons stays on the box
+            rootFrame.addView(askBox, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        askBox.removeAllViews();
+        askBox.setBackgroundColor(Color.parseColor(asking ? "#B803060F" : "#FF070C1C"));
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setGravity(Gravity.CENTER_HORIZONTAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(20));
+        bg.setColor(asking ? Color.parseColor("#0E1530") : Color.TRANSPARENT);
+        if (asking) bg.setStroke(dp(1), Color.parseColor("#2B3868"));
+        panel.setBackground(bg);
+        panel.setPadding(dp(30), dp(24), dp(30), dp(26));
+        int width = Math.min(dp(560), getResources().getDisplayMetrics().widthPixels - dp(40));
+        askCount = null;
+        if (asking) {
+            askCount = text(30, ACCENT, true);
+            askCount.setGravity(Gravity.CENTER);
+            panel.addView(askCount, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        TextView title = text(asking ? 26 : 28, Color.WHITE, true);
+        title.setText(asking ? "Are you still there?" : "Live TV has stopped");
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, dp(8), 0, dp(8));
+        panel.addView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        askMsg = text(16, Color.parseColor("#C3CBE8"), false);
+        askMsg.setSingleLine(false);
+        askMsg.setEllipsize(null);
+        askMsg.setMaxLines(5);
+        askMsg.setGravity(Gravity.CENTER);
+        askMsg.setLineSpacing(0, 1.15f);
+        if (!asking) askMsg.setText("Nobody answered, so " + channelName() + " was stopped to save your connection.");
+        LinearLayout.LayoutParams msgLp = new LinearLayout.LayoutParams(width - dp(60), ViewGroup.LayoutParams.WRAP_CONTENT);
+        msgLp.bottomMargin = dp(22);
+        panel.addView(askMsg, msgLp);
+        boolean tv = PlayerUi.isTv(this);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(tv ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        row.setGravity(Gravity.CENTER);
+        TextView yes = idleButton(asking ? "Yes, keep watching" : "Watch " + channelName() + " again", true, asking ? this::keepWatching : this::watchAgain);
+        TextView no = idleButton(asking ? "Stop watching" : "TV guide", false, asking ? this::stopIdle : this::finishWithResult);
+        LinearLayout.LayoutParams yesLp = new LinearLayout.LayoutParams(tv ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        LinearLayout.LayoutParams noLp = new LinearLayout.LayoutParams(tv ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (tv) noLp.leftMargin = dp(14); else noLp.topMargin = dp(10);
+        row.addView(yes, yesLp);
+        row.addView(no, noLp);
+        panel.addView(row, new LinearLayout.LayoutParams(tv ? ViewGroup.LayoutParams.WRAP_CONTENT : width - dp(60), ViewGroup.LayoutParams.WRAP_CONTENT));
+        askBox.addView(panel, new FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        askBox.setVisibility(View.VISIBLE);
+        askBox.bringToFront();
+        if (asking) paintAsk();
+        yes.requestFocus();
+    }
+
+    private TextView idleButton(String label, boolean primary, Runnable onClick) {
+        TextView b = text(17, Color.WHITE, true);
+        b.setText(label);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(24), dp(13), dp(24), dp(13));
+        b.setFocusable(true);
+        b.setClickable(true);
+        int fill = Color.parseColor(primary ? "#4F7BFF" : "#1B2549");
+        GradientDrawable normal = new GradientDrawable();
+        normal.setCornerRadius(dp(12));
+        normal.setColor(fill);
+        GradientDrawable lit = new GradientDrawable();
+        lit.setCornerRadius(dp(12));
+        lit.setColor(fill);
+        lit.setStroke(dp(3), Color.WHITE);
+        StateListDrawable sel = new StateListDrawable();
+        sel.addState(new int[]{android.R.attr.state_focused}, lit);
+        sel.addState(new int[]{android.R.attr.state_pressed}, lit);
+        sel.addState(new int[]{}, normal);
+        b.setBackground(sel);
+        b.setOnClickListener(v -> onClick.run());
+        return b;
+    }
+
     // ---------- Lifecycle ----------
 
     @Override
@@ -1799,8 +1983,12 @@ public class LivePlayerActivity extends Activity {
         // Away for over a minute with the app lock on: close, and the app asks for the PIN.
         if (stopped && !isFinishing() && listPanel != null && MainActivity.lockDue()) { stopped = false; finishWithResult(); return; }
         if (stopped && !isFinishing() && listPanel != null) {
-            // Coming back to live TV: start the channel again at "now".
+            // Coming back to live TV: start the channel again at "now" (someone is there: the hours start again).
             stopped = false;
+            noteInput();
+            handler.removeCallbacks(askCheck);
+            handler.postDelayed(askCheck, 60000);
+            if (idleStopped) return; // "Live TV has stopped" stays until the viewer picks
             buildPlayer();
             tune(index);
         }
@@ -1816,6 +2004,16 @@ public class LivePlayerActivity extends Activity {
         // Out of sight (Home button, another app): let go of the stream and its memory entirely.
         releasePlayer();
         stopped = true;
+        handler.removeCallbacks(askCheck);
+        // Asked and then sent away: that counts as no answer.
+        if (askOpen) {
+            askOpen = false;
+            idleStopped = true;
+            handler.removeCallbacks(askTick);
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            if (playerView != null) playerView.setKeepScreenOn(false);
+            buildIdleBox(false);
+        }
     }
 
     @Override
