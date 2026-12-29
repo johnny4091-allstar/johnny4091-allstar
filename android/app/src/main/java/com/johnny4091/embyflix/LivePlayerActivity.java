@@ -113,7 +113,7 @@ public class LivePlayerActivity extends Activity {
         failed = true;
         if (player != null) { try { player.setPlayWhenReady(false); player.stop(); } catch (Throwable ignored) { /* already stopped */ } }
         if (loader != null) loader.hide();
-        status.setText((playedSinceTune ? "This channel keeps dropping, so Aurora has stopped reconnecting." : "This channel isn't working right now.") + providerNote + statusNote + "\nPress OK to try again, or pick another channel.");
+        status.setText(kids ? KIDS_STUCK : (playedSinceTune ? "This channel keeps dropping, so Aurora has stopped reconnecting." : "This channel isn't working right now.") + providerNote + statusNote + "\nPress OK to try again, or pick another channel.");
         status.setVisibility(View.VISIBLE);
     }
 
@@ -130,6 +130,9 @@ public class LivePlayerActivity extends Activity {
     private int retries;
     /** Gave up the quick retries; still trying now and then until the viewer picks something else. */
     private boolean failed;
+    /** Kids TV (Kids mode): OK and Back go back to the big channel tiles, and a channel that stops says so in a child's words. */
+    private boolean kids;
+    private static final String KIDS_STUCK = "The picture stopped\nPress OK to fix it, or Back for other channels.";
     private int failedChannels, failedCode;
     private boolean backupShown; // the "backup stream" note has been shown for this channel
     private boolean failureCounted; // this channel's failure is already counted (OK to retry doesn't count it again)
@@ -266,6 +269,7 @@ public class LivePlayerActivity extends Activity {
             currentGuardToken = guardToken;
             guardUser = extra.optString("userId", "");
             guardDevice = extra.optString("device", "");
+            kids = extra.optBoolean("kids");
             int stallSeconds = extra.optInt("stallSeconds", 25);
             if (stallSeconds >= 8 && stallSeconds <= 120) stallMs = stallSeconds * 1000L;
             int askHours = extra.optInt("askHours", 7), askWait = extra.optInt("askWait", 60);
@@ -934,7 +938,7 @@ public class LivePlayerActivity extends Activity {
             if (!failureCounted) { failureCounted = true; deviceFailedName = c.name; noteVideo("this device could not play it (" + (error == null ? "" : error.getErrorCodeName()) + ")"); }
             failed = true;
             try { player.setPlayWhenReady(false); player.stop(); } catch (Throwable ignored) { /* already stopped */ }
-            status.setText("This device could not play this channel's picture or sound. It may play fine on another device.\nPress OK to try again, or pick another channel.");
+            status.setText(kids ? KIDS_STUCK : "This device could not play this channel's picture or sound. It may play fine on another device.\nPress OK to try again, or pick another channel.");
             status.setVisibility(View.VISIBLE);
             return;
         }
@@ -946,12 +950,12 @@ public class LivePlayerActivity extends Activity {
         } else if (retries <= MAX_RETRIES + SLOW_RETRIES) {
             if (!failureCounted) { failureCounted = true; failedChannels++; failedName = c.name; failedCode = code; askChannelStatus(c, code); }
             failed = true;
-            status.setText("This channel isn't working right now. Still trying…" + providerNote + statusNote + "\nPress OK to try again now, or pick another channel.");
+            status.setText(kids ? KIDS_STUCK : "This channel isn't working right now. Still trying…" + providerNote + statusNote + "\nPress OK to try again now, or pick another channel.");
             status.setVisibility(View.VISIBLE);
             handler.postDelayed(retryRunnable, SLOW_RETRY_MS);
         } else {
             failed = true;
-            status.setText("This channel isn't working right now." + providerNote + statusNote + "\nPress OK to try again, or pick another channel.");
+            status.setText(kids ? KIDS_STUCK : "This channel isn't working right now." + providerNote + statusNote + "\nPress OK to try again, or pick another channel.");
             status.setVisibility(View.VISIBLE);
         }
     }
@@ -1094,13 +1098,14 @@ public class LivePlayerActivity extends Activity {
         root.addView(banner, bannerLp);
 
         // Reconnecting / error message in the middle.
-        status = text(18, Color.WHITE, true);
+        status = text(kids ? 24 : 18, Color.WHITE, true);
         status.setSingleLine(false);
         status.setGravity(Gravity.CENTER);
-        status.setPadding(dp(20), dp(12), dp(20), dp(12));
+        status.setPadding(dp(kids ? 36 : 20), dp(kids ? 26 : 12), dp(kids ? 36 : 20), dp(kids ? 26 : 12));
+        if (kids) status.setLineSpacing(0, 1.25f);
         GradientDrawable pill = new GradientDrawable();
-        pill.setColor(Color.parseColor("#B3000000"));
-        pill.setCornerRadius(dp(10));
+        pill.setColor(Color.parseColor(kids ? "#F00E1530" : "#B3000000"));
+        pill.setCornerRadius(dp(kids ? 26 : 10));
         status.setBackground(pill);
         status.setVisibility(View.GONE);
         status.setOnClickListener(v -> { if (failed) retryNow(); }); // tap on a phone
@@ -1435,6 +1440,7 @@ public class LivePlayerActivity extends Activity {
     }
 
     private void toggleList() {
+        if (kids && !listOpen()) { finishWithResult(); return; } // Kids TV: a tap goes back to the big channel tiles
         if (listOpen()) hideList(); else { showBanner(); showList(); }
     }
 
@@ -1701,19 +1707,21 @@ public class LivePlayerActivity extends Activity {
             case KeyEvent.KEYCODE_ENTER:
             case KeyEvent.KEYCODE_NUMPAD_ENTER:
                 if (failed) { retryNow(); return true; }
+                if (kids) { finishWithResult(); return true; } // Kids TV: OK brings the big channel tiles back
                 showBanner();
                 showList();
                 return true;
             case KeyEvent.KEYCODE_DPAD_LEFT:
             case KeyEvent.KEYCODE_GUIDE:
             case KeyEvent.KEYCODE_MENU:
+                if (kids) { finishWithResult(); return true; }
                 showBanner();
                 showList();
                 return true;
             case KeyEvent.KEYCODE_DPAD_RIGHT:
             case KeyEvent.KEYCODE_INFO:
                 // Right once shows what's on; right again while it shows saves the channel to Favorites.
-                if (code == KeyEvent.KEYCODE_DPAD_RIGHT && event.getRepeatCount() == 0 && PlayerUi.isTv(this)
+                if (code == KeyEvent.KEYCODE_DPAD_RIGHT && event.getRepeatCount() == 0 && PlayerUi.isTv(this) && !kids
                         && System.currentTimeMillis() < rightArmedUntil) {
                     rightArmedUntil = 0;
                     toggleFavorite();

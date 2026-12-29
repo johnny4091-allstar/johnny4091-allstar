@@ -319,6 +319,11 @@
       modalToken++;
       if (modal.classList.contains('hidden')) rememberFocus('modal');
       let pin = '';
+      // The remote's number buttons (and a keyboard's) type the PIN too.
+      const onKey = (e) => { if (!/^[0-9]$/.test(e.key)) return; e.preventDefault(); e.stopPropagation(); $(`[data-k="${e.key}"]`, content)?.click(); };
+      document.addEventListener('keydown', onKey, true);
+      const settle = confirmResolve;
+      confirmResolve = (v) => { document.removeEventListener('keydown', onKey, true); settle(v); };
       content.innerHTML = `<div class="m-body notice-body pinpad"><h2>${esc(title)}</h2><p class="overview">${esc(text || '')}</p>
         <div class="pin-dots" aria-live="polite">${'<span></span>'.repeat(length)}</div>
         <div class="pin-keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button class="btn btn-gray" data-k="${n}">${n}</button>`).join('')}
@@ -342,8 +347,8 @@
     if (a !== b) { toast("The two PINs didn't match. Try again.", 3000); return null; }
     return a;
   }
-  async function kidsLeave() {
-    const pin = await pinPad('Leave Kids mode', 'Enter the PIN.');
+  async function kidsLeave(title = 'Leave Kids mode', text = 'Enter the PIN.') {
+    const pin = await pinPad(title, text);
     if (pin == null) return false;
     if (!kidsPinOk(pin)) { toast('Wrong PIN', 2500); return false; }
     store.set('ef.kids.on', '0');
@@ -357,6 +362,150 @@
       <div class="m-actions"><button class="btn btn-red" data-kids-leave>Enter PIN to leave</button><a class="btn btn-gray" href="#/home">Back to Home</a></div></section></div>`;
     $('[data-kids-leave]', page).addEventListener('click', async () => { if (await kidsLeave() && isCurrent()) route(); });
     autoFocus($('[data-kids-leave]', page));
+  }
+
+  // ---------- Kids TV (Kids mode on a device with Live TV) ----------
+  // A simple screen in place of the full guide: the kids channels as big tiles with what's on now. Up and Down change channel like a
+  // regular TV, OK and Back come back to the tiles, a channel that stops offers one button to fix it, and leaving needs the PIN.
+  // A grown-up can hide channels or put some at the front (Settings -> Kids mode, before turning it on). All per device.
+  const KT_COLORS = ['#1d6fd8', '#0f9d8a', '#7a4fd6', '#d4572a', '#2f8f3a', '#0d7fa8', '#b8417a', '#9a7a14'];
+  const kidsTvOn = () => kidsOn() && iptvOn() && store.get('ef.kids.tv') !== 'off';
+  const ktPref = (k) => { try { const v = JSON.parse(store.get('ef.kids.' + k) || '[]'); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } };
+  const ktSetPref = (k, v) => store.set('ef.kids.' + k, JSON.stringify(v));
+  const ktKey = (ch) => favId(ch) || ch.url || ch.id;
+  // Every channel in the kids categories (Kids, Cartoon, Disney, Nick, Junior, Family ...), in the provider's order, without repeats.
+  async function kidsTvChannels() {
+    const cfg = iptv.config;
+    const src = await iptvSource(cfg);
+    const isAdult = adultTest(cfg);
+    const cats = src.categories.filter((c) => KIDS_LIVE_NAME.test(c.name || '') && !isAdult(c.id));
+    const order = new Map(cats.map((c, i) => [String(c.id), i]));
+    let list = [];
+    if (cfg.type === 'xtream') {
+      list = (await iptvAllChannels(cfg)).filter((ch) => order.has(String(ch.group)));
+      list = list.map((ch, i) => [ch, i]).sort((a, b) => order.get(String(a[0].group)) - order.get(String(b[0].group)) || a[1] - b[1]).map((x) => x[0]);
+    } else {
+      for (const c of cats) list.push(...await iptvChannels(c.id, cfg).catch(() => []));
+    }
+    const seen = new Set();
+    return list.filter((ch) => { const k = ktKey(ch); if (!k || seen.has(k)) return false; seen.add(k); return true; });
+  }
+  // The ones a grown-up left showing, with the ones put at the front first.
+  function kidsTvShown(all) {
+    const hidden = new Set(ktPref('hide')), front = ktPref('front');
+    const rank = (ch) => { const i = front.indexOf(ktKey(ch)); return i < 0 ? 1e6 : i; };
+    return all.filter((ch) => !hidden.has(ktKey(ch))).map((ch, i) => [ch, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map((x) => x[0]);
+  }
+  function paintKt(tile) {
+    const ch = tile.__ch, n = nowNext(ch);
+    $('[data-now]', tile).textContent = n?.title || ch.name;
+    const ok = !!(n && n.end > n.start && Date.now() >= n.start && Date.now() < n.end);
+    const bar = $('[data-prog]', tile);
+    bar.parentElement.hidden = !ok;
+    if (ok) bar.style.width = Math.round(100 * (Date.now() - n.start) / (n.end - n.start)) + '%';
+  }
+  let ktObserver = null;
+  function ktWatchNow(tile) {
+    if (iptv.config?.type !== 'xtream' || !window.IntersectionObserver) return;
+    if (!ktObserver) {
+      ktObserver = new IntersectionObserver((entries) => entries.forEach((en) => {
+        if (!en.isIntersecting) return;
+        ktObserver.unobserve(en.target);
+        const t = en.target;
+        if (nowNext(t.__ch)) { paintKt(t); return; }
+        iptvNow(t.__ch).then(() => { if (t.isConnected) paintKt(t); });
+      }), { rootMargin: '300px' });
+    }
+    ktObserver.observe(tile);
+  }
+  function ktTile(ch, i, onPlay) {
+    const b = document.createElement('button');
+    b.className = 'kt-tile';
+    b.dataset.id = ch.id;
+    b.__ch = ch;
+    b.innerHTML = `<span class="kt-plate" style="background:${KT_COLORS[i % KT_COLORS.length]}"><span class="kt-name">${esc(ch.name)}</span></span>
+      <span class="kt-now"><span data-now></span><i hidden><b data-prog></b></i></span>`;
+    const logo = channelLogo(ch);
+    if (logo) {
+      const img = document.createElement('img');
+      img.alt = '';
+      img.referrerPolicy = 'no-referrer';
+      $('.kt-plate', b).prepend(img);
+      setLogo(img, logo, (ok) => { if (ok) b.classList.add('has-logo'); else img.remove(); });
+    }
+    b.addEventListener('click', () => { store.set('ef.kids.lastId', ch.id); onPlay(); });
+    paintKt(b);
+    return b;
+  }
+  async function renderKidsTv(page, isCurrent) {
+    document.documentElement.classList.add('guide-full'); // the whole screen: no top bar to wander into
+    page.innerHTML = `<div class="kt-page">
+      <div class="kt-head"><div class="kt-tabs">
+        <button class="kt-tab on" aria-current="page">TV channels</button>
+        <button class="kt-tab" data-kt-go="#/movies">Movies</button>
+        <button class="kt-tab" data-kt-go="#/tv">Shows</button>
+      </div><div class="kt-clock" data-kt-clock></div></div>
+      <h1 class="kt-hello">Pick a channel</h1>
+      <div class="kt-grid" data-kt-grid><div class="spinner"></div></div>
+      ${nav.tv ? '<div class="kt-hint" aria-hidden="true"><b>&#9650; &#9660; &#9664; &#9654;</b> move <b>OK</b> watch</div>' : ''}
+    </div>`;
+    $$('[data-kt-go]', page).forEach((b) => b.addEventListener('click', () => { location.hash = b.dataset.ktGo; }));
+    const clockEl = $('[data-kt-clock]', page), grid = $('[data-kt-grid]', page);
+    const tick = () => { clockEl.textContent = clock(new Date()); $$('.kt-tile', grid).forEach(paintKt); };
+    tick();
+    routeInterval(tick, 30000);
+    let list;
+    try { list = kidsTvShown(await kidsTvChannels()); } catch (e) {
+      if (!isCurrent()) return;
+      liveListError(grid, e, () => route());
+      return;
+    }
+    if (!isCurrent()) return;
+    if (!list.length) {
+      grid.innerHTML = '<p class="kt-empty">There are no kids channels to show yet. Ask a grown-up to check Live TV.</p>';
+      autoFocus($('.kt-tab', page));
+      return;
+    }
+    grid.innerHTML = '';
+    list.forEach((ch, i) => { const t = ktTile(ch, i, () => playIptv(list, i, 'Kids TV')); grid.appendChild(t); ktWatchNow(t); });
+    const last = store.get('ef.kids.lastId');
+    autoFocus((last && $(`.kt-tile[data-id="${CSS.escape(last)}"]`, grid)) || $('.kt-tile', grid));
+  }
+  // Back on the tiles: leaving Kids TV (and Kids mode) needs a grown-up's PIN. Back again on the PIN pad stays.
+  async function kidsTvBack() {
+    if (await kidsLeave('Ask a grown-up', 'Leaving Kids TV needs the PIN.')) route();
+  }
+  // Settings -> Kids mode -> Kids TV channels: hide a channel, or put it at the front.
+  async function openKidsTvChannels() {
+    const modal = $('#modal'), content = $('#modal-content');
+    modalToken++;
+    const my = modalToken;
+    if (modal.classList.contains('hidden')) rememberFocus('modal');
+    content.innerHTML = '<div class="m-body kt-pick"><h2>Kids TV channels</h2><div class="spinner"></div></div>';
+    modal.classList.remove('hidden');
+    let all;
+    try { all = await kidsTvChannels(); } catch (e) { if (my === modalToken) $('.kt-pick', content).innerHTML = `<h2>Kids TV channels</h2><p class="overview">Couldn't load the channels: ${esc(e.message)}</p>`; return; }
+    if (my !== modalToken) return;
+    const hidden = new Set(ktPref('hide')), front = ktPref('front');
+    const paint = () => {
+      const rows = kidsTvShown(all).concat(all.filter((ch) => hidden.has(ktKey(ch))));
+      $('.kt-pick', content).innerHTML = `<h2>Kids TV channels</h2>
+        <p class="overview">${all.length ? `The channels in your kids groups. Hidden ones don't show in Kids TV. Channels put at the front come first.` : 'No kids channels were found in your Live TV groups.'}</p>
+        <div class="kt-pick-list">${rows.map((ch) => { const k = ktKey(ch), off = hidden.has(k), on = front.includes(k); return `<div class="kt-pick-row${off ? ' off' : ''}" data-k="${esc(k)}">
+          <span class="kt-pick-name">${esc(ch.name)}</span>
+          <button class="btn btn-gray btn-small" data-front aria-pressed="${on}"${off ? ' disabled' : ''}>${on ? '&#9733; At the front' : 'Put at the front'}</button>
+          <button class="btn btn-gray btn-small" data-hide>${off ? 'Show' : 'Hide'}</button></div>`; }).join('')}</div>
+        <div class="m-actions"><button class="btn btn-white" data-done>Done</button></div>`;
+      $$('.kt-pick-row', content).forEach((row) => {
+        const k = row.dataset.k;
+        $('[data-hide]', row).addEventListener('click', () => { if (hidden.has(k)) hidden.delete(k); else { hidden.add(k); const i = front.indexOf(k); if (i >= 0) front.splice(i, 1); } save(); paint(); focusEl($(`.kt-pick-row[data-k="${CSS.escape(k)}"] [data-hide]`, content)); });
+        $('[data-front]', row).addEventListener('click', () => { const i = front.indexOf(k); if (i >= 0) front.splice(i, 1); else front.push(k); save(); paint(); focusEl($(`.kt-pick-row[data-k="${CSS.escape(k)}"] [data-front]`, content)); });
+      });
+      $('[data-done]', content).addEventListener('click', closeModal);
+    };
+    const save = () => { ktSetPref('hide', [...hidden]); ktSetPref('front', front); };
+    paint();
+    autoFocus($('.kt-pick-row button:not([disabled]), [data-done]', content));
   }
 
   // ---------- Profile and first-time setup ----------
@@ -1207,6 +1356,7 @@
       if (name === 'livetv' && !iptvOn()) { location.hash = '#/home'; return; }
       if (['requests', 'admin', 'reseller', 'inbox', 'help', 'refer', 'stats', 'downloads', 'speedtest'].includes(name)) { location.hash = '#/home'; return; }
       if (name === 'settings') return renderKidsGate(page, isCurrent);
+      if ((name === 'home' || name === 'livetv') && kidsTvOn()) return renderKidsTv(page, isCurrent);
     }
     switch (name) {
       case 'movies': return renderBrowse(page, { type: 'Movie', title: 'Movies', isCurrent });
@@ -3552,6 +3702,15 @@
     if (stale()) return;
     if (lastErr) {
       playLog.add({ kind: 'live-failed', title: ch.name, method: 'Browser', error: String(lastErr.message || lastErr).slice(0, 200) });
+      if (kidsTvOn()) {
+        status.innerHTML = `<div class="kt-stuck"><h2>The picture stopped</h2><p>Press OK to start ${esc(ch.name)} again.</p>
+          <div class="kt-stuck-btns"><button class="btn btn-white" id="kt-fix">Fix it</button><button class="btn btn-gray" id="player-err-back">Other channels</button></div></div>`;
+        $('#player').classList.add('kt-stuck-on'); // the player's own buttons step aside for the two big ones
+        $('#kt-fix').addEventListener('click', () => startIptvWeb(list, index));
+        $('#player-err-back').addEventListener('click', closePlayer);
+        focusEl($('#kt-fix'));
+        return;
+      }
       status.innerHTML = `<p>This channel would not play in a browser${lastErr.message ? `: ${esc(lastErr.message)}` : ''}</p><p class="muted">Some channels use sound or video a browser cannot play. The Aurora app for Android plays them.</p><button class="btn btn-white" id="player-err-back">Go Back</button>`;
       $('#player-err-back').addEventListener('click', closePlayer);
       if (nav.on) focusEl($('#player-err-back'));
@@ -3681,7 +3840,7 @@
       index - from, groupName || '', iptv.config?.userAgent || '',
       // So the player can tell the Emby server what's on (Admin shows it; the provider's streams bypass Emby).
       JSON.stringify({ base: state.server + '/emby', apiKey: state.apiKey, userId: state.userId, deviceId: state.deviceId,
-        device: nativeApp.getDeviceName?.() || 'Android', auth: authHeader(), guardUrl: guardEnabled ? guardUrl : undefined, buffer: getPref('liveBuffer'), ffmpeg: getPref('ffmpeg'), streamInfo: getPref('streamInfo'), stallSeconds: stallSeconds() || undefined, askHours: liveAskHours(), askWait: liveAskWait() }));
+        device: nativeApp.getDeviceName?.() || 'Android', auth: authHeader(), guardUrl: guardEnabled ? guardUrl : undefined, buffer: getPref('liveBuffer'), ffmpeg: getPref('ffmpeg'), streamInfo: getPref('streamInfo'), stallSeconds: stallSeconds() || undefined, askHours: liveAskHours(), askWait: liveAskWait(), kids: kidsTvOn() || undefined }));
   }
   // The Aurora loading screen of the video player: a glowing ring around the name, with words under it.
   function auroraLoaderHtml(words, hint = '') {
@@ -3898,7 +4057,7 @@
     rememberChannel(ch);
     updateRecentRow();
     // The row (if it was just redrawn) is in place on the next turn; put the focus back on the channel's tile.
-    setTimeout(() => { const tile = $(`#page .iptv-tile[data-id="${CSS.escape(ch.id)}"]`); if (tile) focusEl(tile); }, 0);
+    setTimeout(() => { const tile = $(`#page .iptv-tile[data-id="${CSS.escape(ch.id)}"], #page .kt-tile[data-id="${CSS.escape(ch.id)}"]`); if (tile) focusEl(tile); }, 0);
   };
 
   function createIptvTile(ch, onPlay) {
@@ -7487,6 +7646,8 @@
         ${settingRow('Kids mode', 'Shows only titles rated for children, only the kids channels in Live TV, and closes Requests and Settings. You need a PIN to leave it. The PIN is the same on all your devices.', selectHtml('kidsMode', [['off', 'Off'], ['on', 'On']], kidsOn() ? 'on' : 'off'))}
         ${settingRow('Allowed ratings', 'Titles with no rating are hidden.', selectHtml('kidsLevel', Object.entries(KIDS_LEVELS).map(([k, v]) => [k, v[0]]), kidsLevel()))}
         ${settingRow('PIN', store.get('ef.kids.pin') ? 'Needed to leave Kids mode.' : 'Not set yet. You choose one when you turn Kids mode on.', '<button class="btn btn-gray" data-kids-pin>' + (store.get('ef.kids.pin') ? 'Change PIN' : 'Set PIN') + '</button>')}
+        ${iptvOn() ? settingRow('Kids TV', 'In Kids mode the app opens on a simple screen: the kids channels as big tiles, Up and Down to change channel, and a Fix it button if the picture stops.', selectHtml('kidsTv', [['on', 'On'], ['off', 'Off (the full TV guide)']], store.get('ef.kids.tv') === 'off' ? 'off' : 'on')) : ''}
+        ${iptvOn() ? settingRow('Kids TV channels', 'Hide a channel, or put favourites at the front.', '<button class="btn btn-gray" data-kids-channels>Choose channels</button>') : ''}
       </section>
       <section class="settings-section">
         <h2>Appearance <small>This device</small></h2>
@@ -7567,6 +7728,7 @@
         case 'subLang': saveAccount({ SubtitleLanguagePreference: v }); break;
         case 'quality': store.set('ef.maxBitrate', v); toast('Saved', 1500); break;
         case 'kidsLevel': store.set('ef.kids.level', v); saveProfile({ kidsLevel: v }); toast('Saved', 1500); break;
+        case 'kidsTv': store.set('ef.kids.tv', v); toast('Saved', 1500); break;
         case 'kidsMode': (async () => {
           if (v === 'on') {
             if (!store.get('ef.kids.pin')) { const pin = await kidsAskNewPin(); if (!pin) { sel.value = 'off'; return; } store.set('ef.kids.pin', kidsPinHash(pin)); saveProfile({ kidsPin: kidsPinHash(pin), kidsLevel: kidsLevel() }); }
@@ -7583,6 +7745,7 @@
     setupFeedback(page);
     $('[data-edit-sports]', page)?.addEventListener('click', () => showFirstRun({ redo: true, only: ['sportsLeagues', 'sportsTeams'] }));
     $('[data-redo-setup]', page)?.addEventListener('click', () => { location.hash = '#/home'; setTimeout(() => showFirstRun({ redo: true }), 200); });
+    $('[data-kids-channels]', page)?.addEventListener('click', () => openKidsTvChannels());
     $('[data-kids-pin]', page)?.addEventListener('click', async () => {
       if (store.get('ef.kids.pin')) { const old = await pinPad('Current PIN', 'Enter your PIN first.'); if (old == null) return; if (!kidsPinOk(old)) return toast('Wrong PIN', 2500); }
       const pin = await kidsAskNewPin();
@@ -15643,6 +15806,7 @@
 
   async function stopPlayback() {
     mvTeardown();
+    $('#player').classList.remove('kt-stuck-on');
     clearInterval(player.progressTimer);
     const video = $('#video');
     if (player.item) {
@@ -15889,6 +16053,8 @@
       case 'chdown': if (player.isLive) changeChannel(-1); return true;
       default: break;
     }
+    // Kids TV: OK goes back to the big channel tiles (not on the Fix it buttons).
+    if (player.isLive && action === 'select' && kidsTvOn() && !$('#player-status').contains(document.activeElement)) { closePlayer(); return true; }
     if (player.isLive && (!osdVisible() || !$('#player').contains(document.activeElement))) {
       // Live TV: up/down changes channel and left/right moves into the controls (there's nothing to seek).
       if (action === 'up' || action === 'down') { changeChannel(action === 'up' ? 1 : -1); return true; }
@@ -16679,6 +16845,7 @@
     if (firstRun) { if (document.activeElement?.__onBack && isTextInput(document.activeElement)) { document.activeElement.__onBack(); return true; } firstRun.back(); return true; }
     if (!$('#modal').classList.contains('hidden')) { closeModal(); return true; }
     if (!$('#profile-dropdown').classList.contains('hidden')) { $('#profile-dropdown').classList.add('hidden'); return true; }
+    if (!$('#main').classList.contains('hidden') && $('#page .kt-page')) { kidsTvBack(); return true; }
     if (!$('#main').classList.contains('hidden') && location.hash && !/^#\/?(home)?$/.test(location.hash)) {
       // Back goes to the screen you came from (the guide, a list, a search); Home only when there is nothing before it.
       let prev = navTrail.pop();
