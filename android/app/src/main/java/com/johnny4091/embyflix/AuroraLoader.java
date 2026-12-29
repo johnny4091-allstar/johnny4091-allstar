@@ -62,6 +62,11 @@ final class AuroraLoader extends LinearLayout {
         return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()));
     }
 
+    /** Told when the loader appears and goes (the Aurora player hides its middle buttons and bar while it shows). */
+    interface Watcher { void changed(boolean showing); }
+    private Watcher watcher;
+    void setWatcher(Watcher w) { watcher = w; }
+
     /** Shows the loader (no-op if it is already showing) with these words; {@code slowHint} is added if it takes over 8 seconds. */
     void show(String words, String slowHint) {
         this.slowHint = slowHint == null ? "" : slowHint;
@@ -73,6 +78,7 @@ final class AuroraLoader extends LinearLayout {
             logo.start();
             removeCallbacks(slowTask);
             postDelayed(slowTask, SLOW_MS);
+            if (watcher != null) watcher.changed(true);
         }
         if (!slow) message.setText(words);
     }
@@ -86,8 +92,10 @@ final class AuroraLoader extends LinearLayout {
 
     void hide() {
         removeCallbacks(slowTask);
-        if (getVisibility() != GONE) setVisibility(GONE);
+        boolean was = getVisibility() != GONE;
+        if (was) setVisibility(GONE);
         logo.stop();
+        if (was && watcher != null) watcher.changed(false);
     }
 
     private final Runnable slowTask = () -> {

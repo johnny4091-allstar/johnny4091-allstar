@@ -97,7 +97,12 @@ public class VodPlayerActivity extends Activity {
     private ExoPlayer player;
     private PlayerView playerView;
     private AuroraLoader loader;
+    private AuroraControls controls;
+    /** Darkens the picture while a running video buffers, under the Aurora loader. */
+    private View dim;
     private TextView status, skipIntro, nextButton;
+    /** A quality picked in the player: the page plays the video again from here at that quality. */
+    private long qualityPick;
 
     /** Where to start (again) when the player is (re)built. */
     private long resumeMs;
@@ -229,7 +234,7 @@ public class VodPlayerActivity extends Activity {
                     status.setVisibility(View.GONE);
                     if (!everReady) {
                         everReady = true;
-                        playerView.hideController();
+                        controls.hide();
                     }
                     if (playingSince == 0) playingSince = System.currentTimeMillis();
                     if (!reportedStart) {
@@ -262,6 +267,7 @@ public class VodPlayerActivity extends Activity {
         });
         applyLanguagePrefs();
         playerView.setPlayer(player);
+        controls.setPlayer(player);
         MediaItem.Builder item = new MediaItem.Builder().setUri(url).setSubtitleConfigurations(subs);
         if (hls) item.setMimeType(MimeTypes.APPLICATION_M3U8);
         player.setMediaItem(item.build(), resumeMs);
@@ -455,7 +461,7 @@ public class VodPlayerActivity extends Activity {
         boolean shown = button.getVisibility() == View.VISIBLE;
         if (show == shown) return;
         button.setVisibility(show ? View.VISIBLE : View.GONE);
-        if (show && takeFocus && !playerView.isControllerFullyVisible()) button.requestFocus();
+        if (show && takeFocus && !controls.isUp()) button.requestFocus();
     }
 
     private final Runnable progress = new Runnable() {
@@ -553,14 +559,15 @@ public class VodPlayerActivity extends Activity {
         b.setPadding(dp(22), dp(12), dp(22), dp(12));
         b.setFocusable(true);
         b.setClickable(true);
+        // White and round-ended like the Basic player's Skip Intro; the remote's highlight adds a ring in the Aurora colour.
+        b.setTextColor(Color.parseColor("#04101F"));
         GradientDrawable off = new GradientDrawable();
-        off.setColor(Color.parseColor("#CC1A1F2E"));
-        off.setStroke(dp(2), Color.parseColor("#88FFFFFF"));
-        off.setCornerRadius(dp(6));
+        off.setColor(Color.WHITE);
+        off.setCornerRadius(dp(26));
         GradientDrawable on = new GradientDrawable();
-        on.setColor(ACCENT);
-        on.setStroke(dp(2), Color.WHITE);
-        on.setCornerRadius(dp(6));
+        on.setColor(Color.WHITE);
+        on.setStroke(dp(3), ACCENT);
+        on.setCornerRadius(dp(26));
         StateListDrawable bg = new StateListDrawable();
         bg.addState(new int[]{android.R.attr.state_focused}, on);
         bg.addState(new int[]{android.R.attr.state_pressed}, on);
@@ -575,52 +582,34 @@ public class VodPlayerActivity extends Activity {
         root.setBackgroundColor(Color.BLACK);
 
         playerView = new PlayerView(this);
-        playerView.setUseController(true);
-        playerView.setControllerShowTimeoutMs(4000);
-        playerView.setControllerAutoShow(true);
+        // Aurora's own controls (below) in place of the plain Android ones, drawn like the Basic player's.
+        playerView.setUseController(false);
         playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER); // the Aurora loader below replaces the built-in circle
-        playerView.setShowSubtitleButton(true);
-        playerView.setShowNextButton(false);
-        playerView.setShowPreviousButton(false);
         playerView.setKeepScreenOn(true);
         root.addView(playerView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // A tap on the picture brings the controls up (the player view only takes taps itself while its own controls are on).
+        View tapArea = new View(this);
+        tapArea.setOnClickListener(v -> controls.toggle());
+        root.addView(tapArea, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        dim = new View(this);
+        dim.setBackgroundColor(Color.parseColor("#8C000000"));
+        dim.setVisibility(View.GONE);
+        root.addView(dim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         loader = new AuroraLoader(this);
         root.addView(loader, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
-        // Title along the top, shown with the controls.
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.VERTICAL);
-        top.setPadding(dp(32), dp(20), dp(32), dp(28));
-        top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.parseColor("#CC000000"), Color.TRANSPARENT}));
-        TextView title = new TextView(this);
-        title.setText(spec.optString("title"));
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setSingleLine(true);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        top.addView(title);
+        // Back and the title, Play / Pause with 10 seconds either side, the bar, Captions, Audio, Quality and Speed.
         String sub = spec.optString("subtitle");
-        if (!sub.isEmpty()) {
-            TextView subtitle = new TextView(this);
-            subtitle.setText(sub);
-            subtitle.setTextColor(Color.parseColor("#D5DCEF"));
-            subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-            subtitle.setSingleLine(true);
-            top.addView(subtitle);
-        }
-        root.addView(top, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
-        top.setVisibility(View.GONE);
-        // Phones: a visible Back button with the controls (the back gesture is easy to miss, and Back first only hides the controls).
-        TextView backButton = PlayerUi.backButton(this, () -> close(false));
-        if (backButton != null) {
-            backButton.setVisibility(View.GONE);
-            root.addView(backButton);
-        }
-        playerView.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) v -> {
-            top.setVisibility(v);
-            if (backButton != null) backButton.setVisibility(v);
+        String heading = spec.optString("title") + (sub.isEmpty() ? "" : " " + sub);
+        controls = new AuroraControls(this, new AuroraControls.Host() {
+            @Override public void back() { close(false); }
+            @Override public void quality(long bitrate) { qualityPick = bitrate; close(false); }
+        }, heading, spec.optJSONArray("qualities"), spec.optLong("quality"));
+        root.addView(controls, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // While the Aurora logo shows (Starting..., Buffering...) the controls keep out of its way.
+        loader.setWatcher(showing -> {
+            controls.setLoading(showing);
+            dim.setVisibility(showing && everReady ? View.VISIBLE : View.GONE);
         });
 
         // Skip Intro / Next Episode, bottom right above the controls.
@@ -643,7 +632,7 @@ public class VodPlayerActivity extends Activity {
         gap.setMargins(dp(12), 0, 0, 0);
         actions.addView(nextButton, gap);
         FrameLayout.LayoutParams actionsLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
-        actionsLp.setMargins(0, 0, dp(36), dp(110));
+        actionsLp.setMargins(0, 0, dp(PlayerUi.isTv(this) ? 24 : 28), dp(PlayerUi.isTv(this) ? 118 : 150));
         root.addView(actions, actionsLp);
 
         status = new TextView(this);
@@ -714,7 +703,10 @@ public class VodPlayerActivity extends Activity {
         int code = event.getKeyCode();
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
         if (down) touched = true;
-        boolean controls = playerView.isControllerFullyVisible();
+        // Captions, Audio, Quality or Speed open: the remote moves through the choices (Back closes it, in onBackPressed).
+        if (this.controls.sheetOpen()) return super.dispatchKeyEvent(event);
+        boolean controls = this.controls.isUp();
+        if (down && controls) this.controls.poke();
         boolean onButton = skipIntro.hasFocus() || nextButton.hasFocus();
         switch (code) {
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
@@ -728,9 +720,17 @@ public class VodPlayerActivity extends Activity {
                     else if (code == KeyEvent.KEYCODE_MEDIA_PLAY) player.play();
                     else if (code == KeyEvent.KEYCODE_MEDIA_PAUSE) player.pause();
                     else if (player.isPlaying()) player.pause(); else player.play();
-                    playerView.showController();
+                    this.controls.show();
                 }
                 return true;
+            case KeyEvent.KEYCODE_DPAD_UP:
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+                if (!controls && !onButton) {
+                    // Controls hidden: Up or Down brings them up (on Play / Pause).
+                    if (down && event.getRepeatCount() == 0) this.controls.show();
+                    return true;
+                }
+                break;
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
             case KeyEvent.KEYCODE_NUMPAD_ENTER:
@@ -742,7 +742,7 @@ public class VodPlayerActivity extends Activity {
                     // Controls hidden: OK pauses / plays and shows them.
                     if (down && event.getRepeatCount() == 0) {
                         if (player.isPlaying()) player.pause(); else player.play();
-                        playerView.showController();
+                        this.controls.show();
                     }
                     return true;
                 }
@@ -753,7 +753,7 @@ public class VodPlayerActivity extends Activity {
                     // Controls hidden: Left / Right jump back / ahead (held: keeps going).
                     if (down) {
                         if (code == KeyEvent.KEYCODE_DPAD_LEFT) player.seekBack(); else player.seekForward();
-                        playerView.showController();
+                        this.controls.show();
                     }
                     return true;
                 }
@@ -773,8 +773,9 @@ public class VodPlayerActivity extends Activity {
     @SuppressWarnings("deprecation")
     @Override
     public void onBackPressed() {
-        if (playerView != null && playerView.isControllerFullyVisible() && player != null && player.isPlaying()) {
-            playerView.hideController();
+        if (controls != null && controls.closeSheet()) return;
+        if (controls != null && controls.isUp() && player != null && player.isPlaying()) {
+            controls.hide();
             return;
         }
         close(false);
@@ -802,6 +803,7 @@ public class VodPlayerActivity extends Activity {
             if (error != null) result.put("error", error);
             if (autoFallback) result.put("autoFallback", true);
             if (note != null) result.put("note", note);
+            if (qualityPick > 0) result.put("quality", qualityPick);
             setResult(RESULT_OK, new Intent().putExtra(RESULT_JSON, result.toString()));
         } catch (Exception ignored) {
             setResult(RESULT_OK);
