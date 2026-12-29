@@ -3492,3 +3492,6 @@ html.kbd-nav body .tm-guide.tm2.tmv .tm-menu-it:focus { background: var(--tv-foc
 html body .tm-guide.tm2.tmv > .tm-bar { display: none; margin: 0; padding: 0 40px 10px; }
 html body .tm-guide.tm2.tmv.searching > .tm-bar { display: flex; }
 html body .tm-guide.tm2.tmv > .tm-results { margin: 0 40px; }
+
+/* While the Aurora logo shows (Starting..., Buffering...): only Back and the title, so the Play button doesn't cover the logo */
+.player.loading .player-osd { visibility: hidden; }

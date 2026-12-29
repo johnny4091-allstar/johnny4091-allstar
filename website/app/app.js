@@ -15323,6 +15323,8 @@
       },
       stallSeconds: stallSeconds() || undefined,
       softwareDecoders: getPref('ffmpeg') !== 'off',
+      // The Quality button in the player: the same choices as Settings; picking one plays the video again from there.
+      qualities: qualityChoices(), quality: shownQuality(),
       // If Emby's conversion never starts, hand back at once (no "press OK" screen) so Aurora can try playing the file as it is.
       canFallback: player.playMethod === 'Transcode' && !player.noCap && !forceTranscode && autoQuality() && (player.bitrate || 0) < (qualityCap() || QUALITY_OPTIONS[0].bitrate),
     };
@@ -15386,6 +15388,14 @@
       return;
     }
     if (r.touched) noteInput();
+    // A quality picked with the player's Quality button: keep it (as in Settings) and play again from the same spot.
+    if (r.quality && !r.error && !r.ended) {
+      store.set('ef.maxBitrate', String(r.quality));
+      const q = QUALITY_OPTIONS.find((o) => o.bitrate === Number(r.quality));
+      toast(`Quality: ${q ? q.label : Math.round(r.quality / 1e6) + ' Mbps'}`, 2500);
+      playItem(s.item, { startTicks: Math.round((r.ready ? r.positionMs : s.startMs) * 10000) });
+      return;
+    }
     if (r.error) {
       const converting = r.error.startsWith('unplayable') && !s.forceTranscode;
       playLog.add({ kind: converting ? 'converted' : 'failed', title: itemTitle(s.item), itemId: s.item.Id, method: s.playMethod, error: r.error,
@@ -15844,6 +15854,10 @@
 
   function setupPlayer() {
     const el = $('#player'), video = $('#video'), seek = $('#osd-seek');
+    // While the Aurora logo shows (Starting..., Buffering...) the Play button and the bar step aside, so they don't cover it.
+    const statusEl = $('#player-status');
+    const syncLoading = () => el.classList.toggle('loading', !statusEl.classList.contains('hidden') && !!statusEl.querySelector('.al'));
+    new MutationObserver(syncLoading).observe(statusEl, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
     $('#player-back').addEventListener('click', closePlayer);
     $('#player-next').addEventListener('click', playNextEpisode);
     $('#osd-play').addEventListener('click', togglePlay);
