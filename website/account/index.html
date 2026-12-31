@@ -465,7 +465,7 @@ body.branded .brandhead { border-color:color-mix(in srgb, var(--brand) 55%, var(
   function paintApps() {
     var rows = [];
     if (C.apkUrl) rows.push('<a class="btn" href="' + esc(C.apkUrl) + '" rel="noopener">Android phone, tablet or TV</a>');
-    rows.push('<a class="btn line" href="../lite" rel="noopener">Aurora Lite (older Android 7 devices)</a><div class="sub">For the Fire TV Stick 4K (1st generation) and other older sticks.</div>');
+    rows.push('<a class="btn line" href="../lite" rel="noopener">Aurora Lite (older Android 7 devices)</a><div class="sub">For the Fire TV Stick 4K (1st generation) and other older sticks.' + (C.liteDownloaderCode ? ' Downloader code <b>' + esc(C.liteDownloaderCode) + '</b>.' : '') + '</div>');
     if (C.testflightUrl) rows.push('<a class="btn line" href="' + esc(C.testflightUrl) + '" rel="noopener">iPhone and iPad (TestFlight)</a>');
     if (C.downloaderCode) rows.push('<div class="note">On a TV, open the <b>Downloader</b> app and type <b>' + esc(C.downloaderCode) + '</b>.</div>');
     $('apps').innerHTML = rows.join('');

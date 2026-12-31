@@ -110,6 +110,7 @@ label.f { display:block; font-size:.8rem; font-weight:700; color:var(--t3); marg
       if (C.apkUrl) h += '<a class="btn" style="text-decoration:none;display:block;text-align:center" href="' + esc(C.apkUrl) + '" rel="noopener">Get the Android app</a>';
       if (C.testflightUrl) h += '<a class="btn line" href="' + esc(C.testflightUrl) + '" rel="noopener">iPhone and iPad (TestFlight)</a>';
       h += '<a class="btn line" href="../lite" rel="noopener">Older Android TV or Fire Stick (Aurora Lite)</a>';
+      if (C.liteDownloaderCode) h += '<p class="hint">Aurora Lite on a TV: in the Downloader app type <b>' + esc(C.liteDownloaderCode) + '</b>.</p>';
       if (C.downloaderCode) h += '<p class="hint">On a TV, open the Downloader app and type <b>' + esc(C.downloaderCode) + '</b>.</p>';
       $('apps').innerHTML = h; showOnly('done'); window.scrollTo(0, 0);
     }).catch(function () { b.disabled = false; b.textContent = 'Start my free trial'; bad('Could not reach Aurora. Check your connection and try again.'); });
