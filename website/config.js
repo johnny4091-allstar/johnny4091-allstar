@@ -8,6 +8,8 @@ window.AURORA_SITE = {
   testflightUrl: 'https://testflight.apple.com/join/appxqJyp',
   // The code people type into the Downloader app on their TV.
   downloaderCode: '8224714',
+  // The Downloader code for Aurora Lite (older Fire TV Sticks and Android 7 TVs).
+  liteDownloaderCode: '9886780',
   // Address of Aurora in a browser, for "Open on the web". Leave blank to hide that card.
   webAppUrl: 'https://aurora-streaming.org/app/',
   // The Windows installer. Leave blank to hide that card.

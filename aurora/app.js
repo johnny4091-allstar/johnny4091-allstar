@@ -11593,13 +11593,13 @@
 
     // ----- setup guides
     const GUIDES = {
-      firetv: ['Fire TV Stick or Android TV', ['On the TV, open the app store and install the free "Downloader" app.', 'Open Downloader and type this code: 8224714, then press Go.', 'Choose Install, then Open.', 'Sign in with your username and password.', 'Older Fire Stick 4K (1st generation)? Use Aurora Lite instead: in Downloader type aurora-streaming.org/lite','The very first Fire Stick (2014)? Use Aurora Lite 5: in Downloader type aurora-streaming.org/lite5']],
+      firetv: ['Fire TV Stick or Android TV', ['On the TV, open the app store and install the free "Downloader" app.', 'Open Downloader and type this code: 8224714, then press Go.', 'Choose Install, then Open.', 'Sign in with your username and password.', 'Older Fire Stick 4K (1st generation)? Use Aurora Lite instead: in Downloader type the code 9886780 (or aurora-streaming.org/lite)','The very first Fire Stick (2014)? Use Aurora Lite 5: in Downloader type aurora-streaming.org/lite5']],
       android: ['Android phone or tablet', ['Open this link on the phone: https://david-hall.b-cdn.net/Aurora.apk/Aurora%20(6).apk', 'Open the downloaded file and allow "install from this source" if asked.', 'Open Aurora and sign in with your username and password.']],
       iphone: ['iPhone or iPad', ['Install the free TestFlight app from the App Store.', 'Open this link on the iPhone: https://testflight.apple.com/join/appxqJyp', 'Tap Accept, then Install, then Open.', 'Sign in with your username and password.']],
       appletv: ['Apple TV', ['On the Apple TV, open the App Store and install the free TestFlight app.', 'Open TestFlight, choose Redeem and type this invite code: appxqJyp', 'Choose Accept, then Install, then Open.', 'Sign in with your username and password.']],
       windows: ['Windows laptop or PC', ['Download the Aurora installer: https://aurora-streaming.org/windows', 'Open it. If Windows says "Windows protected your PC", choose More info, then Run anyway.', 'Aurora opens by itself. Sign in with your username and password.', 'Aurora updates itself. Press F11 for full screen.']],
       web: ['Web browser', ['Open https://aurora-streaming.org/app/ in Chrome, Edge or Safari.', 'Sign in with your username and password.', 'In Chrome or Edge, open Settings in Aurora and press Install to add it as an app.']],
-      lite: ['Aurora Lite (older devices)', ['For older Android 7 devices and the Fire TV Stick 4K (1st generation).', 'In the Downloader app, type: aurora-streaming.org/lite', 'Choose Install, then Open.', 'Sign in with your username and password.']]
+      lite: ['Aurora Lite (older devices)', ['For older Android 7 devices and the Fire TV Stick 4K (1st generation).', 'In the Downloader app, type the code 9886780 (or aurora-streaming.org/lite) and press Go.', 'Choose Install, then Open.', 'Sign in with your username and password.']]
     };
     let gdKey = 'firetv';
     const guideText = () => {

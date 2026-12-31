@@ -150,6 +150,7 @@ form .btn { margin-top: 18px; }
 .sub2 { color: var(--muted); font-size: .95rem; margin: 0 0 16px; }
 .codelabel { margin: 14px 0 6px; font-size: .8rem; color: var(--muted); }
 .code { font-weight: 800; font-size: clamp(2.4rem, 7vw, 3.4rem); letter-spacing: .12em; padding: 14px 18px; border-radius: 12px; text-align: center; font-variant-numeric: tabular-nums; margin-bottom: 18px; border: 1px solid var(--line); background: radial-gradient(70% 140% at 8% 0%, rgba(42,212,208,.18), transparent 70%), radial-gradient(60% 140% at 100% 0%, rgba(122,92,255,.28), transparent 70%), var(--inset); }
+.code[data-dl-lite] { font-size: clamp(2rem, 4.6vw, 2.7rem); letter-spacing: .08em; padding: 14px 10px; } /* the Lite panel is narrower */
 
 .faq { max-width: 820px; display: grid; gap: 10px; }
 details { background: var(--bg-2); border: 1px solid var(--line); border-radius: 12px; padding: 0 20px; }
@@ -362,11 +363,13 @@ footer { padding-block: 36px 52px; color: var(--dim); font-size: .85rem; display
         <span class="tag">Fire TV Stick and older Android TV</span>
         <h3>Aurora Lite</h3>
         <p class="sub2">For the Fire TV Stick 4K (1st generation), other Fire TV Sticks and Android TVs that cannot install the main app (Android 7).</p>
-        <a class="btn btn-red" id="litebtn" href="/lite" rel="noopener" download>Download Aurora Lite</a>
+        <p class="codelabel">Downloader code</p>
+        <div class="code" data-dl-lite>9886780</div>
         <ol class="steps">
-          <li>On the TV, open <strong>Downloader</strong> and type <strong>aurora-streaming.org/lite</strong>, then select Go.</li>
+          <li>On the TV, open <strong>Downloader</strong>, type the code above and select Go. Or type <strong>aurora-streaming.org/lite</strong>.</li>
           <li>Choose Install, then Open, and sign in.</li>
         </ol>
+        <a class="btn btn-red" id="litebtn" href="/lite" rel="noopener" download>Download Aurora Lite</a>
         <p class="small">On a phone or computer, press the button to get the file and send it to your TV.</p>
       </div>
       <div class="panel">
@@ -429,7 +432,7 @@ footer { padding-block: 36px 52px; color: var(--dim); font-size: .85rem; display
       <details><summary>Which devices does it work on?</summary><p>Android phones and tablets, Android TV and Google TV, and any modern web browser. Offline downloads are on the Android app.</p></details>
       <details><summary>How do I get an account?</summary><p>Use the Sign up form on this page. Pick a username and password and your account is ready straight away. Then sign in on any of your devices.</p></details>
       <details><summary>How do I install Aurora on my TV?</summary><p>Install the Downloader app from the Play Store, open it, type the code <span data-dl>8224714</span> and select Go. Choose Install, then Open, and sign in.</p></details>
-      <details><summary>My TV stick is old and the app will not install</summary><p>Use Aurora Lite. It runs on Android 7, including the Fire TV Stick 4K (1st generation). In the Downloader app, type <b>aurora-streaming.org/lite</b> and select Go. Newer devices should use the normal app.</p></details>
+      <details><summary>My TV stick is old and the app will not install</summary><p>Use Aurora Lite. It runs on Android 7, including the Fire TV Stick 4K (1st generation). In the Downloader app, type the code <b data-dl-lite>9886780</b> (or <b>aurora-streaming.org/lite</b>) and select Go. Newer devices should use the normal app.</p></details>
       <details><summary>How do I ask for a feature, a channel or a fix?</summary><p>Use the <a href="requests/">request page</a>. Enter your Aurora username, tell us what you would like, and send it. Every request is read.</p></details>
       <details><summary>Where do I put a referral or discount code?</summary><p>Enter it in the optional boxes on the sign-up form. A referral code from a friend gives you both 7 free days.</p></details>
       <details><summary>What is a connection?</summary><p>One device playing at the same time. With 2 connections, two devices can play together. If a third tries, Aurora tells you to stop playback on another one first.</p></details>
@@ -463,6 +466,8 @@ footer { padding-block: 36px 52px; color: var(--dim); font-size: .85rem; display
 
   // Things set in config.js
   [].forEach.call(document.querySelectorAll('[data-dl]'), function (e) { if (C.downloaderCode) e.textContent = C.downloaderCode; });
+  [].forEach.call(document.querySelectorAll('[data-dl-lite]'), function (e) { if (C.liteDownloaderCode) e.textContent = C.liteDownloaderCode; });
+  var dlLite = document.querySelector('.code[data-dl-lite]'); if (dlLite && C.liteDownloaderCode) dlLite.setAttribute('aria-label', 'Aurora Lite Downloader code ' + String(C.liteDownloaderCode).split('').join(' '));
   var dl = document.querySelector('.code'); if (dl && C.downloaderCode) dl.setAttribute('aria-label', 'Downloader code ' + String(C.downloaderCode).split('').join(' '));
   if (C.apkUrl) $('apk').href = C.apkUrl;
   if (C.testflightUrl) $('testflight').href = C.testflightUrl; else if (C.testflightUrl === '') { $('iospanel').hidden = true; $('atvpanel').hidden = true; }
