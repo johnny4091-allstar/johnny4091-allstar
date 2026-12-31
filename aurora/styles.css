@@ -3554,3 +3554,15 @@ html.kids #osd-multi { display: none !important; }
   .kt-now { padding: 9px 12px 12px; }
   .kt-now > span { font-size: 14px; }
 }
+
+/* Admin → Channel reports: the server's VLC test of each report (guard 1.100.0) */
+.ck-vlc { margin: .6rem 0 .9rem; padding: .7rem .9rem; border-radius: 12px; font-size: .92rem; border: 1px solid; }
+.ck-vlc.good { background: rgba(70, 211, 105, .1); border-color: rgba(70, 211, 105, .35); }
+.ck-vlc.bad { background: rgba(255, 107, 107, .1); border-color: rgba(255, 107, 107, .4); }
+.ck-test { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+.ck-test input { flex: 1; min-width: 200px; max-width: 420px; background: var(--bg-3); border: 1px solid rgba(255, 255, 255, .15); color: #fff; border-radius: 10px; padding: .65rem .85rem; font: inherit; }
+.ck-test input:focus { outline: none; border-color: #fff; }
+.ck-details { margin-top: .35rem; font-size: .9rem; }
+.ck-details summary { cursor: pointer; color: var(--accent, #2ad4d0); font-weight: 600; }
+.ck-details ol { margin: .4rem 0 0; padding-left: 1.2rem; }
+.ck-details li { margin-bottom: .35rem; }
