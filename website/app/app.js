@@ -3982,10 +3982,10 @@
   async function reportChannel(ch, reason, { note = '', auto = false, group = '' } = {}) {
     if (!guardEnabled || !ch || !state.userId) return false;
     try {
-      await guard('/report', { method: 'POST', quick: true, body: {
+      const r = await guard('/report', { method: 'POST', quick: true, body: {
         userId: state.userId, channel: ch.name, channelId: String(ch.id || ''), reason, note, auto, group: group || ch.group || '',
         device: nativeApp?.getDeviceName?.() || 'Browser' } });
-      return true;
+      return r && typeof r === 'object' ? r : { ok: true };
     } catch (e) { appLog.add('info', `Channel report not sent: ${e.message}`); return false; }
   }
   const REPORT_REASONS = ['Buffering', 'No picture', 'No sound', 'Wrong channel', 'Channel is down', 'Other'];
@@ -4001,8 +4001,9 @@
     $('[data-act="cancel"]', content).addEventListener('click', closeModal);
     $$('[data-reason]', content).forEach((b) => b.addEventListener('click', async () => {
       closeModal();
-      const ok = await reportChannel(ch, b.dataset.reason);
-      toast(ok ? 'Thanks, the channel was reported.' : "Couldn't send the report right now. Try again later.", 3000);
+      const r = await reportChannel(ch, b.dataset.reason);
+      // Aurora Guard 1.100.0 plays the channel itself first; the answer comes in the bell.
+      toast(!r ? "Couldn't send the report right now. Try again later." : r.checking ? `Thanks. Our server is testing ${ch.name} now. You'll see what it found in your notifications (the bell).` : 'Thanks, the channel was reported.', r?.checking ? 6000 : 3000);
     }));
     autoFocus($('[data-reason]', content));
   }
@@ -6910,7 +6911,7 @@
   // viewer is waiting on uses a short timeout (quick: true), and after a failure the guard isn't tried again
   // for a few minutes, so a down guard never holds up opening the app or starting a video.
   let guardDownUntil = 0;
-  async function guard(path, { method = 'GET', body, params, quick = false } = {}) {
+  async function guard(path, { method = 'GET', body, params, quick = false, timeout = 0 } = {}) {
     // Sports answers come from ESPN and can be slow: they get longer to answer and a slow one never marks the guard as down.
     const soft = quick && path.startsWith('/sports/');
     if (!guardEnabled) throw new Error('Aurora Guard is switched off');
@@ -6923,7 +6924,7 @@
     let res;
     try {
       res = await fetch(url, {
-        method, cache: 'no-store', signal: timeoutSignal(soft ? 10000 : quick ? 3000 : 15000),
+        method, cache: 'no-store', signal: timeoutSignal(timeout || (soft ? 10000 : quick ? 3000 : 15000)),
         headers: { 'X-Emby-Token': state.apiKey, ...(body ? { 'Content-Type': 'application/json' } : {}) },
         body: body ? JSON.stringify(body) : undefined,
       });
@@ -8199,7 +8200,7 @@
     modalToken++;
     if (modal.classList.contains('hidden')) rememberFocus('modal');
     content.innerHTML = `<div class="m-body notice-body"><h2>Report to the provider</h2>
-      <p class="muted">Sends one report for this channel to your TV provider. Nothing is sent until you press Send.</p>
+      <p class="muted">Sends one report for this channel to your TV provider. Nothing is sent until you press Send.${o.withTest ? " The server's VLC test readings are added at the start of the report." : ''}</p>
       <label class="admin-field"><span>Channel</span><input type="text" data-ps="channel" value="${esc(o.channel)}" maxlength="120"></label>
       <label class="admin-field"><span>What is wrong</span><select data-ps="reason">${REPORT_REASONS.map((r) => `<option${r === o.reason ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select></label>
       <label class="admin-field"><span>Note (optional)</span><input type="text" data-ps="note" value="${esc(o.note || '')}" maxlength="300"></label>
@@ -13583,7 +13584,40 @@
     // Channel requests need guard 1.94.0; an older guard simply has no list.
     let creq = isAdmin() ? await guard('/channel-requests', fresh ? { params: { fresh: 1 } } : undefined).catch(() => null) : null;
     if (!Array.isArray(creq?.requests)) creq = null;
+    // Channel tests in VLC need guard 1.100.0; an older guard has no answer here.
+    let chk = isAdmin() ? await guard('/check/info').catch(() => null) : null;
+    if (!chk?.cfg) chk = null;
     if (!isCurrent()) return;
+    const CK_WORDS = { down: 'channel is down', no_picture: 'no picture', no_sound: 'no sound', buffering: 'keeps stopping', plays: 'plays', busy: "couldn't test", error: "couldn't test" };
+    const CK_REASON = { down: 'Channel is down', no_picture: 'No picture', no_sound: 'No sound', buffering: 'Buffering' };
+    const ckSize = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round((b || 0) / 1024) + ' KB');
+    const ckLine = (t) => [t.http ? `provider answered ${t.http}` : '', t.secs ? `${ckSize(t.bytes)} in ${t.secs} s` : '', t.secs ? `${t.video || 0} picture frames, ${t.audio || 0} sound frames` : '', t.vcodec ? t.vcodec + (t.res ? ' ' + t.res : '') : '', t.why || ''].filter(Boolean).join(' · ');
+    const ckPill = (r) => {
+      const c = r.check;
+      let out = '';
+      if (c) {
+        const last = (c.tests || [])[(c.tests || []).length - 1];
+        if (c.state === 'queued') out = '<span class="pill warn">Server test waiting</span>';
+        else if (c.state === 'waiting') out = `<span class="pill warn">${c.verdict ? 'Failed once on the server, test 2 in 2 minutes' : "Couldn't test yet, trying again"}</span>`;
+        else if (c.result === 'confirmed') out = `<span class="pill bad">Confirmed by the server: ${esc(CK_WORDS[c.verdict] || c.verdict)}${(c.tests || []).length > 1 ? ', twice' : ''}</span>`;
+        else if (c.result === 'plays') out = `<span class="pill good">Plays fine on the server${last?.kbps ? ' · ' + (last.kbps / 1000).toFixed(1) + ' Mbit/s' : ''}</span>`;
+        else if (c.result === 'cleared') out = '<span class="pill good">Came back on the 2nd test</span>';
+        else if (c.result === 'untestable') out = `<span class="pill warn" title="${esc(c.why || '')}">Couldn't test</span>`;
+        else if (c.result === 'notest') out = `<span class="pill" title="${esc(c.why || '')}">Can't be tested</span>`;
+      }
+      const rc = r.recheck;
+      if (rc?.state === 'queued') out += ' <span class="pill warn">Testing again after "Fixed"</span>';
+      else if (rc?.result === 'plays') out += ' <span class="pill good">Fixed: plays on the server</span>';
+      else if (rc?.result === 'still') out += ' <span class="pill bad">Still broken after "Fixed"</span>';
+      return out ? ' ' + out : '';
+    };
+    const ckDetails = (r) => {
+      const c = r.check, tests = [...(c?.tests || []), ...(r.recheck?.test ? [{ ...r.recheck.test, after: true }] : [])];
+      if (!tests.length && !c?.why) return '';
+      return `<details class="ck-details"><summary>Server test readings</summary>${tests.length ? `<ol>${tests.map((t, i) => `<li><b>${t.after ? 'After "Fixed"' : 'Test ' + (i + 1)}, ${esc(new Date(t.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}:</b> ${esc(CK_WORDS[t.verdict] || t.verdict)}${t.reused ? ' (the same channel was just tested)' : ''}<br><span class="muted">${esc(ckLine(t))}</span></li>`).join('')}</ol>` : ''}${c?.why && c.result !== 'confirmed' && c.result !== 'plays' ? `<p class="muted">${esc(c.why)}</p>` : ''}</details>`;
+    };
+    const ckSendable = (r) => prov?.ready && (r.forwarded !== 'sent' || r.stillBroken);
+    const ckToSend = rep.reports.filter((r) => r.check?.result === 'confirmed' && ckSendable(r));
     const sel = (id, label, options, value) => `<label class="admin-field"><span>${esc(label)}</span><select data-pv="${id}">${options.map(([v, l]) => `<option value="${esc(v)}"${v === value ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
     const chRow = (c) => `<div class="admin-row" tabindex="-1"><div class="admin-row-main"><strong>${esc(c.channel)}</strong>
       <div class="muted">${esc(Object.entries(c.reasons).map(([k, v]) => `${k} ×${v}`).join(' · '))} · ${c.users} ${c.users === 1 ? 'customer' : 'customers'}</div></div>
@@ -13591,10 +13625,10 @@
     // What the provider says about a report (guard 1.94.0): Received, Working on it, Fixed ...
     const stCls = (s) => s === 'resolved' ? 'good' : ['open', 'in_progress', 'needs_info'].includes(s) ? 'warn' : s === 'no_issue' ? '' : 'bad';
     const stPill = (r) => r.status ? ` <span class="pill ${stCls(r.status)}">${esc(r.statusLabel || r.status)}</span>` : r.forwarded === 'sent' && rep.tracking?.on ? ' <span class="pill">waiting for the provider</span>' : '';
-    const recRow = (r) => `<div class="admin-row" tabindex="-1"><div class="admin-row-main"><strong>${esc(r.channel)}</strong> · ${esc(r.reason)}${r.auto ? ' <span class="pill">automatic</span>' : ''}${stPill(r)}${r.reply ? `
+    const recRow = (r) => `<div class="admin-row" tabindex="-1"><div class="admin-row-main"><strong>${esc(r.channel)}</strong> · ${esc(r.reason)}${r.auto ? ' <span class="pill">automatic</span>' : ''}${ckPill(r)}${stPill(r)}${r.reply ? `
       <div class="report-reply">Provider: ${esc(r.reply)}</div>` : ''}
-      <div class="muted">${esc(r.user)} · ${esc(r.device)}${r.note ? ' · ' + esc(r.note) : ''} · ${r.forwarded === 'sent' ? 'sent to the provider' : r.forwarded === 'failed' ? '<span class="pill bad">the provider did not accept it</span>' : r.forwarded === 'held' ? 'kept here, waiting for a second person to report it before it goes to the provider' : r.forwarded === 'stopped' ? 'kept here, not sent: ' + esc(r.stopWhy || 'the safety stop is on') : 'kept here only'}</div></div>
-      <div class="admin-row-time">${esc(timeAgo(r.at))}${prov?.ready && r.forwarded !== 'sent' ? `<br><button class="btn btn-gray btn-small" data-rsend="${r.at}">Report to provider</button>` : ''}</div></div>`;
+      <div class="muted">${esc(r.user)} · ${esc(r.device)}${r.note ? ' · ' + esc(r.note) : ''} · ${r.forwarded === 'sent' ? 'sent to the provider' : r.forwarded === 'failed' ? '<span class="pill bad">the provider did not accept it</span>' : r.forwarded === 'held' ? 'kept here, waiting for a second person to report it before it goes to the provider' : r.forwarded === 'checking' ? 'the server is testing it; it goes to the provider only if the test confirms it' : r.forwarded === 'stopped' ? 'kept here, not sent: ' + esc(r.stopWhy || 'the safety stop is on') : r.stopWhy ? 'kept here, ' + esc(r.stopWhy) : 'kept here only'}${r.sentReason && r.sentReason !== r.reason && r.forwarded === 'sent' ? ' as "' + esc(r.sentReason) + '"' : ''}</div>${ckDetails(r)}</div>
+      <div class="admin-row-time">${esc(timeAgo(r.at))}${ckSendable(r) ? `<br><button class="btn ${r.check?.result === 'confirmed' ? 'btn-white' : 'btn-gray'} btn-small" data-rsend="${r.at}">${r.stillBroken ? 'Send again' : 'Send to provider'}</button>` : ''}</div></div>`;
     body.innerHTML = `
       ${prov?.fuse ? `<section class="admin-card fuse-card">
         <h2>Automatic sending has stopped itself</h2>
@@ -13606,7 +13640,7 @@
         <h2>TV provider reporting</h2>
         <p class="muted">When a customer reports a channel (long-press it, or press Menu on the remote), or a channel keeps buffering, Aurora can pass the report to your TV provider's system. The API key is typed here once and kept only on the server PC (Aurora Guard): it is never sent to phones or TVs, and it is never shown again, only its last 4 characters.</p>
         <label class="admin-check"><input type="checkbox" data-pv="enabled"${prov.enabled ? ' checked' : ''}> Send customers' reports to the provider automatically</label>
-        <p class="muted">On: from now on, a report a customer makes themselves goes to the provider, and so does a live channel that will not play for 2 customers within 10 minutes. A report the app makes by itself (buffering, a channel that stopped) only goes when a second customer has the same channel within the hour. The same channel goes at most once in 6 hours. Safety stop: after 2 reports in 10 minutes with a third following, 6 in a day, or 2 answers of "working for us" in a day, automatic sending switches itself off and tells you. Reports from before it was switched on are not sent: use their "Report to provider" button. Off: nothing is sent unless you press that button, here or in Admin → Playback problems.</p>
+        <p class="muted">${chk?.cfg?.on !== false && chk ? '<strong>With "Test channels from the server" on (below), only reports the server confirms go, as the problem it found, with its readings.</strong> ' : ''}On: from now on, a report a customer makes themselves goes to the provider, and so does a live channel that will not play for 2 customers within 10 minutes. A report the app makes by itself (buffering, a channel that stopped) only goes when a second customer has the same channel within the hour. The same channel goes at most once in 6 hours. Safety stop: after 2 reports in 10 minutes with a third following, 6 in a day, or 2 answers of "working for us" in a day, automatic sending switches itself off and tells you. Reports from before it was switched on are not sent: use their "Report to provider" button. Off: nothing is sent unless you press that button, here or in Admin → Playback problems.</p>
         <label class="admin-check"><input type="checkbox" data-pv="autoRequests"${prov.autoRequests !== false ? ' checked' : ''}> Send customers' channel requests to the provider automatically</label>
         <p class="muted">On: a channel a customer asks for is filed in the Report Center under your login straight away, in the customer's own words, at most 15 a day. Off: each one waits below for you to send or decline. Needs the Report Center login.</p>
         ${sel('mode', 'How reports are sent', [['login', 'Report Center login (username and password)'], ['api', 'API key']], prov.mode || 'api')}
@@ -13639,6 +13673,22 @@
         </div>
         <div class="live-result" data-result></div>
       </section>` : ''}
+      ${chk ? `<section class="admin-card">
+        <h2>Test channels from the server <small>VLC</small></h2>
+        <p class="muted">Before you believe a report, the server plays the channel itself in VLC on this PC, away from anyone's home internet: does it connect, is there a picture and sound, does it keep playing. A channel that plays fine on the server is the customer's connection, not the channel. Nothing is sent to the provider because of a test: press Send to provider, and the server's readings go with the report.${prov?.enabled ? ' Automatic sending is on, so reports the server confirms go by themselves.' : ''}</p>
+        <div class="ck-vlc ${chk.vlc.found ? 'good' : 'bad'}">${chk.vlc.found ? `<b>VLC${chk.vlc.version ? ' ' + esc(chk.vlc.version) : ''} found</b> at ${esc(chk.vlc.path)}` : `<b>VLC not found.</b> ${esc(chk.vlc.error || '')}`}</div>
+        <label class="admin-check"><input type="checkbox" data-ck="on"${chk.cfg.on !== false ? ' checked' : ''}> Test each reported channel from the server first</label>
+        <label class="admin-field"><span>Test length</span><select data-ck="seconds">${[10, 15, 20, 30].map((n) => `<option value="${n}"${Number(chk.cfg.seconds) === n ? ' selected' : ''}>${n} seconds</option>`).join('')}</select></label>
+        <label class="admin-check"><input type="checkbox" data-ck="twice"${chk.cfg.twice !== false ? ' checked' : ''}> Test twice, 2 minutes apart (both must fail for "Confirmed")</label>
+        <label class="admin-check"><input type="checkbox" data-ck="tell"${chk.cfg.tell !== false ? ' checked' : ''}> Tell the customer who reported it what the server found (in their bell)</label>
+        <label class="admin-field"><span>Where vlc.exe is (only if it was not found)</span><input type="text" data-ck="vlcPath" value="${esc(chk.cfg.vlcPath || '')}" placeholder="C:\\Program Files\\VideoLAN\\VLC\\vlc.exe" autocomplete="off" spellcheck="false"></label>
+        <div class="m-actions"><button class="btn btn-red" data-ck-save>Save</button></div>
+        <h3>Test a channel now</h3>
+        <p class="muted">Plays it in VLC on the server and shows what it found. Nothing is sent.</p>
+        <div class="ck-test"><input type="text" data-ck-ch placeholder="Channel name, as the app shows it" autocomplete="off"><button class="btn btn-gray" data-ck-go>Test now</button></div>
+        <div class="live-result" data-ck-result></div>
+        <p class="muted">${chk.testsLastHour} ${chk.testsLastHour === 1 ? 'test' : 'tests'} in the last hour (20 at most)${chk.waiting ? ` · ${chk.waiting} waiting` : ''}. One test at a time; a provider at its connection limit puts the test off rather than failing it.</p>
+      </section>` : isAdmin() && prov ? '<section class="admin-card"><h2>Test channels from the server</h2><p class="muted">Update Aurora Guard to 1.100.0 or newer (Admin → Server health → Update, then restart it) to have the server test each reported channel in VLC before you send it.</p></section>' : ''}
       ${creq ? `<section class="admin-card">
         <h2>Channel requests <small>${creq.requests.length ? creq.requests.filter((q) => q.sent === 'off').length + ' waiting for you' : 'from customers'}</small></h2>
         <p class="muted">Customers ask for a missing channel from the Requests page. ${prov?.autoRequests !== false ? 'Automatic is on: new requests go to the provider by themselves. One that was not sent (from before, or refused) has a "Send to provider" button.' : 'Automatic is off: press "Send to provider" to file one in the Report Center under your login, or decline it.'} The customer gets the answer in their bell.${creq.ready ? '' : ' <span class="pill warn">Needs the Report Center login above</span>'}${creq.error ? ` <span class="pill bad">Could not read the answers: ${esc(creq.error)}</span>` : ''}</p>
@@ -13655,6 +13705,7 @@
         <h2>Latest reports${rep.tracking?.on ? ' <small>with the provider\'s answer</small>' : ''}</h2>
         ${rep.tracking?.on ? `<p class="muted">${Object.keys(rep.tracking.counts || {}).length ? 'Last 14 days: ' + esc(Object.entries(rep.tracking.counts).map(([k, n]) => `${n} ${k.toLowerCase()}`).join(' · ')) + '. ' : ''}${rep.tracking.error ? `<span class="pill bad">Could not read the statuses: ${esc(rep.tracking.error)}</span> ` : rep.tracking.checkedAt ? 'Checked ' + esc(timeAgo(rep.tracking.checkedAt)) + '. ' : ''}${rep.tracking.quietUntil ? `The Report Center refused the sign-in, so Aurora Guard leaves it alone until ${esc(new Date(rep.tracking.quietUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}: no checks and nothing sent by itself. Check now, Test or Save tries again at once. ` : ''}The status of each sent report is read from the Report Center every 30 minutes. A customer who reported a channel gets the answer in their bell.
           <button class="btn btn-gray btn-small" data-track>Check now</button></p>` : ''}
+        ${ckToSend.length ? `<div class="m-actions"><button class="btn btn-white" data-ck-sendall>Send the ${ckToSend.length} confirmed to the provider</button></div>` : ''}
         <div class="admin-list">${rep.reports.slice(0, 60).map(recRow).join('') || '<p class="muted">Nothing yet.</p>'}</div>
       </section>`;
     const result = $('[data-result]', body);
@@ -13742,8 +13793,45 @@
     $('[data-track]', body)?.addEventListener('click', (e) => { e.target.disabled = true; e.target.textContent = 'Checking…'; adminReports(body, isCurrent, true); });
     $$('[data-rsend]', body).forEach((b) => b.addEventListener('click', () => {
       const r = rep.reports.find((x) => String(x.at) === b.dataset.rsend);
-      if (r) openProviderSend({ channel: r.channel, channelId: r.channelId, reason: r.reason, note: r.note, reportAt: r.at }, () => { b.textContent = 'Sent'; b.disabled = true; });
+      // A report the server confirmed goes as the server found it, with its readings.
+      const confirmed = r?.check?.result === 'confirmed';
+      if (r) openProviderSend({ channel: r.channel, channelId: r.channelId, reason: confirmed ? (CK_REASON[r.check.verdict] || r.reason) : r.reason, note: r.note, reportAt: r.at, withTest: (r.check?.tests || []).some((t) => CK_REASON[t.verdict]) }, () => { b.textContent = 'Sent'; b.disabled = true; });
     }));
+    $('[data-ck-sendall]', body)?.addEventListener('click', async (ev) => {
+      if (!await confirmAction(`Send ${ckToSend.length} confirmed ${ckToSend.length === 1 ? 'report' : 'reports'} to the provider?`, 'Each goes as the problem the server found, with its test readings.', 'Send')) return;
+      const btn = ev.target; btn.disabled = true;
+      let sentN = 0; const fails = [];
+      for (const r of ckToSend) {
+        btn.textContent = `Sending ${sentN + fails.length + 1} of ${ckToSend.length}…`;
+        try {
+          const x = await guard('/provider/send', { method: 'POST', body: { channel: r.channel, channelId: r.channelId || '', reason: CK_REASON[r.check.verdict] || r.reason, note: r.note || '', reportAt: r.at } });
+          if (x.ok) sentN++; else fails.push(`${r.channel}: ${x.text || 'not accepted'}`);
+        } catch (e) { fails.push(`${r.channel}: ${e.message}`); }
+      }
+      toast(fails.length ? `Sent ${sentN}. Not sent: ${fails.join('; ')}` : `Sent ${sentN} to the provider`, fails.length ? 9000 : 3000);
+      adminReports(body, isCurrent);
+    });
+    const ckVal = (k) => $(`[data-ck="${k}"]`, body);
+    $('[data-ck-save]', body)?.addEventListener('click', async (ev) => {
+      ev.target.disabled = true;
+      try {
+        const r = await guard('/check/settings', { method: 'PUT', body: { on: ckVal('on').checked, seconds: Number(ckVal('seconds').value), twice: ckVal('twice').checked, tell: ckVal('tell').checked, vlcPath: ckVal('vlcPath').value.trim() } });
+        toast(r.vlc?.found ? 'Saved' : 'Saved, but VLC was not found', 2500);
+        adminReports(body, isCurrent);
+      } catch (e) { toast("Couldn't save: " + e.message); ev.target.disabled = false; }
+    });
+    $('[data-ck-go]', body)?.addEventListener('click', async (ev) => {
+      const out = $('[data-ck-result]', body), name = $('[data-ck-ch]', body).value.trim();
+      if (!name) { out.className = 'live-result bad'; out.textContent = 'Type the channel name.'; return; }
+      ev.target.disabled = true; out.className = 'live-result'; out.innerHTML = `<div class="spinner"></div> Playing ${esc(name)} in VLC on the server (about ${Number(chk.cfg.seconds) + 5} seconds)…`;
+      try {
+        const r = await guard('/check/test', { method: 'POST', body: { channel: name }, timeout: 90000 });
+        const v = r.test?.verdict;
+        out.className = 'live-result ' + (!r.ok ? 'bad' : v === 'plays' ? 'good' : CK_REASON[v] ? 'bad' : '');
+        out.innerHTML = r.ok ? `<b>${esc(r.channel)}: ${esc(CK_WORDS[v] || v)}.</b> ${esc(ckLine(r.test))}` : esc(r.text || 'Could not test it.');
+      } catch (e) { out.className = 'live-result bad'; out.textContent = "Couldn't test: " + e.message; }
+      ev.target.disabled = false;
+    });
     $('[data-clear]', body)?.addEventListener('click', async () => {
       try { await guard('/reports', { method: 'DELETE' }); } catch (e) { say("Couldn't clear: " + esc(e.message), 'bad'); return; }
       adminReports(body, isCurrent);

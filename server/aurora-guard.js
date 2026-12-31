@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.99.1';
+const VERSION = '1.100.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -619,6 +619,7 @@ async function trackReports(force, byOwner) {
       if (!m) continue;
       const status = String(m.status).slice(0, 30), reply = cleanText(m.customer_reply, 300);
       if (e.status === status && (e.reply || '') === reply) continue;
+      if (status === 'resolved' && e.status !== 'resolved' && checksOn()) { e.recheck = { state: 'queued', next: now + 60000, tries: 0 }; e.stillBroken = false; }
       e.status = status; e.statusLabel = cleanText(m.status_label || RC_STATUS[status] || status.replace(/_/g, ' '), 40); e.reply = reply; e.statusAt = now;
       if (Number(m.id)) e.rcId = Number(m.id);
       if (!e.rcName) e.rcName = cleanText(m.content_name, 120);
@@ -680,6 +681,244 @@ function fuseFirstRun() {
   try { saveProvider(); } catch { /* next save */ }
 }
 function fuseReset() { provider.fuse = null; provider.fuseResetAt = Date.now(); provider.enabled = true; fuseLog.sent = []; saveProvider(); }
+
+// ---------- Channel checks from the server, in VLC (guard 1.100.0) ----------
+// Before a channel problem is believed, the server plays the channel itself in VLC (installed on this PC), away from any customer's home
+// internet: does it connect, does a picture and sound decode, does it keep coming. Twice, 2 minutes apart, both must fail for "Confirmed".
+// The result is kept on the report for Admin -> Channel reports. Nothing goes to the provider because of it: the owner presses Send to
+// provider (the test readings go with the report). Only if automatic sending is switched on do confirmed reports go by themselves.
+// One test at a time, at most 20 an hour, 15 seconds each; a provider that refuses the extra connection puts the test off (not a failure).
+const CHECK_DEFAULTS = { on: true, seconds: 15, twice: true, tell: true, vlcPath: '' };
+const checkCfg = () => ({ ...CHECK_DEFAULTS, ...(store.checkCfg || {}) });
+const CHECK_FAIL = ['down', 'no_picture', 'no_sound', 'buffering'];
+const CHECK_REASON = { down: 'Channel is down', no_picture: 'No picture', no_sound: 'No sound', buffering: 'Buffering' };
+const CHECK_WORDS = { down: 'the channel is down', no_picture: 'no picture', no_sound: 'no sound', buffering: 'it keeps stopping', plays: 'it plays' };
+const CHECK_UNTESTABLE = ['Wrong channel'];
+const VLC_PATHS = process.platform === 'win32'
+  ? [...new Set([process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.ProgramW6432, 'C:\\Program Files', 'C:\\Program Files (x86)'].filter(Boolean))].map((d) => path.join(d, 'VideoLAN', 'VLC', 'vlc.exe'))
+  : process.platform === 'darwin' ? ['/Applications/VLC.app/Contents/MacOS/VLC'] : ['/usr/bin/cvlc', '/usr/bin/vlc', '/usr/local/bin/cvlc', '/usr/local/bin/vlc', '/snap/bin/vlc'];
+let vlcInfo = { at: 0, path: '', version: '', error: '' };
+async function findVlc(force) {
+  if (!force && vlcInfo.at && Date.now() - vlcInfo.at < 10 * 60000) return vlcInfo;
+  const own = String(checkCfg().vlcPath || cfg.vlcPath || '').trim();
+  const list = own ? [own] : VLC_PATHS;
+  const found = list.find((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } }) || '';
+  const info = { at: Date.now(), path: found, version: '', error: found ? '' : own ? `VLC was not found at ${own}.` : 'VLC was not found on this PC. Install it from videolan.org (free), or type where vlc.exe is below.' };
+  if (found) {
+    const { execFile } = require('child_process');
+    info.version = await new Promise((resolve) => {
+      if (process.platform === 'win32') {
+        execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-Item -LiteralPath '${found.replace(/'/g, "''")}').VersionInfo.ProductVersion`], { timeout: 10000, windowsHide: true },
+          (err, out) => resolve(err ? '' : String(out || '').trim().slice(0, 30)));
+      } else execFile(found, ['--version'], { timeout: 10000 }, (err, out) => { const m = String(out || '').match(/(\d+\.\d+\.\d+)/); resolve(m ? m[1] : ''); });
+    });
+  }
+  vlcInfo = info;
+  return info;
+}
+// The channel's address, from the provider's list (the same one the website's fix list reads) or the owner's own channels.
+async function checkTarget(e) {
+  const c = await mainProviderConfig();
+  const ua = String(c.userAgent || '');
+  const id = String(e.channelId || ''), want = rcNorm(e.channel);
+  const own = chanStore();
+  const mine = (own.items || []).find((i) => i.url && ((id && i.id === id) || (want && rcNorm(i.name) === want)));
+  if (mine) return { name: mine.name, url: mine.url, ua };
+  const list = await providerChannels('main');
+  // A channel the owner renamed (Admin -> Channels) is reported by its new name; a channel with a stream of the owner's plays that one.
+  const edits = own.edits || {};
+  const editOf = (key) => edits['k' + key] || null;
+  const renamed = want ? list.find((x) => { const ed = editOf(x.key); return ed && ed.name && rcNorm(ed.name) === want; }) : null;
+  const ch = (id && list.find((x) => x.key === id)) || renamed || (id && list.find((x) => x.num && x.num === id && rcNorm(x.name) === want))
+    || (want && list.find((x) => rcNorm(x.name) === want)) || (id && list.find((x) => x.num && x.num === id)) || null;
+  if (!ch) return null;
+  const ed = editOf(ch.key);
+  let url = ed && ed.url ? ed.url : ch.url;
+  if (c.type === 'xtream' && !(ed && ed.url) && c.format !== 'hls') url = url.replace(/\.m3u8$/, '.ts'); // the plain stream, as the apps play it
+  return { name: ch.name, url, ua };
+}
+// The provider's first answer to the stream's address: connected, refused, or not found.
+function streamProbe(address, ua, hops = 0) {
+  return new Promise((resolve) => {
+    let u;
+    try { u = new URL(address); } catch { return resolve({ status: 0, error: 'not a valid address' }); }
+    const lib = u.protocol === 'https:' ? https : http;
+    let req;
+    try {
+      req = lib.get(u, { headers: { 'User-Agent': ua || 'VLC/3.0.21 LibVLC/3.0.21', Accept: '*/*' }, timeout: 10000 }, (r) => {
+        const st = r.statusCode, loc = r.headers.location;
+        r.destroy();
+        if (st >= 300 && st < 400 && loc && hops < 4) { let next; try { next = new URL(loc, u).toString(); } catch { return resolve({ status: st }); } return resolve(streamProbe(next, ua, hops + 1)); }
+        resolve({ status: st });
+      });
+    } catch (e) { return resolve({ status: 0, error: String(e.message).slice(0, 120) }); }
+    req.on('timeout', () => req.destroy(new Error('no answer in 10 seconds')));
+    req.on('error', (e) => resolve({ status: 0, error: String(e.message).slice(0, 120) }));
+  });
+}
+function freePort() {
+  return new Promise((resolve, reject) => { const sv = net.createServer(); sv.unref(); sv.on('error', reject); sv.listen(0, '127.0.0.1', () => { const port = sv.address().port; sv.close(() => resolve(port)); }); });
+}
+// Plays the address in VLC (no window, no sound) for `seconds` once data arrives, and reads VLC's own counters through its web interface.
+async function vlcPlay(vlcPath, address, ua, seconds) {
+  const { spawn } = require('child_process');
+  const port = await freePort(), pass = crypto.randomBytes(9).toString('hex');
+  const args = ['-I', 'dummy', ...(process.platform === 'win32' ? ['--dummy-quiet'] : []), '--extraintf', 'http', '--http-host', '127.0.0.1', '--http-port', String(port), '--http-password', pass,
+    '--vout', 'dummy', '--aout', 'dummy', '--no-video-title-show', '--network-caching', '3000', '--play-and-exit', '--run-time', String(seconds + 15), address,
+    ...(ua ? [':http-user-agent=' + ua] : [])]; // an option of this stream only (an unknown one would not stop VLC)
+  let child, exited = false, code = null, spawnError = '';
+  try { child = spawn(vlcPath, args, { windowsHide: true, stdio: 'ignore' }); } catch (e) { return { error: `VLC could not be started: ${String(e.message).slice(0, 120)}` }; }
+  child.on('exit', (c) => { exited = true; code = c; });
+  child.on('error', (e) => { exited = true; spawnError = String(e.message).slice(0, 120); });
+  const auth = 'Basic ' + Buffer.from(':' + pass).toString('base64');
+  const readStatus = async () => { const r = await plainRequest(`http://127.0.0.1:${port}/requests/status.json`, { headers: { Authorization: auth }, timeoutMs: 2500 }); if (r.status !== 200) return null; try { return JSON.parse(r.text); } catch { return null; } };
+  const t0 = Date.now(), samples = [], vSamples = [], aSamples = [];
+  let up = false, last = null, started = 0;
+  try {
+    while (Date.now() - t0 < (seconds + 12) * 1000 && !exited) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const st = await readStatus();
+      if (!st) { if (!up && Date.now() - t0 > 12000) break; continue; }
+      up = true; last = st;
+      const n = st.stats || {}, bytes = Math.max(Number(n.readbytes) || 0, Number(n.demuxreadbytes) || 0);
+      if (!started && bytes > 0) started = Date.now();
+      if (started) { samples.push(bytes); vSamples.push(Number(n.decodedvideo) || 0); aSamples.push(Number(n.decodedaudio) || 0); }
+      if (started && Date.now() - started >= seconds * 1000) break;
+    }
+  } finally { try { child.kill(); } catch { /* already gone */ } }
+  if (spawnError) return { error: `VLC could not be started: ${spawnError}` };
+  if (!up) return exited && code ? { error: `VLC stopped at once (code ${code}). Check that the address of vlc.exe is right.` } : exited ? { quit: true } : { error: "VLC's web interface did not answer, so the test could not read what VLC played." };
+  const n = last.stats || {}, cat = (last.information && last.information.category) || {};
+  const streams = Object.entries(cat).filter(([k]) => k !== 'meta').map(([, v]) => v || {});
+  const typeOf = (v) => String(v.Type || v.type || Object.values(v).find((x) => /^(video|audio)$/i.test(String(x))) || '');
+  const pick = (re) => streams.find((v) => re.test(typeOf(v)));
+  const vs = pick(/video/i), as = pick(/audio/i);
+  const codec = (v) => (v ? String(v.Codec || v.codec || '').replace(/\s*\([^)]*\)\s*$/, '').slice(0, 40) : '');
+  const res = vs ? String(vs.Video_resolution || vs['Video resolution'] || vs.Resolution || vs['Buffer dimensions'] || '').slice(0, 20) : '';
+  // A stall is a second in which no new picture (or, for a radio channel, sound) was played, counted once playing has begun: the data itself
+  // arrives in uneven bursts, so it can't tell a stall from a full buffer.
+  const dec = vs ? vSamples : aSamples, first = dec.findIndex((x) => x > 0);
+  let stalls = 0;
+  if (first >= 0) for (let i = first + 1; i < dec.length; i++) if (dec[i] <= dec[i - 1]) stalls++;
+  const playedSecs = first >= 0 ? dec.length - first - 1 : 0;
+  const bytes = Math.max(Number(n.readbytes) || 0, Number(n.demuxreadbytes) || 0), secs = samples.length;
+  return { bytes, video: Number(n.decodedvideo) || 0, audio: Number(n.decodedaudio) || 0, hasVideo: !!vs, hasAudio: !!as, vcodec: codec(vs), acodec: codec(as), res, stalls, secs, playedSecs,
+    kbps: secs ? Math.round((bytes * 8) / secs / 1000) : 0, quit: exited && !started };
+}
+// One test: { at, verdict, why, http, bytes, video, audio, vcodec, acodec, res, kbps, stalls, secs }.
+async function runChannelTest(target) {
+  const c = checkCfg(), seconds = Math.min(60, Math.max(8, Number(c.seconds) || 15));
+  const at = Date.now(), vlc = await findVlc(false);
+  if (!vlc.path) return { at, verdict: 'error', why: vlc.error };
+  const probe = await streamProbe(target.url, target.ua);
+  const base = { at, http: probe.status, seconds };
+  if (probe.status === 0) return { ...base, verdict: 'down', why: `could not connect to the provider (${probe.error || 'no answer'})` };
+  if ([401, 403, 429, 458, 503, 509].includes(probe.status)) return { ...base, verdict: 'busy', why: `the provider refused the server's test (${probe.status}), usually because the account is at its connection limit` };
+  if (probe.status >= 400) return { ...base, verdict: 'down', why: `the provider answered ${probe.status}` };
+  const p = await vlcPlay(vlc.path, target.url, target.ua, seconds);
+  if (p.error) return { ...base, verdict: 'error', why: p.error };
+  const t = { ...base, bytes: p.bytes || 0, video: p.video || 0, audio: p.audio || 0, vcodec: p.vcodec || '', acodec: p.acodec || '', res: p.res || '', kbps: p.kbps || 0, stalls: p.stalls || 0, secs: p.secs || 0, played: p.playedSecs || 0 };
+  if (!t.bytes) return { ...t, verdict: 'down', why: p.quit ? 'VLC could not open the stream' : `nothing arrived in ${seconds} seconds` };
+  if (!t.video && !t.audio) return { ...t, verdict: 'no_picture', why: 'data arrived but no picture or sound could be played' };
+  if (!t.video && (p.hasVideo || !p.hasAudio)) return { ...t, verdict: 'no_picture', why: `sound but no picture${p.vcodec ? ` (${p.vcodec} picture, none decoded)` : ''}` };
+  if (!t.audio && t.video) return { ...t, verdict: 'no_sound', why: p.hasAudio ? 'picture but no sound decoded' : 'picture but no sound in the stream' };
+  if (t.played >= 5 && t.stalls >= Math.max(3, Math.round(t.played * 0.35))) return { ...t, verdict: 'buffering', why: `the picture froze in ${t.stalls} of ${t.played} seconds` };
+  return { ...t, verdict: 'plays', why: !t.video ? 'sound only (a radio channel)' : 'picture and sound' };
+}
+const mbText = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB');
+const clockText = (t) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+const testLine = (t) => [t.http ? `provider answered ${t.http}` : '', t.secs ? `${mbText(t.bytes || 0)} in ${t.secs} s` : '', t.secs ? `${t.video || 0} picture frames, ${t.audio || 0} sound frames` : '', t.why].filter(Boolean).join(', ');
+// What goes to the provider with a report the server confirmed (kept short: the Report Center keeps 400 characters).
+function checkSummary(e) {
+  const tests = ((e.check && e.check.tests) || []).filter((t) => CHECK_FAIL.includes(t.verdict)).slice(-2);
+  if (!tests.length) return '';
+  return `Checked from our server with VLC before sending, so not a customer's connection. ${tests.map((t, i) => `Test ${i + 1} ${clockText(t.at)}: ${CHECK_WORDS[t.verdict]}; ${testLine({ ...t, why: '' })}.`).join(' ')}`.slice(0, 330);
+}
+const checksOn = () => checkCfg().on !== false;
+const checkTests = []; // times of recent tests, for the 20 an hour
+const checkRecent = new Map(); // channel -> latest test, reused for 10 minutes by other reports of the same channel
+function queueCheck(e, inMs = 1500) {
+  if (!checksOn()) return false;
+  if (!e.id) e.id = crypto.randomBytes(6).toString('hex');
+  if (CHECK_UNTESTABLE.includes(e.reason)) { e.check = { state: 'done', result: 'notest', why: `"${e.reason}" can't be tested by a machine.`, tests: [], at: Date.now() }; return false; }
+  e.check = { state: 'queued', next: Date.now() + inMs, tests: [], tries: 0 };
+  setTimeout(() => checkTick().catch(() => {}), inMs + 200).unref?.();
+  return true;
+}
+let checkRunning = false;
+async function checkTick() {
+  if (checkRunning) return;
+  const now = Date.now(), list = store.reports || [];
+  const due = list.filter((e) => (e.check && ['queued', 'waiting'].includes(e.check.state) && (e.check.next || 0) <= now)
+    || (e.recheck && e.recheck.state === 'queued' && (e.recheck.next || 0) <= now)).sort((a, b) => ((a.check && a.check.next) || 0) - ((b.check && b.check.next) || 0))[0];
+  if (!due) return;
+  checkTests.splice(0, checkTests.length, ...checkTests.filter((t) => now - t < 3600000));
+  if (checkTests.length >= 20) { // the provider's share: put it off, never drop it
+    if (due.check && ['queued', 'waiting'].includes(due.check.state)) due.check.next = now + 10 * 60000; else if (due.recheck) due.recheck.next = now + 10 * 60000;
+    return;
+  }
+  checkRunning = true;
+  try { await checkStep(due); } catch (err) { log('Channel test:', String(err && err.message || err).slice(0, 160)); } finally { checkRunning = false; saveStore(); }
+  setTimeout(() => checkTick().catch(() => {}), 500).unref?.();
+}
+async function checkStep(e) {
+  const fixing = !(e.check && ['queued', 'waiting'].includes(e.check.state)) && e.recheck && e.recheck.state === 'queued';
+  let target = null;
+  try { target = await checkTarget(e); } catch (err) { target = { error: String(err.message || err).slice(0, 160) }; }
+  if (!target || target.error) {
+    const why = target ? `Could not read the provider's channel list: ${target.error}` : "This channel was not found in your provider's list, so the server could not test it.";
+    if (fixing) e.recheck = { state: 'done', at: Date.now(), result: 'untestable', why };
+    else e.check = { ...e.check, state: 'done', result: target ? 'untestable' : 'notest', why, at: Date.now() };
+    return;
+  }
+  const key = rcNorm(target.name);
+  const hit = checkRecent.get(key);
+  let t;
+  if (!fixing && hit && Date.now() - hit.at < 10 * 60000 && !(e.check.tests || []).length && hit.verdict !== 'busy' && hit.verdict !== 'error') t = { ...hit, reused: true };
+  else { t = await runChannelTest(target); checkTests.push(Date.now()); if (t.verdict !== 'busy' && t.verdict !== 'error') checkRecent.set(key, t); if (checkRecent.size > 300) checkRecent.delete(checkRecent.keys().next().value); }
+  if (fixing) { // after the provider said Fixed
+    if (t.verdict === 'busy' || t.verdict === 'error') { const tries = (e.recheck.tries || 0) + 1; e.recheck = tries < 3 ? { state: 'queued', next: Date.now() + 10 * 60000, tries } : { state: 'done', at: Date.now(), result: 'untestable', why: t.why }; return; }
+    e.recheck = { state: 'done', at: Date.now(), result: t.verdict === 'plays' ? 'plays' : 'still', test: t };
+    if (e.recheck.result === 'still') { e.stillBroken = true; queueAlert(`${e.rcName || e.channel} was marked Fixed by the provider, but the server's test still finds ${CHECK_WORDS[t.verdict]}. Send it again from Admin → Channel reports.`); }
+    return;
+  }
+  const c = e.check;
+  c.tests = [...(c.tests || []), t].slice(-4);
+  if (t.verdict === 'busy' || t.verdict === 'error') {
+    c.tries = (c.tries || 0) + 1;
+    if (c.tries < 3) { c.state = 'waiting'; c.next = Date.now() + 10 * 60000; c.why = t.why; return; }
+    Object.assign(c, { state: 'done', result: 'untestable', why: t.why, at: Date.now() });
+    return checkDone(e);
+  }
+  const fails = c.tests.filter((x) => CHECK_FAIL.includes(x.verdict)).length;
+  if (t.verdict === 'plays') { Object.assign(c, { state: 'done', result: fails ? 'cleared' : 'plays', verdict: 'plays', why: t.why, at: Date.now() }); return checkDone(e); }
+  if (fails < 2 && checkCfg().twice !== false) { c.state = 'waiting'; c.next = Date.now() + 2 * 60000; c.verdict = t.verdict; return; }
+  Object.assign(c, { state: 'done', result: 'confirmed', verdict: t.verdict, why: t.why, at: Date.now() });
+  return checkDone(e);
+}
+// A finished test: the customer who reported it hears the result (once), and with automatic sending on, a confirmed report goes now.
+async function checkDone(e) {
+  const c = e.check, ch = e.rcName || e.channel;
+  if (checkCfg().tell !== false && e.userId && !e.auto && !c.told && ['confirmed', 'plays', 'cleared'].includes(c.result)) {
+    c.told = true;
+    const id = `chk:${e.id}`, now = Date.now();
+    const note = c.result === 'confirmed'
+      ? { level: 'warn', title: `${ch}: we found the problem`, text: `Our server tested ${ch} too and found ${CHECK_WORDS[c.verdict]}. We're working on it.` }
+      : { level: 'info', title: `${ch} plays fine from our server`, text: c.result === 'cleared' ? 'It came back while we were testing it. If it stops again, report it again.' : 'So the problem is likely your internet or this device. Try Settings → Playback → Live TV buffer → Large, or restart your router and the app.' };
+    store.reportNotes = [{ id, userId: e.userId, at: now, ...note }, ...(store.reportNotes || []).filter((n) => n.id !== id && now - n.at < 14 * 86400000)].slice(0, 400);
+  }
+  if (e.forwarded !== 'checking') return;
+  if (c.result !== 'confirmed') { e.forwarded = 'off'; e.stopWhy = c.result === 'untestable' ? `not sent: the server could not test it (${c.why})` : "not sent: it plays on the server"; return; }
+  if (!providerReady()) { e.forwarded = 'off'; return; }
+  const gate = fuseGate(e.channel);
+  if (!gate.ok) { e.forwarded = 'stopped'; e.stopWhy = gate.why; return; }
+  const reason = CHECK_REASON[c.verdict] || e.reason;
+  const r = await sendToProvider({ channel: e.channel, channelId: e.channelId, reason, note: [checkSummary(e), e.note].filter(Boolean).join(' '), device: e.device, user: e.user, group: e.group || '', time: new Date().toISOString() });
+  e.forwarded = r.ok ? 'sent' : 'failed'; e.providerStatus = r.status; e.sentReason = reason;
+  if (r.ok && r.rcName) { e.rcName = r.rcName; e.rcId = r.rcId || 0; }
+  if (!r.ok) log('Report to the provider failed:', r.status || '', String(r.text || '').slice(0, 120));
+}
+setInterval(() => checkTick().catch(() => {}), 15000).unref?.();
 // ---------- Channel requests (guard 1.94.0) ----------
 // A customer asks for a channel that is missing. It is kept for the owner, who sends it to the Report Center ("Request New Content")
 // or declines it; nothing goes to the provider by itself. The provider's answer is read back like a report's and told to the customer.
@@ -2241,16 +2480,25 @@ function liveTroubleNote(userId, name) {
 const autoDown = { sent: new Map(), day: '', n: 0 };
 function liveTroubleAutoReport(name) {
   try {
-    if (!providerReady()) return;
+    if (!providerReady() && !checksOn()) return;
     const key = String(name || '').toLowerCase().replace(/\s+/g, ' ').trim(), e = liveTrouble.chans.get(key), now = Date.now();
     if (!e) return;
     const users = [...e.users.values()].filter((t) => now - t <= LT_WINDOW).length;
     if (users < Math.max(2, Number(cfg.liveIssueUsers) || 2)) return;
     if (now - (autoDown.sent.get(key) || 0) < 6 * 3600000) return;
+    const note = `Reported automatically: would not play for ${users} customers within 10 minutes.`;
+    if (checksOn()) { // the server tests it first; it goes to the provider only if confirmed and automatic sending is on
+      autoDown.sent.set(key, now);
+      if (autoDown.sent.size > 500) autoDown.sent.delete(autoDown.sent.keys().next().value);
+      const entry = { at: Date.now(), channel: e.name, channelId: '', reason: 'Channel is down', note, user: 'Aurora', device: `${users} customers`, group: '', auto: true, forwarded: providerReady() ? 'checking' : 'off' };
+      queueCheck(entry);
+      store.reports = [entry, ...(store.reports || [])].slice(0, 1000);
+      saveStore();
+      return;
+    }
     if (!fuseGate(e.name).ok) return; // the safety stop, or this channel already went out
     autoDown.sent.set(key, now);
     if (autoDown.sent.size > 500) autoDown.sent.delete(autoDown.sent.keys().next().value);
-    const note = `Reported automatically: would not play for ${users} customers within 10 minutes.`;
     sendToProvider({ channel: e.name, channelId: '', reason: 'Channel is down', note, device: '', user: 'Aurora', group: '', time: new Date().toISOString() }).then((r) => {
       store.reports = [{ at: Date.now(), channel: e.name, channelId: '', reason: 'Channel is down', note, user: 'Aurora', device: `${users} customers`, group: '', auto: true, forwarded: r.ok ? 'sent' : 'failed', providerStatus: r.status, rcName: (r.ok && r.rcName) || '', rcId: (r.ok && r.rcId) || 0 }, ...(store.reports || [])].slice(0, 1000);
       saveStore();
@@ -4779,7 +5027,10 @@ async function handle(req, res) {
     const held = body.auto && !(store.reports || []).some((x) => x.at > hourAgo && x.user !== me.Name && sameChannel(x));
     const forwarding = providerReady();
     if (held && forwarding) entry.forwarded = 'held'; // only meaningful when reports are being passed on
-    const gate = !held && forwarding ? fuseGate(channel) : null;
+    // The server's own test (guard 1.100.0): every report a customer makes, and an automatic one once a second customer has the same channel.
+    const checking = !held && queueCheck(entry);
+    if (checking && forwarding) entry.forwarded = 'checking';
+    const gate = !held && forwarding && !checking && !entry.check ? fuseGate(channel) : null;
     if (gate && !gate.ok) { entry.forwarded = 'stopped'; entry.stopWhy = gate.why; }
     if (gate && gate.ok) {
       const r = await sendToProvider({ channel, channelId, reason, note: note || (body.auto ? 'Reported automatically after repeated buffering' : ''), device: entry.device, user: me.Name, group: entry.group, time: new Date().toISOString() });
@@ -4790,7 +5041,7 @@ async function handle(req, res) {
     }
     store.reports = [entry, ...(store.reports || [])].slice(0, 1000);
     saveStore();
-    return send(res, 200, { ok: true });
+    return send(res, 200, { ok: true, checking: !!(entry.check && entry.check.state === 'queued') });
   }
 
   // "Is it just me?": how many other people reported this channel in the last hour (counts only, no names).
@@ -7938,6 +8189,40 @@ async function handle(req, res) {
     saveStore();
     return send(res, 200, { ok: r.ok, status: r.status, text: r.text, request: crPublic(q, true) });
   }
+  // Channel checks in VLC (guard 1.100.0): the settings, whether VLC was found, and a test of any channel now (nothing is sent).
+  if (url.pathname === '/check/info' && req.method === 'GET') {
+    const v = await findVlc(url.searchParams.get('fresh') === '1');
+    const now = Date.now(), list = store.reports || [];
+    return send(res, 200, { cfg: checkCfg(), vlc: { found: !!v.path, path: v.path, version: v.version, error: v.error }, testsLastHour: checkTests.filter((t) => now - t < 3600000).length,
+      waiting: list.filter((e) => e.check && ['queued', 'waiting'].includes(e.check.state)).length, running: checkRunning });
+  }
+  if (url.pathname === '/check/settings' && req.method === 'PUT') {
+    let body;
+    try { body = await readBody(req, 4096); } catch (e) { return send(res, 400, { error: e.message }); }
+    const vlcPath = String(body.vlcPath || '').trim().slice(0, 300);
+    if (vlcPath && !/^([a-z]:\\|\/)[^<>|"*?\r\n]+$/i.test(vlcPath)) return send(res, 400, { error: 'Type the full address of vlc.exe, like C:\\Program Files\\VideoLAN\\VLC\\vlc.exe.' });
+    store.checkCfg = { on: body.on !== false, seconds: [10, 15, 20, 30].includes(Number(body.seconds)) ? Number(body.seconds) : 15, twice: body.twice !== false, tell: body.tell !== false, vlcPath };
+    recordAction({ type: 'provider', why: `channel tests in VLC ${store.checkCfg.on ? 'on' : 'off'}, ${store.checkCfg.seconds} s${store.checkCfg.twice ? ', twice' : ''}` });
+    saveStore();
+    const v = await findVlc(true);
+    return send(res, 200, { ok: true, cfg: checkCfg(), vlc: { found: !!v.path, path: v.path, version: v.version, error: v.error } });
+  }
+  if (url.pathname === '/check/test' && req.method === 'POST') {
+    let body;
+    try { body = await readBody(req, 4096); } catch (e) { return send(res, 400, { error: e.message }); }
+    const channel = String(body.channel || '').slice(0, 120).trim();
+    if (!channel) return send(res, 400, { error: 'Type the channel name.' });
+    if (checkRunning) return send(res, 200, { ok: false, text: 'A test is running right now. Try again in half a minute.' });
+    if (overLimit('checktest', 'admin', 20, 3600000)) return send(res, 429, { error: 'Too many tests in an hour. Try again later.' });
+    let target;
+    try { target = await checkTarget({ channel, channelId: String(body.channelId || '') }); } catch (e) { return send(res, 200, { ok: false, text: `Could not read the provider's channel list: ${String(e.message).slice(0, 160)}` }); }
+    if (!target) return send(res, 200, { ok: false, text: `"${channel}" was not found in your provider's channel list. Type its name as the app shows it.` });
+    checkRunning = true;
+    let t;
+    try { t = await runChannelTest(target); checkTests.push(Date.now()); } finally { checkRunning = false; }
+    if (t.verdict !== 'busy' && t.verdict !== 'error') checkRecent.set(rcNorm(target.name), t);
+    return send(res, 200, { ok: true, channel: target.name, test: t, text: `${target.name}: ${t.verdict === 'plays' ? 'plays' : t.verdict === 'busy' ? "couldn't test" : t.verdict === 'error' ? "couldn't test" : CHECK_WORDS[t.verdict]}. ${testLine(t)}.` });
+  }
   // One report sent by hand, from Admin → Playback problems or Channel reports. Works with automatic sending off.
   if (url.pathname === '/provider/send' && req.method === 'POST') {
     let body;
@@ -7948,9 +8233,11 @@ async function handle(req, res) {
     if (overLimit('provsend', 'admin', 40, 3600000)) return send(res, 429, { error: 'Too many reports in an hour. Try again later.' });
     const reason = REASONS.includes(body.reason) ? body.reason : 'Other';
     rcWake(); // the owner asked for this one
-    const r = await sendToProvider({ channel, channelId: String(body.channelId || '').slice(0, 120), reason, note: String(body.note || '').slice(0, 300), device: '', user: 'admin', group: '', time: new Date().toISOString() });
     const at = Number(body.reportAt), kept = at ? (store.reports || []).find((x) => x.at === at && x.channel === channel) : null;
-    if (kept) { kept.forwarded = r.ok ? 'sent' : 'failed'; kept.byHand = true; kept.providerStatus = r.status; if (r.ok && r.rcName) { kept.rcName = r.rcName; kept.rcId = r.rcId || 0; } saveStore(); }
+    // The server's test readings go first (the Report Center keeps 400 characters), then the owner's note.
+    const proof = kept && body.withTest !== false ? checkSummary(kept) : '';
+    const r = await sendToProvider({ channel, channelId: String(body.channelId || '').slice(0, 120), reason, note: [proof, String(body.note || '').slice(0, 300)].filter(Boolean).join(' '), device: '', user: 'admin', group: '', time: new Date().toISOString() });
+    if (kept) { kept.forwarded = r.ok ? 'sent' : 'failed'; kept.byHand = true; kept.providerStatus = r.status; if (r.ok) { kept.sentAt = Date.now(); kept.sentReason = reason; kept.stillBroken = false; } if (r.ok && r.rcName) { kept.rcName = r.rcName; kept.rcId = r.rcId || 0; } saveStore(); }
     else if (r.ok) { // sent from Playback problems: kept too, so its status can be followed
       store.reports = [{ at: Date.now(), channel, channelId: '', reason, note: String(body.note || '').slice(0, 300), user: 'Admin', device: 'sent by hand', group: '', auto: false, forwarded: 'sent', providerStatus: r.status, rcName: r.rcName || '', rcId: r.rcId || 0 }, ...(store.reports || [])].slice(0, 1000);
       saveStore();
