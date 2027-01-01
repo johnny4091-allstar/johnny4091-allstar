@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.101.0';
+const VERSION = '1.102.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -929,7 +929,8 @@ async function trackReports(force, byOwner) {
       if (!m) continue;
       const status = String(m.status).slice(0, 30), reply = cleanText(m.customer_reply, 300);
       if (e.status === status && (e.reply || '') === reply) continue;
-      if (status === 'resolved' && e.status !== 'resolved' && checksOn()) { e.recheck = { state: 'queued', next: now + 60000, tries: 0 }; e.stillBroken = false; }
+      // "Fixed" or "working for us": the server tests it again (1.102.0: also after "working for us"), which also takes the message down or keeps it.
+      if ((status === 'resolved' || status === 'no_issue') && e.status !== status && checksOn()) { e.recheck = { state: 'queued', next: now + 60000, tries: 0 }; e.stillBroken = false; }
       e.status = status; e.statusLabel = cleanText(m.status_label || RC_STATUS[status] || status.replace(/_/g, ' '), 40); e.reply = reply; e.statusAt = now;
       if (Number(m.id)) e.rcId = Number(m.id);
       if (!e.rcName) e.rcName = cleanText(m.content_name, 120);
@@ -998,7 +999,8 @@ function fuseReset() { provider.fuse = null; provider.fuseResetAt = Date.now(); 
 // The result is kept on the report for Admin -> Channel reports. Nothing goes to the provider because of it: the owner presses Send to
 // provider (the test readings go with the report). Only if automatic sending is switched on do confirmed reports go by themselves.
 // One test at a time, at most 20 an hour, 15 seconds each; a provider that refuses the extra connection puts the test off (not a failure).
-const CHECK_DEFAULTS = { on: true, seconds: 15, twice: true, tell: true, vlcPath: '' };
+// auto: a channel that won't play for autoUsers customers' apps is tested by itself (1.102.0); notice: the message on a confirmed broken channel.
+const CHECK_DEFAULTS = { on: true, seconds: 15, twice: true, tell: true, vlcPath: '', auto: true, autoUsers: 1, notice: true };
 const checkCfg = () => ({ ...CHECK_DEFAULTS, ...(store.checkCfg || {}) });
 const CHECK_FAIL = ['down', 'no_picture', 'no_sound', 'buffering'];
 const CHECK_REASON = { down: 'Channel is down', no_picture: 'No picture', no_sound: 'No sound', buffering: 'Buffering' };
@@ -1192,14 +1194,16 @@ async function checkTick() {
   const now = Date.now(), list = store.reports || [];
   const due = list.filter((e) => (e.check && ['queued', 'waiting'].includes(e.check.state) && (e.check.next || 0) <= now)
     || (e.recheck && e.recheck.state === 'queued' && (e.recheck.next || 0) <= now)).sort((a, b) => ((a.check && a.check.next) || 0) - ((b.check && b.check.next) || 0))[0];
-  if (!due) return;
+  const dueNotice = due || !noticesOn() ? null : activeNotices().filter((n) => (n.next || 0) <= now).sort((a, b) => (b.testNow ? 1 : 0) - (a.testNow ? 1 : 0) || (a.next || 0) - (b.next || 0))[0];
+  if (!due && !dueNotice) return;
   checkTests.splice(0, checkTests.length, ...checkTests.filter((t) => now - t < 3600000));
   if (checkTests.length >= 20) { // the provider's share: put it off, never drop it
-    if (due.check && ['queued', 'waiting'].includes(due.check.state)) due.check.next = now + 10 * 60000; else if (due.recheck) due.recheck.next = now + 10 * 60000;
+    if (dueNotice) dueNotice.next = now + 10 * 60000;
+    else if (due.check && ['queued', 'waiting'].includes(due.check.state)) due.check.next = now + 10 * 60000; else if (due.recheck) due.recheck.next = now + 10 * 60000;
     return;
   }
   checkRunning = true;
-  try { await checkStep(due); } catch (err) { log('Channel test:', String(err && err.message || err).slice(0, 160)); } finally { checkRunning = false; saveStore(); }
+  try { if (dueNotice) await noticeRetest(dueNotice); else await checkStep(due); } catch (err) { log('Channel test:', String(err && err.message || err).slice(0, 160)); } finally { checkRunning = false; saveStore(); }
   setTimeout(() => checkTick().catch(() => {}), 500).unref?.();
 }
 async function checkStep(e) {
@@ -1220,7 +1224,13 @@ async function checkStep(e) {
   if (fixing) { // after the provider said Fixed
     if (t.verdict === 'busy' || t.verdict === 'error') { const tries = (e.recheck.tries || 0) + 1; e.recheck = tries < 3 ? { state: 'queued', next: Date.now() + 10 * 60000, tries } : { state: 'done', at: Date.now(), result: 'untestable', why: t.why }; return; }
     e.recheck = { state: 'done', at: Date.now(), result: t.verdict === 'plays' ? 'plays' : 'still', test: t };
-    if (e.recheck.result === 'still') { e.stillBroken = true; queueAlert(`${e.rcName || e.channel} was marked Fixed by the provider, but the server's test still finds ${CHECK_WORDS[t.verdict]}. Send it again from Admin → Channel reports.`); }
+    const shown = noticeFor(e.channel);
+    if (e.recheck.result === 'plays') { if (shown) noticeClear(shown, 'plays'); return; }
+    e.stillBroken = true;
+    if (shown) Object.assign(shown, { verdict: t.verdict, next: Date.now() + 30 * 60000, lastTest: { at: Date.now(), verdict: t.verdict } });
+    else if (CHECK_FAIL.includes(t.verdict)) noticeUpsert(e, t.verdict);
+    if (await resendStillBroken(e, t)) return;
+    queueAlert(`${e.rcName || e.channel} was marked Fixed by the provider, but the server's test still finds ${CHECK_WORDS[t.verdict]}. Send it again from Admin → Channel reports.`);
     return;
   }
   const c = e.check;
@@ -1248,7 +1258,12 @@ async function checkDone(e) {
       : { level: 'info', title: `${ch} plays fine from our server`, text: c.result === 'cleared' ? 'It came back while we were testing it. If it stops again, report it again.' : 'So the problem is likely your internet or this device. Try Settings → Playback → Live TV buffer → Large, or restart your router and the app.' };
     store.reportNotes = [{ id, userId: e.userId, at: now, ...note }, ...(store.reportNotes || []).filter((n) => n.id !== id && now - n.at < 14 * 86400000)].slice(0, 400);
   }
-  if (e.forwarded !== 'checking') return;
+  if (e.forwarded === 'checking') await checkSend(e);
+  if (c.result === 'confirmed') noticeUpsert(e, c.verdict);
+  else if (e.auto) autoDown.until.set(rcNorm(e.channel), Date.now() + 30 * 60000);
+}
+async function checkSend(e) {
+  const c = e.check;
   if (c.result !== 'confirmed') { e.forwarded = 'off'; e.stopWhy = c.result === 'untestable' ? `not sent: the server could not test it (${c.why})` : "not sent: it plays on the server"; return; }
   if (!providerReady()) { e.forwarded = 'off'; return; }
   const gate = fuseGate(e.channel);
@@ -1256,8 +1271,101 @@ async function checkDone(e) {
   const reason = CHECK_REASON[c.verdict] || e.reason;
   const r = await sendToProvider({ channel: e.channel, channelId: e.channelId, reason, note: [checkSummary(e), e.note].filter(Boolean).join(' '), device: e.device, user: e.user, group: e.group || '', time: new Date().toISOString() });
   e.forwarded = r.ok ? 'sent' : 'failed'; e.providerStatus = r.status; e.sentReason = reason;
+  if (r.ok) e.sentAt = Date.now();
   if (r.ok && r.rcName) { e.rcName = r.rcName; e.rcId = r.rcId || 0; }
   if (!r.ok) log('Report to the provider failed:', r.status || '', String(r.text || '').slice(0, 120));
+}
+// ---------- Automatic channel reports and the message on a broken channel (guard 1.102.0) ----------
+// A channel that won't play in a customer's app (or keeps freezing) is tested in VLC by itself: nobody has to report it (see
+// liveTroubleAutoReport). A problem both tests confirm goes to the provider by itself when automatic sending is on (through the safety
+// stop), and a message shows on that channel in every app: "We know NBC 4 has a problem ...". It stays until the channel plays again:
+// the server tests it every 30 minutes, and at once after the provider says Fixed or "working for us". Still broken after "Fixed", it is
+// sent again by itself (twice at most). The owner can test it again or take the message down in Admin -> Channel reports.
+const NOTICE_WORDS = { down: 'that it won’t play', no_picture: 'no picture', no_sound: 'no sound', buffering: 'that it keeps freezing' };
+const noticesOn = () => checksOn() && checkCfg().notice !== false;
+const chanNotices = () => (store.chanNotices = (store.chanNotices || []).filter((n) => !n.clearedAt || Date.now() - n.clearedAt < 86400000));
+const activeNotices = () => chanNotices().filter((n) => !n.clearedAt);
+const noticeFor = (name) => { const k = rcNorm(name); return k ? activeNotices().find((n) => n.key === k) || null : null; };
+function noticeUpsert(e, verdict) {
+  if (!noticesOn()) return;
+  const key = rcNorm(e.channel);
+  if (!key) return;
+  const now = Date.now();
+  let n = activeNotices().find((x) => x.key === key);
+  if (!n) { n = { key, since: now }; store.chanNotices = [n, ...chanNotices()].slice(0, 200); log('Message on', e.channel, 'until it is fixed:', CHECK_WORDS[verdict] || verdict); }
+  Object.assign(n, { channel: e.channel, channelId: e.channelId || n.channelId || '', verdict: CHECK_FAIL.includes(verdict) ? verdict : n.verdict || 'down', reportId: e.id || n.reportId || '',
+    next: now + 30 * 60000, lastTest: { at: now, verdict }, untestable: 0 });
+}
+function noticeClear(n, why) {
+  if (!n || n.clearedAt) return;
+  n.clearedAt = Date.now(); n.clearedWhy = why;
+  autoDown.until.set(n.key, Date.now() + 30 * 60000); // found again straight after, it waits a little
+  log('Message taken down on', n.channel, '-', why === 'plays' ? 'it plays again' : why === 'admin' ? 'by an administrator' : 'it could not be tested for 6 hours');
+}
+const noticeReport = (n) => (n.reportId ? (store.reports || []).find((x) => x.id === n.reportId) || null : null);
+// What the apps show on that channel.
+function noticePublic(n) {
+  const r = noticeReport(n), sent = !!r && r.forwarded === 'sent';
+  return { key: n.key, channel: n.channel, verdict: n.verdict, since: n.since, sent, reportedAt: sent ? r.sentAt || r.at : 0,
+    title: `We know ${n.channel} has a problem`,
+    text: `Our server tested it and found ${NOTICE_WORDS[n.verdict] || NOTICE_WORDS.down}. ${sent ? 'We’ve reported it to our TV provider.' : 'We’re working on it.'} This message goes away by itself when it’s fixed.` };
+}
+// And what Admin -> Channel reports shows.
+function noticeAdmin(n) {
+  const r = noticeReport(n);
+  return { ...noticePublic(n), status: r ? r.status || '' : '', statusLabel: r ? r.statusLabel || '' : '', forwarded: r ? r.forwarded : '', stopWhy: r ? r.stopWhy || '' : '',
+    lastTest: n.lastTest || null, next: n.next || 0, testing: !!n.testNow, reportAt: r ? r.at : 0 };
+}
+// The message's own test, every 30 minutes: it plays, the message goes; still broken, it stays; not testable for 6 hours, it goes too.
+async function noticeRetest(n) {
+  n.testNow = false;
+  const now = Date.now();
+  let target = null;
+  try { target = await checkTarget({ channel: n.channel, channelId: n.channelId }); } catch (err) { target = { error: String(err.message || err).slice(0, 160) }; }
+  const cannot = (why) => {
+    n.lastTest = { at: Date.now(), verdict: 'error', why };
+    n.untestable = n.untestable || now;
+    if (Date.now() - n.untestable > 6 * 3600000) noticeClear(n, 'untestable'); else n.next = Date.now() + 10 * 60000;
+  };
+  if (!target || target.error) return cannot(target ? `Could not read the provider's channel list: ${target.error}` : "It is not in the provider's channel list any more.");
+  const t = await runChannelTest(target);
+  checkTests.push(Date.now());
+  if (t.verdict === 'busy' || t.verdict === 'error') return cannot(t.why);
+  checkRecent.set(rcNorm(target.name), t);
+  n.untestable = 0;
+  n.lastTest = { at: Date.now(), verdict: t.verdict, why: t.why };
+  if (t.verdict === 'plays') return noticeClear(n, 'plays');
+  n.verdict = t.verdict; n.next = Date.now() + 30 * 60000;
+}
+// Marked Fixed (or "working for us") but the server still finds the problem: with automatic sending on, it goes again by itself.
+async function resendStillBroken(e, t) {
+  if (!providerReady() || (e.resent || 0) >= 2) return false;
+  const gate = fuseGate(e.channel);
+  if (!gate.ok) { e.stopWhy = `not sent again: ${gate.why}`; return false; }
+  const reason = CHECK_REASON[t.verdict] || e.reason;
+  const note = `Still not working after it was marked ${e.statusLabel || 'fixed'}. Tested again from our server with VLC at ${clockText(Date.now())}: ${CHECK_WORDS[t.verdict]}; ${testLine({ ...t, why: '' })}.`.slice(0, 330);
+  const r = await sendToProvider({ channel: e.channel, channelId: e.channelId, reason, note, device: e.device, user: e.user, group: e.group || '', time: new Date().toISOString() });
+  if (!r.ok) { log('Sending it again to the provider failed:', r.status || '', String(r.text || '').slice(0, 120)); return false; }
+  Object.assign(e, { forwarded: 'sent', sentAt: Date.now(), sentReason: reason, stillBroken: false, status: '', statusLabel: '', reply: '', resent: (e.resent || 0) + 1, providerStatus: r.status, rcId: r.rcId || 0 });
+  if (r.rcName) e.rcName = r.rcName;
+  log('Sent again to the provider, still broken after "Fixed":', e.channel);
+  return true;
+}
+// The first start on 1.102.0 switches automatic sending on once (asked for with this update): with the server's tests on, only
+// problems it confirms in VLC go. It stays off when the safety stop tripped for a real reason; the owner turns that back on.
+function autoFirstRun() {
+  if (provider.auto102) return;
+  provider.auto102 = true;
+  if (providerSet() && checksOn()) {
+    if (provider.fuse && /switched off by this update/.test(String(provider.fuse.why || ''))) provider.fuse = null; // the note 1.96.0 left, not a real trip
+    if (!provider.enabled && !provider.fuse) {
+      provider.enabled = true; provider.fuseResetAt = Date.now();
+      log('Automatic sending switched on by the update to 1.102.0: only channel problems the server confirms in VLC go to the provider.');
+      recordAudit('Aurora Guard', 'Update to 1.102.0: automatic sending switched on. Only channel problems the server confirms in VLC go to the provider by themselves.');
+      saveStore();
+    }
+  }
+  try { saveProvider(); } catch { /* next save */ }
 }
 setInterval(() => checkTick().catch(() => {}), 15000).unref?.();
 // ---------- Channel requests (guard 1.94.0) ----------
@@ -2806,37 +2914,49 @@ const audienceOk = (a, userId) => {
 // ---------- Live TV trouble notice (guard 1.85.0) ----------
 // The apps tell the guard which live channels would not play. When the same channel fails for two different people within ten minutes, or the TV
 // provider stops answering for many requests, everyone sees a notice ("ABC, CBS and FOX are having problems") until it clears by itself.
-const liveTrouble = { chans: new Map(), prov: [], since: 0 };
+const liveTrouble = { chans: new Map(), stalls: new Map(), prov: [], since: 0 };
 const LT_WINDOW = 10 * 60000;
-function liveTroubleNote(userId, name) {
+// kind 'stalling' (it kept freezing, 1.102.0) is kept apart: it starts a test, but never the notice for everyone below.
+function liveTroubleNote(userId, name, kind = 'down') {
   const key = String(name || '').toLowerCase().replace(/\s+/g, ' ').trim();
   if (!key) return;
-  const e = liveTrouble.chans.get(key) || { name: String(name).replace(/\s+/g, ' ').trim(), users: new Map(), last: 0 };
+  const map = kind === 'stalling' ? liveTrouble.stalls : liveTrouble.chans;
+  const e = map.get(key) || { name: String(name).replace(/\s+/g, ' ').trim(), users: new Map(), last: 0 };
   e.users.set(userId, Date.now()); e.last = Date.now();
-  liveTrouble.chans.set(key, e);
-  if (liveTrouble.chans.size > 600) { const oldest = [...liveTrouble.chans.entries()].sort((a, b) => a[1].last - b[1].last)[0]; if (oldest) liveTrouble.chans.delete(oldest[0]); }
+  map.set(key, e);
+  if (map.size > 600) { const oldest = [...map.entries()].sort((a, b) => a[1].last - b[1].last)[0]; if (oldest) map.delete(oldest[0]); }
 }
 // With automatic sending on, a channel that would not play for two different people within ten minutes is reported to the TV provider
 // by itself (guard 1.93.0): once per channel in six hours, and at most 25 a day, so a bad evening cannot get the provider login paused.
-const autoDown = { sent: new Map(), day: '', n: 0 };
-function liveTroubleAutoReport(name) {
+// 1.102.0: with the server's tests on, one customer is enough (Admin -> Channel reports, "Find problems by itself"): the test, not the
+// number of people, decides whether it is real. Not again while the channel's message is up or a test of it is waiting, and not for
+// 30 minutes after a test found it playing.
+const autoDown = { sent: new Map(), day: '', n: 0, until: new Map() };
+function liveTroubleAutoReport(name, kind = 'down', who = null) {
   try {
     if (!providerReady() && !checksOn()) return;
-    const key = String(name || '').toLowerCase().replace(/\s+/g, ' ').trim(), e = liveTrouble.chans.get(key), now = Date.now();
+    const stalling = kind === 'stalling', key = String(name || '').toLowerCase().replace(/\s+/g, ' ').trim(), e = (stalling ? liveTrouble.stalls : liveTrouble.chans).get(key), now = Date.now();
     if (!e) return;
     const users = [...e.users.values()].filter((t) => now - t <= LT_WINDOW).length;
-    if (users < Math.max(2, Number(cfg.liveIssueUsers) || 2)) return;
-    if (now - (autoDown.sent.get(key) || 0) < 6 * 3600000) return;
-    const note = `Reported automatically: would not play for ${users} customers within 10 minutes.`;
+    const finding = checksOn() && checkCfg().auto !== false;
+    if (stalling && !finding) return;
+    if (users < (finding ? Math.min(5, Math.max(1, Number(checkCfg().autoUsers) || 1)) : Math.max(2, Number(cfg.liveIssueUsers) || 2))) return;
     if (checksOn()) { // the server tests it first; it goes to the provider only if confirmed and automatic sending is on
-      autoDown.sent.set(key, now);
-      if (autoDown.sent.size > 500) autoDown.sent.delete(autoDown.sent.keys().next().value);
-      const entry = { at: Date.now(), channel: e.name, channelId: '', reason: 'Channel is down', note, user: 'Aurora', device: `${users} customers`, group: '', auto: true, forwarded: providerReady() ? 'checking' : 'off' };
+      const nk = rcNorm(e.name);
+      if (noticeFor(e.name) || (autoDown.until.get(nk) || 0) > now) return;
+      if ((store.reports || []).some((x) => x.check && ['queued', 'waiting'].includes(x.check.state) && rcNorm(x.channel) === nk)) return; // already being tested
+      autoDown.until.set(nk, now + 6 * 3600000); // shortened to 30 minutes when the test finds it playing
+      if (autoDown.until.size > 500) autoDown.until.delete(autoDown.until.keys().next().value);
+      const what = stalling ? 'kept freezing' : 'would not play';
+      const note = users === 1 && who ? `Found by itself: ${what} for ${who.name}${who.device ? ` (${who.device})` : ''}.` : `Found by itself: ${what} for ${users} customers within 10 minutes.`;
+      const entry = { at: Date.now(), channel: e.name, channelId: '', reason: stalling ? 'Buffering' : 'Channel is down', note, user: 'Aurora', device: users === 1 ? '1 customer' : `${users} customers`, group: '', auto: true, found: true, forwarded: providerReady() ? 'checking' : 'off' };
       queueCheck(entry);
       store.reports = [entry, ...(store.reports || [])].slice(0, 1000);
       saveStore();
       return;
     }
+    if (now - (autoDown.sent.get(key) || 0) < 6 * 3600000) return;
+    const note = `Reported automatically: would not play for ${users} customers within 10 minutes.`;
     if (!fuseGate(e.name).ok) return; // the safety stop, or this channel already went out
     autoDown.sent.set(key, now);
     if (autoDown.sent.size > 500) autoDown.sent.delete(autoDown.sent.keys().next().value);
@@ -5357,6 +5477,13 @@ async function handle(req, res) {
     else if (++c.n > 30) return send(res, 429, { error: 'Too many reports. Try again later.' });
     reportSeen.set(key, Date.now());
     if (reportSeen.size > 5000) reportSeen.delete(reportSeen.keys().next().value);
+    // 1.102.0: with "Find problems by itself" on, the app's own report starts the server's test at once (the test decides, not a second customer).
+    if (body.auto && checksOn() && checkCfg().auto !== false) {
+      const kind = body.reason === 'Buffering' ? 'stalling' : 'down';
+      liveTroubleNote(me.Id, channel, kind);
+      liveTroubleAutoReport(channel, kind, { name: me.Name, device: String(body.device || '').slice(0, 60) });
+      return send(res, 200, { ok: true, checking: true });
+    }
     const entry = {
       at: Date.now(), channel, channelId, reason, note, user: me.Name, userId: me.Id, device: String(body.device || '').slice(0, 80),
       group: String(body.group || '').slice(0, 80), auto: !!body.auto, forwarded: 'off',
@@ -5385,6 +5512,15 @@ async function handle(req, res) {
     return send(res, 200, { ok: true, checking: !!(entry.check && entry.check.state === 'queued') });
   }
 
+  // The message on a broken channel (guard 1.102.0): the channels with one up now, and those that came back in the last 15 minutes
+  // (for "NBC 4 is working again"). The apps ask every minute while Live TV plays, and when the guide opens.
+  if (url.pathname === '/live-notices' && req.method === 'GET') {
+    const me = await userOfToken(token, url.searchParams.get('userId'));
+    if (!me) return send(res, 401, { error: 'Not signed in' });
+    const now = Date.now(), on = noticesOn();
+    return send(res, 200, { on, notices: on ? activeNotices().map(noticePublic) : [],
+      cleared: on ? chanNotices().filter((n) => n.clearedAt && n.clearedWhy === 'plays' && now - n.clearedAt < 15 * 60000).map((n) => ({ key: n.key, channel: n.channel, at: n.clearedAt })) : [], at: now });
+  }
   // "Is it just me?": how many other people reported this channel in the last hour (counts only, no names).
   if (url.pathname === '/channel-status' && req.method === 'GET') {
     const me = await userOfToken(token, url.searchParams.get('userId'));
@@ -7217,8 +7353,8 @@ async function handle(req, res) {
     if (overLimit('live-fail', me.Id, 30, 3600000)) return send(res, 429, { error: 'Slow down.' });
     let body;
     try { body = await readBody(req, 4096); } catch (e) { return send(res, 400, { error: e.message }); }
-    const name = cleanText(body.name, 60);
-    if (name) { liveTroubleNote(me.Id, name); liveTroubleAutoReport(name); }
+    const name = cleanText(body.name, 60), kind = body.kind === 'stalling' ? 'stalling' : 'down';
+    if (name) { liveTroubleNote(me.Id, name, kind); liveTroubleAutoReport(name, kind, { name: me.Name, device: cleanText(body.device, 60) }); }
     return send(res, 200, { ok: true });
   }
   if (url.pathname === '/guide' && req.method === 'GET') return guideRoute(req, res, url, token);
@@ -8587,15 +8723,35 @@ async function handle(req, res) {
     const v = await findVlc(url.searchParams.get('fresh') === '1');
     const now = Date.now(), list = store.reports || [];
     return send(res, 200, { cfg: checkCfg(), vlc: { found: !!v.path, path: v.path, version: v.version, error: v.error }, testsLastHour: checkTests.filter((t) => now - t < 3600000).length,
-      waiting: list.filter((e) => e.check && ['queued', 'waiting'].includes(e.check.state)).length, running: checkRunning });
+      waiting: list.filter((e) => e.check && ['queued', 'waiting'].includes(e.check.state)).length, running: checkRunning,
+      autoSend: !!provider.enabled, providerSet: providerSet(), fuse: !!provider.fuse, notices: activeNotices().map(noticeAdmin),
+      cleared: chanNotices().filter((n) => n.clearedAt).slice(0, 10).map((n) => ({ channel: n.channel, at: n.clearedAt, why: n.clearedWhy })) });
+  }
+  if (url.pathname === '/check/notice' && req.method === 'POST') {
+    let body;
+    try { body = await readBody(req, 4096); } catch (e) { return send(res, 400, { error: e.message }); }
+    const n = activeNotices().find((x) => x.key === String(body.key || ''));
+    if (!n) return send(res, 404, { error: 'That message is not showing any more.' });
+    if (body.action === 'remove') { noticeClear(n, 'admin'); recordAudit(auditBy, `Took down the message on ${n.channel}`); saveStore(); return send(res, 200, { ok: true }); }
+    if (body.action === 'test') { n.next = 0; n.testNow = true; saveStore(); setTimeout(() => checkTick().catch(() => {}), 200).unref?.(); return send(res, 200, { ok: true, queued: true, running: checkRunning }); }
+    return send(res, 400, { error: 'Say remove or test.' });
   }
   if (url.pathname === '/check/settings' && req.method === 'PUT') {
     let body;
     try { body = await readBody(req, 4096); } catch (e) { return send(res, 400, { error: e.message }); }
     const vlcPath = String(body.vlcPath || '').trim().slice(0, 300);
     if (vlcPath && !/^([a-z]:\\|\/)[^<>|"*?\r\n]+$/i.test(vlcPath)) return send(res, 400, { error: 'Type the full address of vlc.exe, like C:\\Program Files\\VideoLAN\\VLC\\vlc.exe.' });
-    store.checkCfg = { on: body.on !== false, seconds: [10, 15, 20, 30].includes(Number(body.seconds)) ? Number(body.seconds) : 15, twice: body.twice !== false, tell: body.tell !== false, vlcPath };
-    recordAction({ type: 'provider', why: `channel tests in VLC ${store.checkCfg.on ? 'on' : 'off'}, ${store.checkCfg.seconds} s${store.checkCfg.twice ? ', twice' : ''}` });
+    // Two cards save here: the VLC test (on, seconds, twice, tell, vlcPath) and Automatic channel reports (auto, autoUsers, notice, autoSend).
+    const was = checkCfg(), has = (k) => Object.prototype.hasOwnProperty.call(body, k);
+    store.checkCfg = { ...was,
+      ...(has('on') || has('seconds') || has('vlcPath') ? { on: body.on !== false, seconds: [10, 15, 20, 30].includes(Number(body.seconds)) ? Number(body.seconds) : 15, twice: body.twice !== false, tell: body.tell !== false, vlcPath } : {}),
+      ...(has('auto') ? { auto: body.auto !== false } : {}), ...(has('autoUsers') ? { autoUsers: Math.min(5, Math.max(1, Math.round(Number(body.autoUsers)) || 1)) } : {}), ...(has('notice') ? { notice: body.notice !== false } : {}) };
+    if (has('autoSend') && !!body.autoSend !== !!provider.enabled) {
+      if (body.autoSend && provider.fuse) fuseReset(); else { provider.enabled = !!body.autoSend; if (provider.enabled) provider.fuseResetAt = Date.now(); saveProvider(); }
+      recordAudit(auditBy, `Automatic sending of confirmed channel problems ${provider.enabled ? 'on' : 'off'}`);
+    }
+    if (was.notice !== false && store.checkCfg.notice === false) for (const n of activeNotices()) noticeClear(n, 'admin');
+    recordAction({ type: 'provider', why: `channel tests in VLC ${store.checkCfg.on ? 'on' : 'off'}, ${store.checkCfg.seconds} s${store.checkCfg.twice ? ', twice' : ''}; find by itself ${store.checkCfg.auto ? `on (${store.checkCfg.autoUsers})` : 'off'}; messages ${store.checkCfg.notice ? 'on' : 'off'}` });
     saveStore();
     const v = await findVlc(true);
     return send(res, 200, { ok: true, cfg: checkCfg(), vlc: { found: !!v.path, path: v.path, version: v.version, error: v.error } });
@@ -8983,6 +9139,7 @@ function start() {
   setTimeout(() => sweepIdleDevices().catch(() => {}), (Number(cfg.idleSweepStartSeconds) || 300) * 1000); setInterval(() => sweepIdleDevices().catch(() => {}), 6 * 3600000).unref();
   setTimeout(() => watchRequests().catch(() => {}), 90000); setInterval(() => watchRequests().catch(() => {}), 10 * 60000).unref();
   fuseFirstRun();
+  autoFirstRun();
   setTimeout(() => trackReports(true).catch(() => {}), 120000); setInterval(() => trackReports(true).catch(() => {}), 30 * 60000).unref();
   setTimeout(() => trackChanReqs(true).catch(() => {}), 150000); setInterval(() => trackChanReqs(true).catch(() => {}), 30 * 60000).unref();
   setTimeout(() => syncAllImports().catch(() => {}), 120000); setInterval(() => syncAllImports().catch(() => {}), 6 * 3600000).unref();

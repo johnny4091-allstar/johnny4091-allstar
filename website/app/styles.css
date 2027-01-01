@@ -2428,6 +2428,24 @@ html.tv .rd-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } html.tv .
 .sf-item b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .sf-item small { color: var(--muted); }
 .kbd-nav .sf-item:focus, .kbd-nav .sf-x:focus { outline: 3px solid #fff; outline-offset: 2px; }
 
+/* ---------- The message on a broken channel (the server tested it and reported it), the guide's tag, and the admin card ---------- */
+.ln-note { position: absolute; left: 4%; right: 4%; bottom: 4%; z-index: 6; display: flex; gap: 1rem; align-items: flex-start; max-width: 980px; margin: 0 auto; padding: 1rem 1.3rem; border-radius: 18px;
+  background: rgba(10, 16, 36, .93); border: 2px solid rgba(255, 200, 87, .55); box-shadow: 0 10px 40px rgba(0, 0, 0, .55); color: #fff; transition: bottom .25s; pointer-events: none; }
+.player:not(.idle) .ln-note { bottom: calc(4% + 96px); }
+.ln-note > i { flex: none; width: 2.2rem; height: 2.2rem; border-radius: 50%; background: #ffc857; color: #201400; font: 800 1.4rem/2.2rem var(--font); text-align: center; font-style: normal; }
+.ln-note b { display: block; font-size: 1.3rem; line-height: 1.25; }
+.ln-note span { display: block; font-size: 1.02rem; line-height: 1.45; color: #dfe4f5; margin-top: .2rem; }
+.ln-note em { display: block; font-style: normal; font-size: .9rem; color: #a4aed3; margin-top: .4rem; }
+.ln-fixed { position: absolute; left: 50%; top: 6%; z-index: 7; transform: translateX(-50%); padding: .7rem 1.4rem; border-radius: 999px; background: rgba(10, 40, 30, .94); border: 2px solid rgba(70, 211, 105, .6); color: #fff; font-weight: 700; font-size: 1.1rem; white-space: nowrap; pointer-events: none; }
+@media (max-width: 600px) { .ln-note { padding: .8rem .9rem; gap: .7rem; } .ln-note b { font-size: 1.08rem; } .ln-note span { font-size: .92rem; } .player:not(.idle) .ln-note { bottom: calc(4% + 120px); } }
+.guide-ch-name { min-width: 0; }
+.ln-tag { flex: none; margin-left: .45rem; padding: .08rem .5rem; border-radius: 999px; background: #ffc857; color: #201400; font-size: .68rem; font-weight: 800; letter-spacing: .01em; }
+.tm-info-note { margin: .25rem 0 0; color: #ffd98a; font-weight: 600; }
+.tm-info-note:empty { display: none; }
+.ar-note { display: flex; flex-wrap: wrap; gap: .8rem; align-items: center; justify-content: space-between; padding: .8rem 1rem; border-radius: 14px; background: var(--bg-3); border: 1px solid var(--line-2); margin: 0 0 .6rem; }
+.ar-note-main { flex: 1 1 260px; min-width: 0; }
+.ar-note-btns { display: flex; flex-wrap: wrap; gap: .5rem; }
+
 /* ---------- Fix the file (administrators): replace, pick or delete a movie's or an episode's file. Bigger text than the other sheets. ---------- */
 .ff-card { width: min(600px, 100%); font-size: 1.05rem; }
 .ff-card h2 { font-size: 1.5rem; margin: 0 2.6rem .15rem 0; line-height: 1.2; }

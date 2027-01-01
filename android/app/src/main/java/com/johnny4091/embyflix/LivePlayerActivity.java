@@ -270,6 +270,7 @@ public class LivePlayerActivity extends Activity {
             guardUser = extra.optString("userId", "");
             guardDevice = extra.optString("device", "");
             kids = extra.optBoolean("kids");
+            readNotices(extra.optJSONArray("notices"));
             int stallSeconds = extra.optInt("stallSeconds", 25);
             if (stallSeconds >= 8 && stallSeconds <= 120) stallMs = stallSeconds * 1000L;
             int askHours = extra.optInt("askHours", 7), askWait = extra.optInt("askWait", 60);
@@ -284,6 +285,7 @@ public class LivePlayerActivity extends Activity {
         handler.postDelayed(askCheck, 60000);
         tune(index);
         applyStats();
+        if (!guardUrl.isEmpty()) handler.postDelayed(noteTick, 60000);
     }
 
 
@@ -656,6 +658,7 @@ public class LivePlayerActivity extends Activity {
         handler.removeCallbacks(markWatched);
         handler.postDelayed(markWatched, 4000);
         showBanner();
+        showNote();
         if (adapter != null) adapter.notifyDataSetChanged();
     }
 
@@ -1330,6 +1333,7 @@ public class LivePlayerActivity extends Activity {
     private boolean multiCategoryChanged;
     private final Runnable hideBanner = () -> {
         banner.animate().alpha(0f).setDuration(300).start();
+        placeNote(false);
         if (favButton != null && !listOpen()) {
             favButton.animate().alpha(0f).setDuration(300).withEndAction(() -> {
                 if (favButton.getAlpha() == 0f) favButton.setVisibility(View.GONE);
@@ -1346,6 +1350,7 @@ public class LivePlayerActivity extends Activity {
     };
 
     private void showBanner() {
+        placeNote(true);
         Channel c = channels.get(index);
         bannerTitle.setText((c.fav ? "\u2605  " : "") + (c.num.isEmpty() ? "" : c.num + "   ") + c.name);
         if (favButton != null) {
@@ -2027,6 +2032,155 @@ public class LivePlayerActivity extends Activity {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) hideSystemBars();
     }
+
+    // ---------- The message on a broken channel (Aurora Guard 1.102.0) ----------
+    // The server tested this channel itself and found a problem (and reported it to the TV provider): a message stays at the bottom
+    // while the channel is on, until it plays again. The list comes with the player and is asked for again every minute; when this
+    // channel's message goes because it plays again, "working again" shows for a few seconds.
+    private final java.util.Map<String, String[]> notices = new java.util.HashMap<>();
+    private final java.util.Set<String> noticesCleared = new java.util.HashSet<>();
+    private LinearLayout noteBox;
+    private TextView noteTitle, noteText, noteFoot, noteFixed;
+    private String noteShown = "";
+
+    private static String noteKey(String name) {
+        return name == null ? "" : name.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]+", "");
+    }
+
+    private void readNotices(JSONArray list) {
+        notices.clear();
+        if (list == null) return;
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject n = list.optJSONObject(i);
+            if (n == null || n.optString("key").isEmpty()) continue;
+            long at = n.optLong("reportedAt", 0);
+            String foot = at > 0 ? "Reported " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new java.util.Date(at)) : "";
+            notices.put(n.optString("key"), new String[] { n.optString("title"), n.optString("text"), foot });
+        }
+    }
+
+    private void showNote() {
+        if (rootFrame == null || channels.isEmpty()) return;
+        Channel c = channels.get(index);
+        String key = noteKey(c.name);
+        String[] n = notices.get(key);
+        if (n == null) {
+            if (!noteShown.isEmpty() && noteShown.equals(key) && noticesCleared.contains(key)) showFixed(c.name);
+            noteShown = "";
+            if (noteBox != null) noteBox.setVisibility(View.GONE);
+            return;
+        }
+        if (noteBox == null) buildNoteBox();
+        noteTitle.setText(n[0]);
+        noteText.setText(n[1]);
+        String hint = PlayerUi.isTv(this) ? "Press Up or Down for another channel" : "";
+        String foot = n[2].isEmpty() ? hint : hint.isEmpty() ? n[2] : n[2] + "  \u00b7  " + hint;
+        noteFoot.setText(foot);
+        noteFoot.setVisibility(foot.isEmpty() ? View.GONE : View.VISIBLE);
+        noteShown = key;
+        noteBox.setVisibility(View.VISIBLE);
+        placeNote(banner != null && banner.getAlpha() > 0.5f);
+    }
+
+    /** Above the channel banner while it shows, at the bottom otherwise. */
+    private void placeNote(boolean aboveBanner) {
+        if (noteBox == null || banner == null) return;
+        float up = aboveBanner ? -(banner.getHeight() + dp(8)) : 0f;
+        noteBox.animate().translationY(up).setDuration(250).start();
+    }
+
+    private void buildNoteBox() {
+        noteBox = new LinearLayout(this);
+        noteBox.setOrientation(LinearLayout.HORIZONTAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(18));
+        bg.setColor(Color.parseColor("#ED0A1024"));
+        bg.setStroke(dp(2), Color.parseColor("#8CFFC857"));
+        noteBox.setBackground(bg);
+        noteBox.setPadding(dp(18), dp(14), dp(20), dp(16));
+        TextView icon = text(20, Color.parseColor("#201400"), true);
+        icon.setText("!");
+        icon.setGravity(Gravity.CENTER);
+        GradientDrawable dot = new GradientDrawable();
+        dot.setShape(GradientDrawable.OVAL);
+        dot.setColor(Color.parseColor("#FFC857"));
+        icon.setBackground(dot);
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(34), dp(34));
+        iconLp.rightMargin = dp(14);
+        noteBox.addView(icon, iconLp);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        noteTitle = text(20, Color.WHITE, true);
+        noteText = text(15, Color.parseColor("#DFE4F5"), false);
+        noteText.setSingleLine(false);
+        noteText.setEllipsize(null);
+        noteText.setMaxLines(4);
+        noteText.setLineSpacing(0, 1.12f);
+        noteFoot = text(13, Color.parseColor("#A4AED3"), false);
+        col.addView(noteTitle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams textLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        textLp.topMargin = dp(3);
+        col.addView(noteText, textLp);
+        LinearLayout.LayoutParams footLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        footLp.topMargin = dp(6);
+        col.addView(noteFoot, footLp);
+        noteBox.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        int width = Math.min(dp(900), getResources().getDisplayMetrics().widthPixels - dp(32));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        lp.bottomMargin = dp(24);
+        // Over the picture and the loader, under the banner, the channel list, the messages and "Are you still there?".
+        rootFrame.addView(noteBox, Math.max(0, rootFrame.indexOfChild(loader) + 1), lp);
+    }
+
+    private void showFixed(String name) {
+        if (rootFrame == null) return;
+        if (noteFixed == null) {
+            noteFixed = text(17, Color.WHITE, true);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(30));
+            bg.setColor(Color.parseColor("#F00A281E"));
+            bg.setStroke(dp(2), Color.parseColor("#9946D369"));
+            noteFixed.setBackground(bg);
+            noteFixed.setPadding(dp(22), dp(10), dp(22), dp(10));
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            lp.topMargin = dp(28);
+            rootFrame.addView(noteFixed, lp);
+        }
+        noteFixed.setText(name + " is working again");
+        noteFixed.setVisibility(View.VISIBLE);
+        noteFixed.bringToFront();
+        handler.removeCallbacks(hideFixed);
+        handler.postDelayed(hideFixed, 6000);
+    }
+
+    private final Runnable hideFixed = () -> { if (noteFixed != null) noteFixed.setVisibility(View.GONE); };
+
+    private final Runnable noteTick = new Runnable() {
+        @Override
+        public void run() {
+            handler.postDelayed(this, 60000);
+            if (guardUrl.isEmpty() || guardUser.isEmpty()) return;
+            final String base = guardUrl.replaceAll("/+$", "");
+            new Thread(() -> {
+                try {
+                    JSONObject j = new JSONObject(guardRequest("GET", base + "/live-notices?userId=" + java.net.URLEncoder.encode(guardUser, "UTF-8"), null));
+                    final JSONArray list = j.optJSONArray("notices"), cleared = j.optJSONArray("cleared");
+                    runOnUiThread(() -> {
+                        if (isFinishing()) return;
+                        readNotices(list);
+                        noticesCleared.clear();
+                        if (cleared != null) for (int i = 0; i < cleared.length(); i++) {
+                            JSONObject x = cleared.optJSONObject(i);
+                            if (x != null) noticesCleared.add(x.optString("key"));
+                        }
+                        showNote();
+                    });
+                } catch (Exception ignored) {
+                    // An older Guard, or no answer: the message stays as it was.
+                }
+            }, "live-notices").start();
+        }
+    };
 
     @Override
     protected void onDestroy() {
