@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.100.0';
+const VERSION = '1.100.1';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -698,12 +698,43 @@ const VLC_PATHS = process.platform === 'win32'
   ? [...new Set([process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.ProgramW6432, 'C:\\Program Files', 'C:\\Program Files (x86)'].filter(Boolean))].map((d) => path.join(d, 'VideoLAN', 'VLC', 'vlc.exe'))
   : process.platform === 'darwin' ? ['/Applications/VLC.app/Contents/MacOS/VLC'] : ['/usr/bin/cvlc', '/usr/bin/vlc', '/usr/local/bin/cvlc', '/usr/local/bin/vlc', '/snap/bin/vlc'];
 let vlcInfo = { at: 0, path: '', version: '', error: '' };
+// What the owner typed: vlc.exe itself or its folder, with or without quotes (1.100.1: the folder was taken for the file).
+function vlcCandidates(own) {
+  const o = String(own || '').replace(/^["'\s]+|["'\s]+$/g, '').replace(/[\\/]+$/, '');
+  if (!o) return [];
+  const exe = process.platform === 'win32' ? 'vlc.exe' : 'vlc';
+  // On Windows a folder is often called VLC itself: only a name ending in .exe is the program. Elsewhere the program is vlc or cvlc.
+  const isProgram = process.platform === 'win32' ? /\.exe$/i.test(o) : /(^|\/)c?vlc$/.test(o);
+  return isProgram ? [o] : [path.join(o, exe), o];
+}
+// Where the VLC installer says it put VLC (Windows keeps it in the registry), for an install outside Program Files.
+async function vlcFromRegistry() {
+  if (process.platform !== 'win32') return [];
+  const { execFile } = require('child_process');
+  const keys = ['HKLM\\SOFTWARE\\VideoLAN\\VLC', 'HKLM\\SOFTWARE\\WOW6432Node\\VideoLAN\\VLC', 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\vlc.exe'];
+  const out = [];
+  for (const k of keys) {
+    const text = await new Promise((resolve) => execFile('reg.exe', ['query', k], { timeout: 6000, windowsHide: true }, (err, o) => resolve(err ? '' : String(o || ''))));
+    for (const line of text.split(/\r?\n/)) {
+      const m = line.match(/REG_(?:EXPAND_)?SZ\s+(.+?)\s*$/i);
+      if (!m) continue;
+      const v = m[1].replace(/%([^%]+)%/g, (all, name) => process.env[name] || all).replace(/^"|"$/g, '');
+      if (/^[a-z]:\\/i.test(v)) out.push(...vlcCandidates(v));
+    }
+  }
+  return out;
+}
 async function findVlc(force) {
   if (!force && vlcInfo.at && Date.now() - vlcInfo.at < 10 * 60000) return vlcInfo;
   const own = String(checkCfg().vlcPath || cfg.vlcPath || '').trim();
-  const list = own ? [own] : VLC_PATHS;
-  const found = list.find((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } }) || '';
-  const info = { at: Date.now(), path: found, version: '', error: found ? '' : own ? `VLC was not found at ${own}.` : 'VLC was not found on this PC. Install it from videolan.org (free), or type where vlc.exe is below.' };
+  const list = [...new Set(own ? vlcCandidates(own) : [...VLC_PATHS, ...await vlcFromRegistry().catch(() => [])])];
+  const refused = [];
+  const found = list.find((f) => { try { return fs.statSync(f).isFile(); } catch (e) { if (e.code === 'EACCES' || e.code === 'EPERM') refused.push(f); return false; } }) || '';
+  const looked = list.filter((f) => /vlc(\.exe)?$/i.test(f));
+  const info = { at: Date.now(), path: found, version: '', looked,
+    error: found ? '' : refused.length ? `VLC is at ${refused[0]}, but Aurora Guard is not allowed to open it (${process.platform === 'win32' ? 'check the folder\'s Security settings' : 'check its permissions'}).`
+      : own ? `There is no vlc.exe at ${own}. Type the full address of vlc.exe, like C:\\Program Files\\VideoLAN\\VLC\\vlc.exe, or leave the box empty.`
+        : `VLC was not found on this PC. Looked in: ${looked.join(', ') || 'nowhere'}. Install it from videolan.org (free), or type where vlc.exe is below.` };
   if (found) {
     const { execFile } = require('child_process');
     info.version = await new Promise((resolve) => {
