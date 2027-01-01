@@ -13681,7 +13681,7 @@
         <label class="admin-field"><span>Test length</span><select data-ck="seconds">${[10, 15, 20, 30].map((n) => `<option value="${n}"${Number(chk.cfg.seconds) === n ? ' selected' : ''}>${n} seconds</option>`).join('')}</select></label>
         <label class="admin-check"><input type="checkbox" data-ck="twice"${chk.cfg.twice !== false ? ' checked' : ''}> Test twice, 2 minutes apart (both must fail for "Confirmed")</label>
         <label class="admin-check"><input type="checkbox" data-ck="tell"${chk.cfg.tell !== false ? ' checked' : ''}> Tell the customer who reported it what the server found (in their bell)</label>
-        <label class="admin-field"><span>Where vlc.exe is (only if it was not found)</span><input type="text" data-ck="vlcPath" value="${esc(chk.cfg.vlcPath || '')}" placeholder="C:\\Program Files\\VideoLAN\\VLC\\vlc.exe" autocomplete="off" spellcheck="false"></label>
+        <label class="admin-field"><span>Where vlc.exe is (the file or its folder; leave empty to find it by itself)</span><input type="text" data-ck="vlcPath" value="${esc(chk.cfg.vlcPath || '')}" placeholder="C:\\Program Files\\VideoLAN\\VLC\\vlc.exe" autocomplete="off" spellcheck="false"></label>
         <div class="m-actions"><button class="btn btn-red" data-ck-save>Save</button></div>
         <h3>Test a channel now</h3>
         <p class="muted">Plays it in VLC on the server and shows what it found. Nothing is sent.</p>
