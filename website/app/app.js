@@ -128,7 +128,10 @@
       try {
         this.queue.push({ t: Date.now(), device: deviceLabel(), version: nativeApp?.getVersionName?.() || 'web', ...e });
         // A channel that would not play is also told to the Guard, which warns everyone when several people hit the same one (guard 1.85.0).
-        if (e.kind === 'live-failed' && e.title && typeof guard === 'function' && guardEnabled) guard('/live-fail', { method: 'POST', body: { name: String(e.title).slice(0, 60) } }).catch(() => {});
+        // 1.102.0: one that kept freezing too, and the server tests it in VLC by itself (the test decides whether it is the channel).
+        if ((e.kind === 'live-failed' || e.kind === 'live-stalling') && e.title && typeof guard === 'function' && guardEnabled) {
+          guard('/live-fail', { method: 'POST', params: { userId: state.userId }, body: { name: String(e.title).slice(0, 60), kind: e.kind === 'live-stalling' ? 'stalling' : 'down', device: deviceLabel() } }).catch(() => {});
+        }
         if (this.queue.length > 20) this.queue.splice(0, this.queue.length - 20);
         clearTimeout(this.timer);
         this.timer = setTimeout(() => this.flush(), 5000);
@@ -3896,6 +3899,50 @@
     return false;
   }
 
+  // ---------- The message on a broken channel (Aurora Guard 1.102.0) ----------
+  // The server tests a channel that won't play by itself, reports a real problem to the TV provider, and keeps a message on that channel
+  // until it plays again. The apps ask for the list every minute while Live TV plays (the Android player asks by itself), and the guide
+  // tags those channels. An older Guard has no list, and then nothing shows.
+  const liveNotes = { list: [], cleared: [], at: 0, busy: null };
+  const noteKey = (name) => String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const NOTE_WORDS = { down: "it won't play", no_picture: 'no picture', no_sound: 'no sound', buffering: 'it keeps freezing' };
+  function liveNotesLoad(force) {
+    if (!guardEnabled || !state.userId) return Promise.resolve(liveNotes);
+    if (!force && Date.now() - liveNotes.at < 55000) return Promise.resolve(liveNotes);
+    if (!liveNotes.busy) {
+      liveNotes.busy = guard('/live-notices', { params: { userId: state.userId }, quick: true })
+        .then((r) => { liveNotes.list = Array.isArray(r.notices) ? r.notices : []; liveNotes.cleared = Array.isArray(r.cleared) ? r.cleared : []; liveNotes.at = Date.now(); return liveNotes; })
+        .catch(() => { liveNotes.at = Date.now(); return liveNotes; })
+        .finally(() => { liveNotes.busy = null; });
+    }
+    return liveNotes.busy;
+  }
+  const liveNoteFor = (name) => { const k = noteKey(name); return k ? liveNotes.list.find((n) => n.key === k) || null : null; };
+  const noteClock = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  // The web player (website, Windows, iPhone): the message at the bottom while this channel is on, and "working again" when it clears.
+  function liveNoteShow() {
+    const el = $('#player'), w = player.iptvWeb, ch = w && !el.classList.contains('hidden') ? w.list[w.index] : null;
+    let box = $('#live-note');
+    const n = ch ? liveNoteFor(ch.name) : null;
+    if (!n) {
+      if (box && ch && box.dataset.key === noteKey(ch.name) && liveNotes.cleared.some((c) => c.key === box.dataset.key)) {
+        const ok = document.createElement('div');
+        ok.className = 'ln-fixed'; ok.setAttribute('role', 'status'); ok.textContent = `${ch.name} is working again`;
+        el.appendChild(ok); setTimeout(() => ok.remove(), 6000);
+      }
+      box?.remove();
+      return;
+    }
+    if (!box) { box = document.createElement('div'); box.id = 'live-note'; box.className = 'ln-note'; box.setAttribute('role', 'status'); el.appendChild(box); }
+    box.dataset.key = n.key;
+    const foot = [n.sent && n.reportedAt ? `Reported ${noteClock(n.reportedAt)}` : '', nav.tv ? 'Press Up or Down for another channel' : ''].filter(Boolean).join(' · ');
+    box.innerHTML = `<i aria-hidden="true">!</i><div><b>${esc(n.title)}</b><span>${esc(n.text)}</span>${foot ? `<em>${esc(foot)}</em>` : ''}</div>`;
+  }
+  function liveNoteWatch() {
+    clearInterval(player.noteTimer);
+    liveNotesLoad().then(liveNoteShow);
+    player.noteTimer = setInterval(() => { if (!player.iptvWeb || $('#player').classList.contains('hidden')) { clearInterval(player.noteTimer); return; } liveNotesLoad(true).then(liveNoteShow); }, 60000);
+  }
   async function startIptvWeb(list, index) {
     const ch = list[index];
     if (!ch) return;
@@ -3911,6 +3958,7 @@
     el.classList.remove('hidden'); el.classList.add('live', 'iptv-web');
     player.isLive = true; player.lastInput = Date.now(); player.item = null; player.iptvWeb = { list, index };
     $('#player-title').innerHTML = `${esc(ch.num ? ch.num + ' · ' : '')}${esc(ch.name)}<span class="sub">Live</span>`;
+    liveNoteWatch();
     status.innerHTML = auroraLoaderHtml('Starting…'); status.classList.remove('hidden');
     if (!document.fullscreenElement) { try { await el.requestFullscreen?.(); } catch { /* not allowed, fine */ } }
     const ua = iptv.config?.userAgent || '';
@@ -4059,11 +4107,13 @@
     const asSent = (c, i) => withDrm(c, near(i)
       ? { name: c.name, url: c.url, alts: c.alts || [], logo: channelLogo(c), num: c.num, now: iptvNowCached(c), ...nowNextFields(c), fav: isIptvFav(c) }
       : { name: c.name, url: c.url, alts: c.alts || [], logo: c.logo || '', num: c.num, now: '', fav: isIptvFav(c) });
+    if (guardEnabled) await Promise.race([liveNotesLoad(), new Promise((r) => setTimeout(r, 1500))]); // never hold the channel up for it
     nativeApp.playLive(JSON.stringify(slice.map((c, i) => (viaServer ? viaServerChannel(asSent(c, i), c, ua) : asSent(c, i)))),
       index - from, groupName || '', iptv.config?.userAgent || '',
       // So the player can tell the Emby server what's on (Admin shows it; the provider's streams bypass Emby).
       JSON.stringify({ base: state.server + '/emby', apiKey: state.apiKey, userId: state.userId, deviceId: state.deviceId,
-        device: nativeApp.getDeviceName?.() || 'Android', auth: authHeader(), guardUrl: guardEnabled ? guardUrl : undefined, buffer: getPref('liveBuffer'), ffmpeg: getPref('ffmpeg'), streamInfo: getPref('streamInfo'), stallSeconds: stallSeconds() || undefined, askHours: liveAskHours(), askWait: liveAskWait(), kids: kidsTvOn() || undefined }));
+        device: nativeApp.getDeviceName?.() || 'Android', auth: authHeader(), guardUrl: guardEnabled ? guardUrl : undefined, buffer: getPref('liveBuffer'), ffmpeg: getPref('ffmpeg'), streamInfo: getPref('streamInfo'), stallSeconds: stallSeconds() || undefined, askHours: liveAskHours(), askWait: liveAskWait(), kids: kidsTvOn() || undefined,
+        notices: guardEnabled ? liveNotes.list.map((n) => ({ key: n.key, title: n.title, text: n.text, reportedAt: n.sent ? n.reportedAt || 0 : 0 })) : undefined }));
   }
   // The Aurora loading screen of the video player: a glowing ring around the name, with words under it.
   function auroraLoaderHtml(words, hint = '') {
@@ -4433,6 +4483,7 @@
               <div class="tm-info-row"><span class="tm-info-logo"></span><span class="tm-info-ch"></span><div class="tm-clock"><strong></strong><span></span></div></div>
               <h2 class="tm-info-title"></h2>
               <div class="tm-info-time"><span class="tm-info-range"></span><div class="tm-info-bar"><i></i></div><span class="tm-left"></span></div>
+              <p class="tm-info-note"></p>
               <p class="tm-info-desc"></p>
               <p class="tm-info-next"></p>
               <span class="tm-badge" hidden></span><button type="button" class="btn btn-red tm-watch" hidden>Watch</button>
@@ -4442,6 +4493,7 @@
                 <div class="tm-info-meta"><span class="tm-badge"></span><span class="tm-info-ch"></span></div>
                 <h2 class="tm-info-title"></h2>
                 <div class="tm-info-time"><div class="tm-info-bar"><i></i></div><span class="tm-left"></span></div>
+                <p class="tm-info-note"></p>
                 <p class="tm-info-desc"></p>
               </div>
               <div class="tm-clock"><strong></strong><span></span></div>
@@ -4574,7 +4626,7 @@
     const info = {
       logo: $('.tm-info-logo', root), ch: $('.tm-info-ch', root), title: $('.tm-info-title', root),
       time: $('.tm-left', root), badge: $('.tm-badge', root), bar: $('.tm-info-bar', root), fill: $('.tm-info-bar i', root), desc: $('.tm-info-desc', root),
-      range: $('.tm-info-range', root), next: $('.tm-info-next', root),
+      range: $('.tm-info-range', root), next: $('.tm-info-next', root), note: $('.tm-info-note', root),
     };
     // What follows a programme on its channel (the "Next" line).
     const nextOf = (ch, p) => {
@@ -4624,7 +4676,20 @@
         info.next.innerHTML = nx ? `Next <b>${esc(clock(new Date(nx.start)))}</b>&nbsp; ${esc(nx.title || '')}` : '';
       } else info.ch.textContent = [[ch.num, ch.name].filter(Boolean).join('  '), range, dur ? `${dur} min` : ''].filter(Boolean).join('  \u00b7  ');
       info.desc.textContent = p?.desc || '';
+      const ln = liveNoteFor(ch.name);
+      if (info.note) info.note.textContent = ln ? `${ln.sent ? 'Reported to our TV provider' : 'We know about a problem'}: ${NOTE_WORDS[ln.verdict] || NOTE_WORDS.down}` : '';
     };
+    // Channels with a message up get their tag once the list is in (and it is asked for again when the guide opens).
+    liveNotesLoad().then(() => {
+      if (!isCurrent()) return;
+      for (const el of $$('.guide-row', root)) {
+        const ch = el.__guide?.ch, btn = ch && $('.guide-ch', el);
+        if (!btn) continue;
+        const has = !!liveNoteFor(ch.name), tag = $('.ln-tag', btn);
+        if (has && !tag) btn.insertAdjacentHTML('beforeend', '<span class="ln-tag">Reported</span>'); else if (!has && tag) tag.remove();
+      }
+      if (shownInfo) showInfo(shownInfo.ch, shownInfo.p);
+    });
     $('.tm-watch', root).addEventListener('click', () => {
       if (!shownInfo) return;
       const at = list.findIndex((c) => c.id === shownInfo.ch.id);
@@ -4771,7 +4836,7 @@
         <button class="guide-ch" title="Watch ${esc(ch.name)}">
           <span class="guide-ch-num">${esc(ch.num || '')}</span>
           <span class="tm-ch-logo"></span>
-          <span class="guide-ch-name">${esc(ch.name)}</span>
+          <span class="guide-ch-name">${esc(ch.name)}</span>${liveNoteFor(ch.name) ? '<span class="ln-tag">Reported</span>' : ''}
         </button>
         <div class="guide-progs" style="width:${width}px"></div>`;
       // Remember the place, so coming back from the player (or the app being reloaded meanwhile) lands on this channel again.
@@ -13852,7 +13917,28 @@
       <div class="report-reply">Provider: ${esc(r.reply)}</div>` : ''}
       <div class="muted">${esc(r.user)} · ${esc(r.device)}${r.note ? ' · ' + esc(r.note) : ''} · ${r.forwarded === 'sent' ? 'sent to the provider' : r.forwarded === 'failed' ? '<span class="pill bad">the provider did not accept it</span>' : r.forwarded === 'held' ? 'kept here, waiting for a second person to report it before it goes to the provider' : r.forwarded === 'checking' ? 'the server is testing it; it goes to the provider only if the test confirms it' : r.forwarded === 'stopped' ? 'kept here, not sent: ' + esc(r.stopWhy || 'the safety stop is on') : r.stopWhy ? 'kept here, ' + esc(r.stopWhy) : 'kept here only'}${r.sentReason && r.sentReason !== r.reason && r.forwarded === 'sent' ? ' as "' + esc(r.sentReason) + '"' : ''}</div>${ckDetails(r)}</div>
       <div class="admin-row-time">${esc(timeAgo(r.at))}${ckSendable(r) ? `<br><button class="btn ${r.check?.result === 'confirmed' ? 'btn-white' : 'btn-gray'} btn-small" data-rsend="${r.at}">${r.stillBroken ? 'Send again' : 'Send to provider'}</button>` : ''}</div></div>`;
+    // Automatic channel reports (guard 1.102.0): the three switches and the messages showing now.
+    const arTime = (t) => (t ? new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '');
+    const arNote = (n) => `<div class="ar-note"><div class="ar-note-main"><strong>${esc(n.channel)}</strong> <span class="pill warn">${esc(CK_REASON[n.verdict] || n.verdict)}</span>${n.statusLabel ? ` <span class="pill ${stCls(n.status)}">${esc(n.statusLabel)}</span>` : ''}
+        <div class="muted">${n.sent ? `Reported ${esc(arTime(n.reportedAt))}` : `Not sent to the provider${n.stopWhy ? ': ' + esc(n.stopWhy) : n.forwarded === 'off' ? ' (automatic sending is off)' : ''}`} · showing since ${esc(arTime(n.since))}${n.lastTest ? ` · last test ${esc(arTime(n.lastTest.at))}: ${esc(CK_WORDS[n.lastTest.verdict] || n.lastTest.verdict)}` : ''}${n.testing ? ' · <b>testing again now…</b>' : ''}</div></div>
+        <div class="ar-note-btns"><button class="btn btn-white btn-small" data-ar-test="${esc(n.key)}">Test again</button><button class="btn btn-gray btn-small" data-ar-remove="${esc(n.key)}">Take the message down</button></div></div>`;
+    const arWhy = { plays: 'plays again', admin: 'taken down by an admin', untestable: "couldn't be tested for 6 hours" };
+    const arCard = chk && 'auto' in chk.cfg ? `<section class="admin-card ar-card">
+        <h2>Automatic channel reports</h2>
+        <p class="muted">Customers don't have to report a broken channel. When a channel won't play in a customer's app, or keeps freezing, the server tests it in VLC by itself. A problem the test confirms goes to your TV provider by itself, and everyone who tunes to that channel sees a message saying so, until it plays again.${chk.vlc.found ? '' : ' <strong>VLC was not found yet (see "Test channels from the server" below), so nothing can be tested.</strong>'}</p>
+        <label class="admin-check"><input type="checkbox" data-ar="auto"${chk.cfg.auto !== false ? ' checked' : ''}> Find problems by itself</label>
+        <label class="admin-field"><span>Test a channel when it won't play for</span><select data-ar="autoUsers">${[1, 2, 3, 4, 5].map((k) => `<option value="${k}"${Number(chk.cfg.autoUsers || 1) === k ? ' selected' : ''}>${k === 1 ? '1 customer (recommended)' : k + ' customers within 10 minutes'}</option>`).join('')}</select></label>
+        <label class="admin-check"><input type="checkbox" data-ar="autoSend"${chk.autoSend ? ' checked' : ''}${chk.providerSet ? '' : ' disabled'}> Send confirmed problems to the provider by itself</label>
+        <p class="muted">Only problems the server's test confirms, with its readings. Each channel at most once every 6 hours. The safety stop still applies: after 2 reports in 10 minutes with a third following, 6 in a day, or 2 answers of "working for us" in a day, it switches itself off and tells you.${chk.providerSet ? '' : ' Save the Report Center login below first.'}</p>
+        <label class="admin-check"><input type="checkbox" data-ar="notice"${chk.cfg.notice !== false ? ' checked' : ''}> Show a message on the channel until it's fixed</label>
+        <p class="muted">"We know NBC 4 has a problem. Our server tested it and found no picture. We've reported it to our TV provider. This message goes away by itself when it's fixed." The server tests the channel again every 30 minutes, and as soon as the provider says Fixed; when it plays, the message goes away for everyone. Still broken after "Fixed", it is sent again by itself.</p>
+        <div class="m-actions"><button class="btn btn-red" data-ar-save>Save</button></div>
+        <h3>Messages showing now</h3>
+        ${(chk.notices || []).length ? chk.notices.map(arNote).join('') : '<p class="muted">None right now.</p>'}
+        ${(chk.cleared || []).length ? `<p class="muted">Taken down lately: ${chk.cleared.map((c) => `${esc(c.channel)} (${esc(arWhy[c.why] || c.why)}, ${esc(arTime(c.at))})`).join(' · ')}</p>` : ''}
+      </section>` : '';
     body.innerHTML = `
+      ${arCard}
       ${prov?.fuse ? `<section class="admin-card fuse-card">
         <h2>Automatic sending has stopped itself</h2>
         <p><strong>${esc(new Date(prov.fuse.at).toLocaleString())}:</strong> ${esc(prov.fuse.why)}</p>
@@ -13863,7 +13949,7 @@
         <h2>TV provider reporting</h2>
         <p class="muted">When a customer reports a channel (long-press it, or press Menu on the remote), or a channel keeps buffering, Aurora can pass the report to your TV provider's system. The API key is typed here once and kept only on the server PC (Aurora Guard): it is never sent to phones or TVs, and it is never shown again, only its last 4 characters.</p>
         <label class="admin-check"><input type="checkbox" data-pv="enabled"${prov.enabled ? ' checked' : ''}> Send customers' reports to the provider automatically</label>
-        <p class="muted">${chk?.cfg?.on !== false && chk ? '<strong>With "Test channels from the server" on (below), only reports the server confirms go, as the problem it found, with its readings.</strong> ' : ''}On: from now on, a report a customer makes themselves goes to the provider, and so does a live channel that will not play for 2 customers within 10 minutes. A report the app makes by itself (buffering, a channel that stopped) only goes when a second customer has the same channel within the hour. The same channel goes at most once in 6 hours. Safety stop: after 2 reports in 10 minutes with a third following, 6 in a day, or 2 answers of "working for us" in a day, automatic sending switches itself off and tells you. Reports from before it was switched on are not sent: use their "Report to provider" button. Off: nothing is sent unless you press that button, here or in Admin → Playback problems.</p>
+        <p class="muted">${chk && 'auto' in chk.cfg ? '<strong>This is the same switch as "Send confirmed problems to the provider by itself" in Automatic channel reports above.</strong> ' : ''}${chk?.cfg?.on !== false && chk ? '<strong>With "Test channels from the server" on (below), only reports the server confirms go, as the problem it found, with its readings.</strong> ' : ''}On: from now on, a report a customer makes themselves goes to the provider, and so does a live channel that will not play for 2 customers within 10 minutes. A report the app makes by itself (buffering, a channel that stopped) only goes when a second customer has the same channel within the hour. The same channel goes at most once in 6 hours. Safety stop: after 2 reports in 10 minutes with a third following, 6 in a day, or 2 answers of "working for us" in a day, automatic sending switches itself off and tells you. Reports from before it was switched on are not sent: use their "Report to provider" button. Off: nothing is sent unless you press that button, here or in Admin → Playback problems.</p>
         <label class="admin-check"><input type="checkbox" data-pv="autoRequests"${prov.autoRequests !== false ? ' checked' : ''}> Send customers' channel requests to the provider automatically</label>
         <p class="muted">On: a channel a customer asks for is filed in the Report Center under your login straight away, in the customer's own words, at most 15 a day. Off: each one waits below for you to send or decline. Needs the Report Center login.</p>
         ${sel('mode', 'How reports are sent', [['login', 'Report Center login (username and password)'], ['api', 'API key']], prov.mode || 'api')}
@@ -14037,6 +14123,28 @@
       toast(fails.length ? `Sent ${sentN}. Not sent: ${fails.join('; ')}` : `Sent ${sentN} to the provider`, fails.length ? 9000 : 3000);
       adminReports(body, isCurrent);
     });
+    const arVal = (k) => $(`[data-ar="${k}"]`, body);
+    $('[data-ar-save]', body)?.addEventListener('click', async (ev) => {
+      ev.target.disabled = true;
+      try {
+        await guard('/check/settings', { method: 'PUT', body: { auto: arVal('auto').checked, autoUsers: Number(arVal('autoUsers').value), notice: arVal('notice').checked, ...(arVal('autoSend').disabled ? {} : { autoSend: arVal('autoSend').checked }) } });
+        toast('Saved', 2000);
+        adminReports(body, isCurrent);
+      } catch (e) { toast("Couldn't save: " + e.message); ev.target.disabled = false; }
+    });
+    $$('[data-ar-test], [data-ar-remove]', body).forEach((btn) => btn.addEventListener('click', async () => {
+      const t = btn.matches('[data-ar-test]') ? btn : null, rm = t ? null : btn;
+      const key = btn.dataset.arTest || btn.dataset.arRemove;
+      const n = (chk?.notices || []).find((x) => x.key === key);
+      if (rm && !await confirmAction(`Take the message down on ${n?.channel || 'this channel'}?`, 'Customers stop seeing it at once. If the channel still fails, the server finds it again by itself later.', 'Take it down')) return;
+      (t || rm).disabled = true;
+      try {
+        await guard('/check/notice', { method: 'POST', body: { key, action: t ? 'test' : 'remove' } });
+        if (rm) { toast('Message taken down', 2000); adminReports(body, isCurrent); return; }
+        toast(`Testing ${n?.channel || 'it'} again in VLC (about ${Number(chk.cfg.seconds || 15) + 10} seconds)`, 4000);
+        setTimeout(() => { if (isCurrent()) adminReports(body, isCurrent); }, (Number(chk.cfg.seconds || 15) + 12) * 1000);
+      } catch (e) { toast("Couldn't do that: " + e.message); (t || rm).disabled = false; }
+    }));
     const ckVal = (k) => $(`[data-ck="${k}"]`, body);
     $('[data-ck-save]', body)?.addEventListener('click', async (ev) => {
       ev.target.disabled = true;
@@ -16128,6 +16236,7 @@
   async function stopPlayback() {
     mvTeardown();
     $('#player').classList.remove('kt-stuck-on');
+    clearInterval(player.noteTimer); $('#live-note')?.remove(); $$('#player .ln-fixed').forEach((x) => x.remove());
     clearInterval(player.progressTimer);
     const video = $('#video');
     if (player.item) {
