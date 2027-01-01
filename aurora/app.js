@@ -2431,6 +2431,218 @@
     autoFocus($('[data-sf="go"]', back));
   }
 
+  // ---------- Fix the file (administrators, Aurora Guard 1.101.0) ----------
+  // A movie or an episode with the wrong or a bad file is fixed from its own page, through Radarr or Sonarr (connected in Content
+  // Manager): Replace deletes the file, blocks the copy it came from and searches for a better one at once; Pick a copy shows the copies
+  // that can be had; Delete removes the movie or show (or an episode's or a season's files). The Guard asks for the administrator's
+  // password first (then not again for 15 minutes), writes each change to the Audit log and follows the new copy until it is in.
+  const fixFileAllowed = () => guardEnabled && isAdmin() && !kidsOn();
+  function openFixFile(item, { season = null, onChange, onDeleted } = {}) {
+    if (!item || $('#fix-file')) return;
+    const back = document.createElement('div');
+    back.id = 'fix-file'; back.className = 'sf-back ff-back'; back.setAttribute('role', 'dialog'); back.setAttribute('aria-modal', 'true'); back.setAttribute('aria-label', 'Fix the file');
+    back.innerHTML = '<div class="sf-card ff-card"><button class="sf-x" type="button" data-ff="close" aria-label="Close">&times;</button><div class="ff-in" aria-live="polite"></div></div>';
+    document.body.appendChild(back);
+    const box = $('.ff-in', back);
+    let info = null, view = '', timer = 0, busy = false, releases = [], chosen = null, lastJob = null;
+    const alive = () => document.body.contains(back);
+    const close = () => { clearTimeout(timer); back.remove(); };
+    const size = (b) => (b >= 1073741824 ? `${(b / 1073741824).toFixed(1)} GB` : b >= 1048576 ? `${Math.round(b / 1048576)} MB` : '');
+    const app = () => (info?.app === 'sonarr' ? 'Sonarr' : 'Radarr');
+    const isMovie = () => info?.kind === 'movie';
+    const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+    const where = () => ({ item: item.Id, ...(season != null ? { season } : {}) });
+    const show = (name, html, focus = true) => {
+      view = name;
+      const had = back.contains(document.activeElement) ? document.activeElement.dataset.ff : '';
+      box.innerHTML = html;
+      if (focus) autoFocus($('[data-autofocus]', box) || $('button:not([disabled])', box) || $('[data-ff="close"]', back));
+      else if (had) autoFocus($(`[data-ff="${had}"]`, box));
+    };
+    const head = (h, sub) => `<h2>${esc(h)}</h2><p class="ff-sub">${esc(sub || info?.title || item.Name || '')}</p>`;
+    const err = (msg) => { const p = $('[data-ff-err]', box); if (p) { p.textContent = msg; p.hidden = !msg; } };
+    const busyBtn = (b, on, text) => { if (!b) return; if (on) { b.dataset.was = b.textContent; b.textContent = text; } else if (b.dataset.was) b.textContent = b.dataset.was; b.disabled = on; };
+    const pwField = () => (info?.confirmed ? '' : `<label class="ff-pw"><span>Your Aurora password</span><input type="password" autocomplete="current-password" data-ff-pw></label>
+      <p class="ff-small">Signed in as ${esc(state.user?.Name || '')}. It is asked once, then not again for 15 minutes.</p>`);
+    const fileBox = (f) => (f ? `<div class="ff-file"><b>Now:</b> <span class="ff-name">${esc(f.name)}</span><br>${esc([f.quality, size(f.size), f.added ? 'added ' + timeAgo(f.added) : '', f.audio].filter(Boolean).join(' · '))}</div>`
+      : `<div class="ff-file">${esc(app())} has no file for it right now.</div>`);
+    const opt = (ff, title, text, cls = '') => `<button class="ff-opt${cls ? ' ' + cls : ''}" type="button" data-ff="${ff}"><b>${esc(title)}</b><span>${esc(text)}</span></button>`;
+    back.__back = () => { if (busy) return; if (['main', 'job', 'msg'].includes(view) || !info) close(); else main(); };
+
+    async function load() {
+      clearTimeout(timer);
+      show('loading', `${head(season != null ? 'Fix the whole season' : 'Fix the file', item.SeriesName ? `${item.SeriesName} ${episodeLabel(item)}` : item.Name)}<div class="spinner"></div>`);
+      try {
+        info = await guard('/arr/fix/info', { params: where(), timeout: 70000 });
+        if (!alive()) return;
+        if (info.job && !(info.job.done && Date.now() - info.job.done > 10 * 60000)) return jobView(info.job, true);
+        main();
+      } catch (e) {
+        if (!alive()) return;
+        const old = guardMissing(e);
+        show('msg', `${head('Fix the file', item.Name)}<p class="live-result bad">${esc(old ? 'Fix the file needs Aurora Guard 1.101.0. Update it in Admin → Server health → Update, then try again.' : e.message)}</p>
+          <div class="m-actions"><button class="btn btn-gray" type="button" data-ff="close2">Close</button></div>`);
+      }
+    }
+    function main() {
+      clearTimeout(timer);
+      if (!info.connected) {
+        return show('msg', `${head('Fix the file')}<p class="ff-text">${esc(app())} isn't connected to Aurora yet. Connect it once in Content Manager → Settings (content.aurora-streaming.org), then try again.</p>
+          <div class="m-actions"><button class="btn btn-gray" type="button" data-ff="close2">Close</button></div>`);
+      }
+      if (info.notIn) {
+        return show('msg', `${head('Fix the file')}<p class="ff-text">${esc(info.episodeMissing ? `Sonarr doesn't list this episode, so its file can't be fixed here.` : `${app()} doesn't have this ${isMovie() ? 'movie' : 'show'}, so its file can't be fixed here. Add it in Content Manager first.`)}</p>
+          <div class="m-actions"><button class="btn btn-gray" type="button" data-ff="close2">Close</button></div>`);
+      }
+      if (info.kind === 'series') {
+        const seasons = (info.seasons || []).filter((s) => s.episodes);
+        return show('main', `${head('Fix the file')}<p class="ff-text">To fix one episode, use the ⋯ button next to it. To fix a whole season, choose it here.</p>
+          ${seasons.map((s) => `<button class="ff-opt" type="button" data-ff="season" data-n="${s.n}"><b>${esc(s.n === 0 ? 'Specials' : `Season ${s.n}`)}</b><span>${esc(`${s.files} of ${plural(s.episodes, 'episode')} ${s.files === 1 ? 'has a file' : 'have files'}`)}</span></button>`).join('')}
+          ${opt('delete', 'Delete the show from the library', 'Remove the show and all its files', 'del')}`);
+      }
+      if (info.kind === 'season') {
+        const sum = info.files ? `<div class="ff-file"><b>Now:</b> ${esc(`${info.files} of ${plural(info.episodes, 'episode')} ${info.files === 1 ? 'has a file' : 'have files'}`)}<br>${esc([info.qualities.join(', '), size(info.size)].filter(Boolean).join(' · '))}</div>` : fileBox(null);
+        return show('main', `${head('Fix the whole season')}${sum}
+          ${opt('replace', info.files ? `Replace all ${plural(info.files, 'file')}` : 'Search for the season now', info.files ? 'Delete them and get better copies by themselves' : `${app()} looks for the episodes straight away`, 'rec')}
+          ${opt('pick', 'Pick a season pack yourself', 'See the copies available and choose one')}
+          ${info.files ? opt('delete', "Delete this season's files", 'The episodes stay listed in Sonarr', 'del') : ''}`);
+      }
+      show('main', `${head('Fix the file')}${fileBox(info.file)}
+        ${opt('replace', info.file ? 'Replace the file' : 'Search for it now', info.file ? 'Delete this copy and get a better one by itself' : `${app()} looks for a copy straight away`, 'rec')}
+        ${opt('pick', 'Pick a copy yourself', 'See the copies available and choose one')}
+        ${isMovie() ? opt('delete', 'Delete from the library', 'Remove the movie and its file', 'del') : info.file ? opt('delete', "Delete this episode's file", 'The episode stays listed in Sonarr', 'del') : ''}`);
+    }
+    function confirmReplace() {
+      const n = info.files || 0, whole = info.kind === 'season';
+      const steps = n
+        ? [whole ? `The ${plural(n, 'file')} of this season are deleted.` : 'The bad file is deleted.', whole ? 'The copies they came from are blocked, so they are never picked again.' : "That copy is blocked, so it's never picked again.",
+          `${app()} searches for ${whole ? 'the whole season' : 'a better copy'} now.`]
+        : [`${app()} searches for ${whole ? 'the season' : 'a copy'} now.`, 'It comes into the library by itself.'];
+      show('confirm', `${head(n ? (whole ? 'Replace the whole season?' : 'Replace the file?') : 'Search now?')}<ol class="ff-steps">${steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
+        ${n ? `<p class="ff-small">Customers won't see ${whole ? 'those episodes' : 'it'} until the new copy is in.</p>` : ''}${pwField()}
+        <div class="m-actions"><button class="btn btn-white" type="button" data-ff="do-replace" data-autofocus>${n ? 'Replace' : 'Search now'}</button><button class="btn btn-gray" type="button" data-ff="back">Cancel</button></div>
+        <p class="live-result bad" data-ff-err hidden></p>`);
+      if (!info.confirmed) autoFocus($('[data-ff-pw]', box));
+    }
+    async function pickView() {
+      show('pick', `${head(info.kind === 'season' ? 'Pick a season pack' : 'Pick a copy')}<div class="spinner"></div><p class="ff-small" style="text-align:center">Searching your indexers… this can take a minute.</p>`);
+      try {
+        releases = (await guard('/arr/fix/releases', { params: where(), timeout: 190000 })).releases || [];
+      } catch (e) {
+        if (!alive() || view !== 'pick') return;
+        return show('pick', `${head('Pick a copy')}<p class="live-result bad">${esc(e.message)}</p><div class="m-actions"><button class="btn btn-gray" type="button" data-ff="back">Back</button></div>`);
+      }
+      if (!alive() || view !== 'pick') return;
+      const age = (x) => (x.age == null ? '' : x.age === 0 ? `${Math.max(1, Math.round(x.ageHours || 0))} hours old` : `${plural(x.age, 'day')} old`);
+      show('pick', `${head(info.kind === 'season' ? 'Pick a season pack' : 'Pick a copy')}
+        ${releases.length ? releases.map((x, i) => `<button class="ff-rel${x.current ? ' cur' : ''}" type="button" data-ff="rel" data-i="${i}"${x.current || !x.allowed ? ' disabled' : ''}>
+          <b>${esc(x.title)}</b><span>${esc([x.quality, size(x.size), age(x), x.torrent ? (x.seeders != null ? plural(x.seeders, 'seeder') : 'Torrent') : 'Usenet', x.languages.join(', '), x.fullSeason ? 'Whole season' : ''].filter(Boolean).join(' · '))}</span>
+          ${x.current ? '<em>The copy you have now</em>' : !x.allowed ? `<em class="warn">${esc(app())} can't download this one</em>` : x.why.length ? `<em class="warn">${esc(app())} wouldn't pick it by itself: ${esc(x.why.join(' '))}</em>` : ''}</button>`).join('')
+        : `<p class="ff-text">No copies were found right now. ${esc(app())} keeps looking by itself.</p>`}
+        <div class="m-actions"><button class="btn btn-gray" type="button" data-ff="back">Back</button></div>`);
+    }
+    function confirmPick() {
+      const x = chosen;
+      show('confirm-pick', `${head('Use this copy?')}<div class="ff-file"><span class="ff-name">${esc(x.title)}</span><br>${esc([x.quality, size(x.size)].filter(Boolean).join(' · '))}</div>
+        <ol class="ff-steps"><li>${esc(`${app()} starts downloading this copy.`)}</li>${info.files ? `<li>${esc(info.files > 1 ? `The ${plural(info.files, 'file')} there now are deleted and blocked.` : 'The file there now is deleted and blocked.')}</li>` : ''}<li>It comes into the library by itself.</li></ol>
+        ${pwField()}
+        <div class="m-actions"><button class="btn btn-white" type="button" data-ff="do-pick" data-autofocus>Use this copy</button><button class="btn btn-gray" type="button" data-ff="back-pick">Back</button></div>
+        <p class="live-result bad" data-ff-err hidden></p>`);
+      if (!info.confirmed) autoFocus($('[data-ff-pw]', box));
+    }
+    function confirmDelete() {
+      const k = info.kind, title = k === 'movie' ? 'Delete from the library?' : k === 'series' ? 'Delete the show from the library?' : k === 'season' ? "Delete this season's files?" : "Delete this episode's file?";
+      const text = k === 'movie' ? `${info.title} and its file${info.file ? ` (${size(info.file.size)})` : ''} are removed from Aurora and the server.`
+        : k === 'series' ? `${info.title} and all its files${info.files ? ` (${plural(info.files, 'file')}, ${size(info.size)})` : ''} are removed from Aurora and the server.`
+        : `${k === 'season' ? `The ${plural(info.files, 'file')}` : 'The file'} (${size(info.size)}) ${info.files === 1 ? 'is' : 'are'} removed from Aurora and the server. ${k === 'season' ? 'The episodes stay' : 'The episode stays'} listed in Sonarr.`;
+      const tick = k === 'movie' || k === 'series' ? `Don't let ${app()} add it back by itself (you can still add it again yourself)` : `Don't let Sonarr get ${k === 'season' ? 'them' : 'it'} again by itself`;
+      show('confirm-delete', `${head(title)}<p class="ff-text">${esc(text)}</p>
+        <label class="ff-check"><input type="checkbox" data-ff-noreadd checked><span>${esc(tick)}</span></label>${pwField()}
+        <div class="m-actions"><button class="btn ff-red" type="button" data-ff="do-delete">Delete</button><button class="btn btn-gray" type="button" data-ff="back" data-autofocus>Cancel</button></div>
+        <p class="live-result bad" data-ff-err hidden></p>`);
+    }
+    // Checks the password if it was asked for, then does it. A 423 means the 15 minutes ran out in the meantime: the password is asked for.
+    async function run(btn, path, body) {
+      const pw = $('[data-ff-pw]', box);
+      if (pw && !pw.value) { err('Enter your password.'); pw.focus(); return null; }
+      busy = true; busyBtn(btn, true, 'Working…'); err('');
+      try {
+        if (pw) { await guard('/arr/confirm', { method: 'POST', body: { username: state.user?.Name || '', password: pw.value } }); info.confirmed = true; }
+        return await guard(path, { method: 'POST', body: { ...where(), ...body }, timeout: 130000 });
+      } catch (e) {
+        if (!alive()) return null;
+        if (e.status === 423) { info.confirmed = false; if (!pw) { const v = view; ({ confirm: confirmReplace, 'confirm-pick': confirmPick, 'confirm-delete': confirmDelete })[v]?.(); } err('Enter your password to continue.'); autoFocus($('[data-ff-pw]', box)); } else err(e.message);
+        return null;
+      } finally { busy = false; busyBtn(btn, false); }
+    }
+    function jobView(j, focus) {
+      lastJob = j;
+      clearTimeout(timer);
+      const done = j.phase === 'done', waiting = j.phase === 'waiting', gave = j.phase === 'gaveUp', searching = j.phase === 'searching';
+      const stepper = (cls, html) => `<div class="ff-stat ${cls}"><i></i><div>${html}</div></div>`;
+      const first = j.removed
+        ? (j.blocked ? `${j.removed > 1 ? `${j.removed} old files deleted and blocked` : 'Bad file deleted and blocked'}` : `${j.removed > 1 ? `${j.removed} old files deleted` : 'Bad file deleted'} <small>(${esc(app())} has no record of where it came from, so it couldn't be blocked)</small>`)
+        : 'Nothing to delete';
+      const found = j.picked
+        ? `You chose: ${esc([j.picked.quality, size(j.picked.size)].filter(Boolean).join(' · ') || j.picked.title)}`
+        : j.found ? `Found: ${esc([j.found.quality, size(j.found.size)].filter(Boolean).join(' · ') || j.found.title)}` : searching ? 'Searching your indexers…' : 'Nothing better found yet';
+      const dl = j.phase === 'problem' ? `<span class="ff-warn">${esc(j.message)}</span>`
+        : j.phase === 'importing' ? 'Copying it into the library…'
+        : j.phase === 'downloading' ? `Downloading<div class="ff-bar"><b style="width:${Math.max(2, j.pct)}%"></b></div><small>${esc([`${j.pct}%`, j.left && j.left !== '00:00:00' ? `${j.left} left` : ''].filter(Boolean).join(' · '))}</small>`
+        : j.phase === 'sent' ? 'Sent to the download program…' : 'Downloading';
+      const dlCls = done ? 'ok' : ['downloading', 'importing', 'sent'].includes(j.phase) ? 'now' : j.phase === 'problem' ? 'bad' : '';
+      const backTxt = done ? `Back in the library${j.newFile?.quality ? ` (${esc(j.newFile.quality)})` : ''}` : j.total > 1 ? `Back in the library by itself <small>(${j.got} of ${j.total} episodes so far)</small>` : 'Back in the library by itself';
+      const note = done ? 'Customers can watch it again. If Aurora still shows the old one, refresh the list.'
+        : gave ? `Aurora stopped following it after 3 days. ${app()} keeps looking by itself: see Content Manager → Activity and Wanted.`
+        : waiting ? `Nothing better was found yet. ${app()} keeps looking by itself and gets it as soon as one turns up. You can also pick a copy yourself.`
+        : "You can leave this page. It's also in Content Manager under Activity.";
+      show('job', `${head(done ? 'The new copy is in' : gave || waiting ? 'Still looking for a new copy' : 'A new copy is on its way', j.title)}
+        <div class="ff-stats">${stepper('ok', first)}
+        ${stepper(j.picked || j.found ? 'ok' : searching ? 'now' : waiting || gave ? 'wait' : '', found)}
+        ${stepper(dlCls, dl)}
+        ${stepper(done ? 'ok' : '', backTxt)}</div>
+        ${j.searchError ? `<p class="live-result bad">The search did not start: ${esc(j.searchError)}</p>` : ''}${j.error ? `<p class="ff-small">Could not check just now: ${esc(j.error)}</p>` : ''}
+        <p class="ff-text">${esc(note)}</p>
+        <div class="m-actions">${waiting || gave ? '<button class="btn btn-white" type="button" data-ff="pick">Pick a copy yourself</button>' : ''}<button class="btn ${waiting || gave ? 'btn-gray' : 'btn-white'}" type="button" data-ff="close2">Close</button></div>`, focus);
+      if (done) { rowCache.clear(); return; }
+      if (gave) return;
+      timer = setTimeout(async () => {
+        if (!alive() || view !== 'job') return;
+        try { const r = await guard('/arr/fix/job', { params: { id: j.id }, timeout: 45000 }); if (alive() && view === 'job') jobView(r.job, false); } catch (e) { if (alive() && view === 'job') { if (e.status === 404) return; timer = setTimeout(() => jobView(lastJob, false), 10000); } }
+      }, 5000);
+    }
+
+    back.addEventListener('click', async (e) => {
+      if (e.target === back || e.target.closest('[data-ff="close"]')) { if (!busy) close(); return; }
+      const b = e.target.closest('[data-ff]');
+      if (!b || busy || b.disabled) return;
+      const act = b.dataset.ff;
+      if (act === 'close2') return close();
+      if (act === 'back') return main();
+      if (act === 'back-pick') return pickView();
+      if (act === 'season') { season = Number(b.dataset.n); return load(); }
+      if (act === 'replace') return confirmReplace();
+      if (act === 'pick') return pickView();
+      if (act === 'delete') return confirmDelete();
+      if (act === 'rel') { chosen = releases[Number(b.dataset.i)]; if (chosen) confirmPick(); return; }
+      if (act === 'do-replace' || act === 'do-pick') {
+        const r = await run(b, act === 'do-replace' ? '/arr/fix/replace' : '/arr/fix/pick', act === 'do-pick' ? { guid: chosen.guid } : {});
+        if (r?.job && alive()) { rowCache.clear(); jobView(r.job, true); onChange?.(); }
+        return;
+      }
+      if (act === 'do-delete') {
+        const title = info.kind === 'movie' || info.kind === 'series';
+        const r = await run(b, '/arr/fix/delete', { what: title ? 'title' : 'files', noReAdd: !!$('[data-ff-noreadd]', box)?.checked });
+        if (!r?.ok || !alive()) return;
+        close(); rowCache.clear();
+        toast(title ? `${info.title} was deleted from the library.` : info.files > 1 ? `${plural(info.files, 'file')} deleted.` : 'The file was deleted.', 4000);
+        if (title) onDeleted?.(); else onChange?.();
+      }
+    });
+    back.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches?.('[data-ff-pw]')) { e.preventDefault(); $('[data-ff^="do-"]', box)?.click(); } });
+    load();
+  }
+
   async function openDetails(id, { focusEpisode, seasonId, hint } = {}) {
     const token = ++modalToken;
     const modal = $('#modal'), content = $('#modal-content');
@@ -2506,6 +2718,7 @@
             ${dlSupported() && downloadsAllowed() && !isSeries && !kidsOn() ? '<button class="btn btn-gray" data-act="download">Download</button>' : ''}
             ${hasTrailer(item) ? `<button class="btn btn-gray" data-act="trailer">${ICONS.film} Trailer</button>` : ''}
             ${guardEnabled && !kidsOn() ? '<button class="btn btn-gray" data-act="subs">Subtitles</button>' : ''}
+            ${fixFileAllowed() ? '<button class="btn btn-gray" data-act="fixfile">Fix the file</button>' : ''}
             <button class="circle-btn" data-act="fav" title="Add to Favorites"></button>
             <button class="circle-btn" data-act="played" title="Mark as watched"></button>
           </div>
@@ -2583,6 +2796,8 @@
       renderSimilar(extra, item, token);
     }
     $('[data-act="trailer"]', content)?.addEventListener('click', () => playTrailer(item));
+    // Administrators: Fix the file (a movie's file, or a show's seasons; each episode has its own button in the list).
+    $('[data-act="fixfile"]', content)?.addEventListener('click', () => openFixFile(item, { onDeleted: () => { closeModal(); route(); }, onChange: () => $('[data-episodes]', content)?.__reload?.() }));
 
   }
 
@@ -2602,8 +2817,13 @@
           ? `<select>${seasons.map((s) => `<option value="${esc(s.Id)}"${s.Id === selected.Id ? ' selected' : ''}>${esc(s.Name)}</option>`).join('')}</select><div class="mv-seasons" role="group" aria-label="Season">${seasons.map((s) => `<button type="button" class="mv-sn${s.Id === selected.Id ? ' on' : ''}" data-season="${esc(s.Id)}">${esc(s.Name)}</button>`).join('')}</div>`
           : `<span style="color:var(--muted)">${esc(selected.Name)}</span>`}
       </div>
-      <div data-episodes></div>`;
+      <div data-episodes></div>
+      ${fixFileAllowed() ? '<div class="ff-season-row hidden" data-fix-season-row><button class="btn btn-gray" type="button" data-fix-season>Fix the whole season</button></div>' : ''}`;
     const list = $('[data-episodes]', container);
+    $('[data-fix-season]', container)?.addEventListener('click', () => {
+      const sn = seasons.find((x) => x.Id === shownSeason);
+      if (sn && Number.isInteger(sn.IndexNumber)) openFixFile(series, { season: sn.IndexNumber, onChange: () => list.__reload() });
+    });
 
     let shownSeason = selected.Id, shownEps = [];
     const seasonBtn = $('[data-season-watched]', container);
@@ -2634,6 +2854,7 @@
         if (token !== modalToken) return;
         shownEps = eps;
         paintSeasonBtn();
+        $('[data-fix-season-row]', container)?.classList.toggle('hidden', !eps.length);
         list.innerHTML = '';
         if (!eps.length) list.innerHTML = '<p class="empty-msg">No episodes.</p>';
         for (const ep of eps) {
@@ -2653,8 +2874,10 @@
             <div class="ep-text">
               <div class="ep-head"><span>${esc(ep.Name)}</span><span class="dur">${formatRuntime(ep.RunTimeTicks)}</span></div>
               <p>${esc(ep.Overview || '')}</p>
-            </div>`;
+            </div>
+            ${fixFileAllowed() ? `<button class="ep-fix" type="button" title="Fix the file" aria-label="Fix the file of ${esc(ep.Name)}">&#8943;</button>` : ''}`;
           row.addEventListener('click', () => playItem(ep));
+          $('.ep-fix', row)?.addEventListener('click', (e) => { e.stopPropagation(); openFixFile(ep, { onChange: () => list.__reload() }); });
           list.appendChild(row);
         }
         // With a remote, focus is on the Play button; keep it on screen instead of jumping to the episode.
@@ -16405,6 +16628,7 @@
   function activeLayer() {
     if (ownKbOpen()) return $('#own-kb');
     if ($('#subs-find')) return $('#subs-find');
+    if ($('#fix-file')) return $('#fix-file');
     if (isPlayerOpen()) {
       if (stillWatchingVisible()) return $('#still-watching');
       return tracksOpen() ? $('#tracks-panel') : $('#player');
@@ -16935,6 +17159,7 @@
     if ($('#page .tm-guide')?.__closeSearch?.()) return true;
     if (adminMenuOpen()) { setAdminMenu(false); focusEl($('[data-admin-menu]')); return true; }
     if ($('#subs-find')) { $('#subs-find').remove(); return true; }
+    if ($('#fix-file')) { $('#fix-file').__back(); return true; }
     if ($('#radio-full')) { closeRadioSheet(); return true; } // the radio player closes on Back (the radio carries on)
     if ($('.res-news')) return true; // the What's new pop-up closes itself on Back
     if (window.__resTourEnd) { window.__resTourEnd(); return true; } // the reseller panel tour closes on Back

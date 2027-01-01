@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.100.1';
+const VERSION = '1.101.0';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -490,6 +490,316 @@ async function arrTest(app, url, key) {
   return { ok: true, version: String(st.j.version), folders, profiles: Array.isArray(qp.j) ? qp.j.length : 0,
     text: `It works. ${ARR_NAME[app]} ${st.j.version} answered: ${folders.length ? folders.join(', ') : 'no root folder yet'}, ${Array.isArray(qp.j) ? qp.j.length : 0} quality profiles.` };
 }
+
+// ---------- Fix the file (guard 1.101.0) ----------
+// In the Aurora app, an administrator can fix a movie or an episode that has the wrong or a bad file from its own page ("Fix the file"),
+// through the same Radarr and Sonarr connection as Content Manager. Replace deletes the file, blocks the release it came from (Radarr or
+// Sonarr mark it as failed, so it is never picked again) and searches for a better copy at once. Pick a copy grabs the copy the
+// administrator chose from the list, then deletes and blocks the old one. Delete removes the movie or show with its files, or an
+// episode's or a season's files. These ask for the administrator's password first, like deleting in Content Manager, and each one is
+// written to the Audit log. Emby is told about the old file at once (so nobody is offered a file that is gone), and the Guard watches the
+// new copy until it is in, then tells Emby about it and leaves a note in the administrator's bell.
+const FIX_WATCH_MS = 3 * 86400000;
+const fixPid = (it, k) => { for (const [n, v] of Object.entries(it?.ProviderIds || {})) if (n.toLowerCase() === k && v) return String(v); return ''; };
+const fixNorm = (s) => String(s || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '');
+const fixBase = (p) => String(p || '').split(/[\\/]/).pop();
+const fixList = (j) => (Array.isArray(j) ? j : j && Array.isArray(j.records) ? j.records : []);
+const arrPeekConfirmed = (token) => (arrConfirmed.get(tokenKey(token)) || 0) > Date.now(); // without keeping it open longer
+// One call to Radarr or Sonarr whose answer the Guard reads itself (Content Manager's calls are passed straight through instead).
+async function arrJson(app, method, sub, { body, timeoutMs = 30000 } = {}) {
+  if (!arrBase(app)) throw httpErr(409, `${ARR_NAME[app]} is not connected yet. Connect it in Content Manager, Settings.`);
+  const r = await plainRequest(`${arrBase(app)}/api/v3/${sub}`, { method, headers: { 'X-Api-Key': arrCfg[app].key }, body, timeoutMs });
+  if (!r.status) throw httpErr(502, `Could not reach ${ARR_NAME[app]}: ${arrScrub(r.error)}. Check that it is running on the server PC.`);
+  if (r.status === 401) throw httpErr(502, `${ARR_NAME[app]} refused the API key. Paste it again in Content Manager, Settings.`);
+  let j = null;
+  try { j = r.text ? JSON.parse(r.text) : null; } catch { j = null; }
+  if (r.status >= 400) {
+    const said = Array.isArray(j) ? j.map((x) => x && x.errorMessage).filter(Boolean).join(' ') : j && (j.message || j.errorMessage || j.description);
+    const e = httpErr(r.status === 404 ? 404 : 502, `${ARR_NAME[app]} said: ${arrScrub(said || `status ${r.status}`)}`);
+    e.arrStatus = r.status;
+    throw e;
+  }
+  return j;
+}
+// What the sheet shows about one file.
+const fixFile = (f) => (f ? {
+  id: f.id, name: fixBase(f.relativePath || f.path), quality: f.quality?.quality?.name || '', size: Number(f.size) || 0, added: Date.parse(f.dateAdded) || 0,
+  video: [f.mediaInfo?.resolution, f.mediaInfo?.videoCodec].filter(Boolean).join(' '),
+  audio: [f.mediaInfo?.audioCodec, f.mediaInfo?.audioChannels ? `${f.mediaInfo.audioChannels} ch` : '', f.mediaInfo?.audioLanguages].filter(Boolean).join(' · '),
+  group: f.releaseGroup || '',
+} : null);
+const fixCode = (e) => `S${String(e.seasonNumber).padStart(2, '0')}E${String(e.episodeNumber).padStart(2, '0')}`;
+// Which movie, or which show, season or episodes, an Aurora title is in Radarr or Sonarr: by its TMDB or TVDB number first, then by its
+// IMDb number, its file or folder name, and its title and year.
+async function fixResolve(itemId, seasonIn) {
+  if (!/^[\w-]{1,64}$/.test(String(itemId || ''))) throw httpErr(400, 'Say which title.');
+  const getItem = async (id) => (await emby('GET', '/Items', { query: { Ids: id, Fields: 'ProviderIds,Path,ProductionYear', Limit: 1 } }))?.Items?.[0] || null;
+  let it;
+  try { it = await getItem(itemId); } catch (e) { throw httpErr(502, `Could not ask Emby about it: ${e.message}`); }
+  if (!it) throw httpErr(404, 'That title is not on the server any more.');
+  if (it.Type === 'Movie') {
+    const app = 'radarr';
+    if (!arrBase(app)) return { app, kind: 'movie', title: it.Name, notConnected: true };
+    const tmdb = fixPid(it, 'tmdb'), imdb = fixPid(it, 'imdb'), fname = fixBase(it.Path).toLowerCase();
+    let list = [];
+    if (/^\d{1,9}$/.test(tmdb)) list = fixList(await arrJson(app, 'GET', `movie?tmdbId=${tmdb}`));
+    let m = list.find((x) => String(x.tmdbId) === tmdb) || null;
+    if (!m) {
+      if (list.length < 2) list = fixList(await arrJson(app, 'GET', 'movie', { timeoutMs: 60000 })); // an older Radarr answers with every movie already
+      m = list.find((x) => imdb && x.imdbId === imdb) || list.find((x) => fname && x.movieFile && fixBase(x.movieFile.relativePath || x.movieFile.path).toLowerCase() === fname)
+        || list.find((x) => fixNorm(x.title) === fixNorm(it.Name) && (!it.ProductionYear || !x.year || Math.abs(x.year - it.ProductionYear) <= 1)) || null;
+    }
+    if (!m) return { app, kind: 'movie', title: it.Name, notIn: true };
+    const files = fixList(await arrJson(app, 'GET', `moviefile?movieId=${m.id}`));
+    return { app, kind: 'movie', it, arr: m, title: `${m.title}${m.year ? ` (${m.year})` : ''}`, files, episodes: [], season: null };
+  }
+  if (!['Episode', 'Season', 'Series'].includes(it.Type)) throw httpErr(400, 'Only movies and TV shows can be fixed here.');
+  const app = 'sonarr';
+  const show = it.Type === 'Series' ? it : await getItem(it.SeriesId).catch(() => null);
+  if (!show) throw httpErr(404, 'Could not find the show this belongs to.');
+  const kind = it.Type === 'Episode' ? 'episode' : it.Type === 'Season' || seasonIn != null ? 'season' : 'series';
+  if (!arrBase(app)) return { app, kind, title: show.Name, notConnected: true };
+  const tvdb = fixPid(show, 'tvdb'), imdb = fixPid(show, 'imdb'), folder = fixBase(show.Path).toLowerCase();
+  let list = [];
+  if (/^\d{1,9}$/.test(tvdb)) list = fixList(await arrJson(app, 'GET', `series?tvdbId=${tvdb}`));
+  let s = list.find((x) => String(x.tvdbId) === tvdb) || null;
+  if (!s) {
+    if (list.length < 2) list = fixList(await arrJson(app, 'GET', 'series', { timeoutMs: 60000 }));
+    s = list.find((x) => imdb && x.imdbId === imdb) || list.find((x) => folder && fixBase(x.path).toLowerCase() === folder)
+      || list.find((x) => fixNorm(x.title) === fixNorm(show.Name) && (!show.ProductionYear || !x.year || Math.abs(x.year - show.ProductionYear) <= 1)) || null;
+  }
+  if (!s) return { app, kind, title: show.Name, notIn: true };
+  const season = it.Type === 'Episode' ? it.ParentIndexNumber : it.Type === 'Season' ? it.IndexNumber : seasonIn;
+  if (kind !== 'series' && !Number.isInteger(season)) throw httpErr(400, 'Could not tell which season this is.');
+  const [eps, allFiles] = await Promise.all([arrJson(app, 'GET', `episode?seriesId=${s.id}${kind === 'series' ? '' : `&seasonNumber=${season}`}`), arrJson(app, 'GET', `episodefile?seriesId=${s.id}`)]);
+  let episodes = fixList(eps).filter((e) => kind === 'series' || e.seasonNumber === season);
+  if (kind === 'episode') {
+    const a = it.IndexNumber, b = it.IndexNumberEnd || it.IndexNumber;
+    episodes = episodes.filter((e) => e.episodeNumber >= a && e.episodeNumber <= b);
+    if (!episodes.length) return { app, kind, title: `${s.title} ${season != null && a != null ? fixCode({ seasonNumber: season, episodeNumber: a }) : ''}`.trim(), notIn: true, episodeMissing: true };
+  }
+  const fileIds = new Set(episodes.map((e) => e.episodeFileId).filter((x) => x > 0));
+  const files = fixList(allFiles).filter((f) => fileIds.has(f.id));
+  const last = episodes[episodes.length - 1];
+  const title = kind === 'episode' ? `${s.title} ${fixCode(episodes[0])}${episodes.length > 1 ? `-E${String(last.episodeNumber).padStart(2, '0')}` : ''}`
+    : kind === 'season' ? `${s.title}, ${season === 0 ? 'Specials' : `Season ${season}`}` : s.title;
+  return { app, kind, it, arr: s, title, files, episodes, season: kind === 'series' ? null : season };
+}
+const fixJobs = () => (store.fixJobs = (store.fixJobs || []).filter((j) => Date.now() - j.at < 7 * 86400000));
+function fixJobFor(r) {
+  const ids = new Set(r.episodes.map((e) => e.id));
+  return fixJobs().find((j) => j.app === r.app && j.arrId === r.arr.id && (r.app === 'radarr' || j.episodeIds.some((x) => ids.has(x))) && (!j.done || Date.now() - j.done < 3600000)) || null;
+}
+// What the Fix the file sheet is told about a title.
+function fixView(r) {
+  if (r.notConnected) return { app: r.app, kind: r.kind, title: r.title, connected: false };
+  if (r.notIn) return { app: r.app, kind: r.kind, title: r.title, connected: true, notIn: true, episodeMissing: !!r.episodeMissing };
+  const size = r.files.reduce((n, f) => n + (Number(f.size) || 0), 0);
+  const out = { app: r.app, kind: r.kind, title: r.title, connected: true, arrId: r.arr.id, season: r.season, file: fixFile(r.files[0]), files: r.files.length, size,
+    qualities: [...new Set(r.files.map((f) => f.quality?.quality?.name).filter(Boolean))].slice(0, 4), episodes: r.episodes.length, job: null };
+  if (r.kind === 'series') {
+    const by = new Map();
+    for (const e of r.episodes) { const x = by.get(e.seasonNumber) || { n: e.seasonNumber, episodes: 0, files: 0 }; x.episodes++; if (e.episodeFileId > 0) x.files++; by.set(e.seasonNumber, x); }
+    out.seasons = [...by.values()].sort((a, b) => (a.n === 0) - (b.n === 0) || a.n - b.n).slice(0, 60);
+  }
+  const j = fixJobFor(r);
+  if (j) out.job = fixJobView(j);
+  return out;
+}
+// The releases the files came from, found in the history by the file's name or by when it was brought in, so they can be marked as failed.
+async function fixBlockList(r) {
+  const h = fixList(await arrJson(r.app, 'GET', r.app === 'radarr' ? `history/movie?movieId=${r.arr.id}` : `history/series?seriesId=${r.arr.id}${r.season != null ? `&seasonNumber=${r.season}` : ''}`).catch(() => []));
+  const out = new Map();
+  for (const f of r.files) {
+    const name = fixBase(f.relativePath || f.path).toLowerCase(), orig = fixBase(f.originalFilePath).toLowerCase(), scene = fixNorm(f.sceneName), added = Date.parse(f.dateAdded) || 0;
+    const epIds = r.app === 'sonarr' ? new Set(r.episodes.filter((e) => e.episodeFileId === f.id).map((e) => e.id)) : null;
+    const imports = h.filter((x) => x.eventType === 'downloadFolderImported' && x.downloadId && (!epIds || epIds.has(x.episodeId))).sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
+    const hit = imports.find((x) => { const d = x.data || {}; return (name && fixBase(d.importedPath).toLowerCase() === name) || (orig && fixBase(d.droppedPath).toLowerCase() === orig) || (scene && fixNorm(x.sourceTitle) === scene); })
+      || imports.find((x) => added && Math.abs((Date.parse(x.date) || 0) - added) < 15 * 60000);
+    if (!hit || out.has(hit.downloadId)) continue;
+    const grabs = h.filter((x) => x.eventType === 'grabbed' && x.downloadId === hit.downloadId), grab = grabs.find((x) => !epIds || epIds.has(x.episodeId)) || grabs[0];
+    out.set(hit.downloadId, { id: (grab || hit).id, title: String(hit.sourceTitle || grab?.sourceTitle || '').slice(0, 160) });
+  }
+  return [...out.values()];
+}
+// Marking a release as failed puts it on the blocklist, so Radarr and Sonarr never pick it again.
+async function fixMarkFailed(app, id) {
+  try { await arrJson(app, 'POST', `history/failed/${id}`); return true; } catch (e) {
+    if (e.arrStatus !== 404 && e.arrStatus !== 405) return false;
+    try { await arrJson(app, 'POST', 'history/failed', { body: { id } }); return true; } catch { return false; } // an older version takes the number in the body
+  }
+}
+async function fixRemoveFiles(r) {
+  const gone = [], failed = [];
+  for (const f of r.files) {
+    try { await arrJson(r.app, 'DELETE', `${r.app === 'radarr' ? 'moviefile' : 'episodefile'}/${f.id}`); gone.push(f); } catch (e) { failed.push(e.message); }
+  }
+  return { gone, failed };
+}
+// Deleting a file can unmonitor it ("Unmonitor deleted movies/episodes"), and then the new copy would never come by itself.
+async function fixMonitor(r, on, episodeIds) {
+  if (r.app === 'radarr') {
+    const m = await arrJson('radarr', 'GET', `movie/${r.arr.id}`);
+    if (m && !!m.monitored !== on) await arrJson('radarr', 'PUT', `movie/${r.arr.id}`, { body: { ...m, monitored: on } });
+  } else if (episodeIds.length) await arrJson('sonarr', 'PUT', 'episode/monitor', { body: { episodeIds, monitored: on } });
+}
+// Emby is told about a file or folder that changed, the way Radarr's and Sonarr's own Emby connection does it.
+function fixTellEmby(paths, type) {
+  const ups = [...new Set(paths.filter(Boolean).map(String))].slice(0, 40).map((p) => ({ Path: p, UpdateType: type }));
+  if (ups.length) emby('POST', '/Library/Media/Updated', { body: { Updates: ups } }).catch((e) => log('Fix the file: could not tell Emby about', ups[0].Path, '-', e.message));
+}
+const fixReplaced = (r) => r.episodes.filter((e) => r.kind === 'episode' || e.episodeFileId > 0).map((e) => e.id);
+function fixNewJob(r, by, userId, extra) {
+  const j = { id: crypto.randomBytes(5).toString('hex'), at: Date.now(), by, userId, app: r.app, kind: r.kind, title: r.title, arrId: r.arr.id, season: r.season,
+    episodeIds: r.app === 'sonarr' ? fixReplaced(r) : [], oldFiles: r.files.map((f) => f.id), ...extra };
+  store.fixJobs = [j, ...fixJobs()].slice(0, 60);
+  saveStore();
+  return j;
+}
+const fixCount = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+async function fixReplace(r, by, userId) {
+  const blocks = r.files.length ? await fixBlockList(r) : [];
+  const { gone, failed } = await fixRemoveFiles(r);
+  if (r.files.length && !gone.length) throw httpErr(502, `The file could not be deleted. ${failed[0] || ''}`.trim());
+  let blocked = 0;
+  for (const b of blocks) if (await fixMarkFailed(r.app, b.id)) blocked++;
+  await fixMonitor(r, true, fixReplaced(r)).catch((e) => log('Fix the file: could not monitor', r.title, '-', e.message));
+  const cmd = r.app === 'radarr' ? { name: 'MoviesSearch', movieIds: [r.arr.id] } : r.kind === 'season' ? { name: 'SeasonSearch', seriesId: r.arr.id, seasonNumber: r.season } : { name: 'EpisodeSearch', episodeIds: r.episodes.map((e) => e.id) };
+  let commandId = 0, searchError = '';
+  try { commandId = Number((await arrJson(r.app, 'POST', 'command', { body: cmd }))?.id) || 0; } catch (e) { searchError = e.message; }
+  fixTellEmby(gone.map((f) => f.path), 'Deleted');
+  const j = fixNewJob(r, by, userId, { how: 'replace', commandId, cmdDone: !commandId, searchError, blocked, blockWanted: blocks.length, removed: gone.length, failedDeletes: failed.length });
+  arrNote(by, r.app, `Fix the file, replaced ${r.title}: ${gone.length ? `${fixCount(gone.length, 'file')} deleted, ${blocked ? 'the old copy blocked' : 'the old copy not blocked (no record of it)'}` : 'no file there'}, searching`);
+  return j;
+}
+async function fixPick(r, rel, by, userId) {
+  const blocks = r.files.length ? await fixBlockList(r) : [];
+  await arrJson(r.app, 'POST', 'release', { body: rel, timeoutMs: 60000 }); // the chosen copy first: if it can't be had, nothing is deleted
+  const { gone, failed } = await fixRemoveFiles(r);
+  let blocked = 0;
+  for (const b of blocks) if (await fixMarkFailed(r.app, b.id)) blocked++;
+  await fixMonitor(r, true, fixReplaced(r)).catch((e) => log('Fix the file: could not monitor', r.title, '-', e.message));
+  fixTellEmby(gone.map((f) => f.path), 'Deleted');
+  const picked = { title: String(rel.title || '').slice(0, 200), quality: rel.quality?.quality?.name || '', size: Number(rel.size) || 0 };
+  const j = fixNewJob(r, by, userId, { how: 'pick', picked, cmdDone: true, blocked, blockWanted: blocks.length, removed: gone.length, failedDeletes: failed.length });
+  arrNote(by, r.app, `Fix the file, picked ${picked.quality || 'a copy'} for ${r.title}${gone.length ? ` (${fixCount(gone.length, 'old file')} deleted${blocked ? ' and blocked' : ''})` : ''}`);
+  return j;
+}
+async function fixDelete(r, what, noReAdd, by) {
+  if (what === 'title') {
+    if (r.app === 'radarr') await arrJson('radarr', 'DELETE', `movie/${r.arr.id}?deleteFiles=true&addImportExclusion=${!!noReAdd}`, { timeoutMs: 120000 });
+    else await arrJson('sonarr', 'DELETE', `series/${r.arr.id}?deleteFiles=true&addImportListExclusion=${!!noReAdd}`, { timeoutMs: 120000 });
+    fixTellEmby([r.arr.path], 'Deleted');
+    arrNote(by, r.app, `Fix the file, deleted ${r.title} with its files${noReAdd ? ' (not to be added back by itself)' : ''}`);
+    return { ok: true, removed: 'title' };
+  }
+  if (!r.files.length) throw httpErr(409, 'There is no file to delete.');
+  const { gone, failed } = await fixRemoveFiles(r);
+  if (!gone.length) throw httpErr(502, `The file could not be deleted. ${failed[0] || ''}`.trim());
+  if (noReAdd) await fixMonitor(r, false, r.episodes.map((e) => e.id)).catch((e) => log('Fix the file: could not unmonitor', r.title, '-', e.message));
+  fixTellEmby(gone.map((f) => f.path), 'Deleted');
+  arrNote(by, r.app, `Fix the file, deleted ${fixCount(gone.length, 'file')} of ${r.title}${noReAdd ? ' (not to be fetched again by itself)' : ''}`);
+  return { ok: true, removed: gone.length, failed: failed.length };
+}
+// The copies the administrator can pick from. The full answers stay here for half an hour, because grabbing one sends it back as it came.
+const fixReleaseCache = new Map();
+const fixRelKey = (r) => `${r.app}:${r.arr.id}:${r.kind}:${r.season}:${r.episodes.map((e) => e.id).join(',')}`;
+async function fixReleases(r) {
+  const q = r.app === 'radarr' ? `release?movieId=${r.arr.id}` : r.kind === 'season' ? `release?seriesId=${r.arr.id}&seasonNumber=${r.season}` : `release?episodeId=${r.episodes[0].id}`;
+  const list = fixList(await arrJson(r.app, 'GET', q, { timeoutMs: 180000 }));
+  fixReleaseCache.set(fixRelKey(r), { at: Date.now(), list });
+  if (fixReleaseCache.size > 30) fixReleaseCache.delete(fixReleaseCache.keys().next().value);
+  const mine = new Set(r.files.map((f) => fixNorm(f.sceneName)).filter(Boolean));
+  const noise = /existing file|upgrade|cutoff/i; // the file there now is deleted first, so these don't count
+  return list.slice(0, 80).map((x) => {
+    const why = (x.rejections || []).map((t) => String(t && t.reason ? t.reason : t)).filter((t) => t && !noise.test(t)).slice(0, 3);
+    return { guid: String(x.guid || ''), title: String(x.title || '').slice(0, 200), quality: x.quality?.quality?.name || '', size: Number(x.size) || 0, age: x.age ?? null, ageHours: x.ageHours ?? null,
+      torrent: x.protocol === 'torrent', seeders: x.seeders ?? null, indexer: String(x.indexer || ''), languages: (x.languages || []).map((l) => l && l.name).filter(Boolean).slice(0, 3),
+      fullSeason: !!x.fullSeason, why, allowed: x.downloadAllowed !== false, current: mine.has(fixNorm(x.title)) };
+  }).sort((a, b) => (a.why.length > 0) - (b.why.length > 0));
+}
+const fixJobView = (j) => ({ id: j.id, title: j.title, kind: j.kind, app: j.app, how: j.how, at: j.at, by: j.by, removed: j.removed || 0, blocked: j.blocked || 0, blockWanted: j.blockWanted || 0,
+  picked: j.picked || null, found: j.found || null, pct: j.pct || 0, left: j.left || '', phase: j.done ? 'done' : j.gaveUp ? 'gaveUp' : j.phase || (j.how === 'pick' ? 'sent' : 'searching'),
+  message: j.message || '', got: j.got || 0, total: j.total || 0, done: j.done || 0, newFile: j.newFile || null, searchError: j.searchError || '', error: j.error || '' });
+// Where a replacement has got to: searching, found, downloading, being copied in, or in. Read from Radarr or Sonarr each time it is asked
+// (at most every few seconds), and every minute by the Guard until the new copy is in.
+async function fixStatus(j, force) {
+  if (j.done || j.gaveUp || !arrBase(j.app)) return fixJobView(j);
+  if (!force && j.checked && Date.now() - j.checked < 4000) return fixJobView(j);
+  j.checked = Date.now();
+  const app = j.app, when = (x) => Date.parse(x.date) || 0;
+  try {
+    const [have, q, h] = await Promise.all([
+      arrJson(app, 'GET', app === 'radarr' ? `moviefile?movieId=${j.arrId}` : `episode?seriesId=${j.arrId}&seasonNumber=${j.season}`),
+      arrJson(app, 'GET', app === 'radarr' ? `queue/details?movieId=${j.arrId}` : `queue/details?seriesId=${j.arrId}`).catch(() => []),
+      arrJson(app, 'GET', app === 'radarr' ? `history/movie?movieId=${j.arrId}` : `history/series?seriesId=${j.arrId}&seasonNumber=${j.season}`).catch(() => []),
+    ]);
+    let newIds = [], total = 1;
+    if (app === 'radarr') newIds = fixList(have).filter((f) => !j.oldFiles.includes(f.id)).map((f) => f.id);
+    else {
+      const mine = fixList(have).filter((e) => j.episodeIds.includes(e.id));
+      total = mine.length || j.episodeIds.length;
+      newIds = [...new Set(mine.filter((e) => e.episodeFileId > 0 && !j.oldFiles.includes(e.episodeFileId)).map((e) => e.episodeFileId))];
+      j.got = mine.filter((e) => e.episodeFileId > 0 && !j.oldFiles.includes(e.episodeFileId)).length;
+    }
+    j.total = total;
+    const grabs = fixList(h).filter((x) => x.eventType === 'grabbed' && when(x) >= j.at - 60000 && (app === 'radarr' || j.episodeIds.includes(x.episodeId))).sort((a, b) => when(b) - when(a));
+    if (grabs[0]) j.found = { ...(j.found || {}), title: String(grabs[0].sourceTitle || '').slice(0, 200), quality: grabs[0].quality?.quality?.name || '' };
+    const items = fixList(q).filter((x) => (app === 'radarr' ? x.movieId === j.arrId : j.episodeIds.includes(x.episodeId)));
+    j.message = '';
+    if (newIds.length && (app === 'radarr' || j.got >= total)) {
+      j.done = Date.now();
+      let nf = null;
+      try { nf = app === 'radarr' ? fixList(have).find((f) => f.id === newIds[0]) : await arrJson(app, 'GET', `episodefile/${newIds[0]}`); } catch { nf = null; }
+      j.newFile = fixFile(nf);
+      if (app === 'sonarr' && newIds.length > 1) {
+        const all = fixList(await arrJson(app, 'GET', `episodefile?seriesId=${j.arrId}`).catch(() => []));
+        fixTellEmby(all.filter((f) => newIds.includes(f.id)).map((f) => f.path), 'Created');
+      } else if (nf) fixTellEmby([nf.path], 'Created');
+      if (j.userId) {
+        const id = `fix:${j.id}`, now = Date.now();
+        const note = { level: 'info', title: `${j.title} is back`, text: `It has a new file${j.newFile?.quality ? ` (${j.newFile.quality})` : ''}. Customers can watch it again.` };
+        store.reportNotes = [{ id, userId: j.userId, at: now, ...note }, ...(store.reportNotes || []).filter((n) => n.id !== id && now - n.at < 14 * 86400000)].slice(0, 400);
+      }
+      saveStore();
+    } else if (items.length) {
+      const byDl = new Map();
+      for (const x of items) byDl.set(x.downloadId || x.id, x);
+      const dl = [...byDl.values()], x0 = dl[0];
+      const size = dl.reduce((n, x) => n + (Number(x.size) || 0), 0), left = dl.reduce((n, x) => n + (Number(x.sizeleft) || 0), 0);
+      j.found = { title: String(j.found?.title || x0.title || '').slice(0, 200), quality: j.found?.quality || x0.quality?.quality?.name || '', size };
+      j.pct = size ? Math.max(0, Math.min(100, Math.round(((size - left) / size) * 100))) : 0;
+      j.left = String(x0.timeleft || '').slice(0, 20);
+      const state = String(x0.trackedDownloadState || '').toLowerCase(), health = String(x0.trackedDownloadStatus || '').toLowerCase();
+      const said = [...new Set([].concat(...(x0.statusMessages || []).map((m) => m.messages || [m.title])).concat(x0.errorMessage || []).map(String).filter(Boolean))].join(' ').slice(0, 300);
+      if (health === 'warning' || health === 'error' || /blocked|failed/.test(state)) { j.phase = 'problem'; j.message = said || `${ARR_NAME[app]} shows a problem with this download. Open Content Manager, Activity to see it.`; }
+      else j.phase = /import/.test(state) || String(x0.status || '').toLowerCase() === 'completed' ? 'importing' : 'downloading';
+    } else if (j.found || j.how === 'pick') j.phase = 'sent'; // sent to the download program, not in its list yet
+    else {
+      if (!j.cmdDone) {
+        const c = await arrJson(app, 'GET', `command/${j.commandId}`).catch(() => null);
+        if (!c || /completed|failed|aborted|cancelled|orphaned/i.test(String(c.status || ''))) j.cmdDone = Date.now();
+      }
+      j.phase = j.cmdDone && Date.now() - j.cmdDone > 20000 ? 'waiting' : 'searching'; // a grab shows up a few seconds after the search ends
+    }
+    j.error = '';
+  } catch (e) { j.error = e.message; }
+  return fixJobView(j);
+}
+let fixBusy = false;
+async function fixTick() {
+  if (fixBusy) return;
+  fixBusy = true;
+  try {
+    for (const j of fixJobs()) {
+      if (j.done || j.gaveUp) continue;
+      if (Date.now() - j.at > FIX_WATCH_MS) { j.gaveUp = Date.now(); saveStore(); continue; }
+      if (j.checked && Date.now() - j.checked < 50000) continue;
+      await fixStatus(j, true);
+    }
+  } finally { fixBusy = false; }
+}
+setInterval(() => fixTick().catch(() => {}), 60000).unref?.();
 
 const DEFAULT_REPORT_BODY = '{"channel":"{{channel}}","channelId":"{{channelId}}","reason":"{{reason}}","note":"{{note}}","device":"{{device}}","time":"{{time}}"}';
 const publicProvider = () => ({
@@ -7212,6 +7522,58 @@ async function handle(req, res) {
     arrConfirmed.set(tokenKey(token), Date.now() + ARR_CONFIRM_MS);
     if (arrConfirmed.size > 500) arrConfirmed.delete(arrConfirmed.keys().next().value);
     return send(res, 200, { ok: true, minutes: ARR_CONFIRM_MS / 60000 });
+  }
+  // Fix the file (guard 1.101.0): the button on a movie's or a show's page in the Aurora app, for administrators (moderators were refused
+  // above). Replacing, picking a copy and deleting ask for the administrator's password first, like deleting in Content Manager.
+  if (url.pathname.startsWith('/arr/fix/')) {
+    const seasonOf = (v) => (v == null || v === '' ? null : Number(v));
+    const badSeason = (s) => s != null && !(Number.isInteger(s) && s >= 0 && s <= 300);
+    try {
+      if (url.pathname === '/arr/fix/info' && req.method === 'GET') {
+        const season = seasonOf(url.searchParams.get('season'));
+        if (badSeason(season)) return send(res, 400, { error: 'That season is not valid.' });
+        const r = await fixResolve(url.searchParams.get('item'), season);
+        return send(res, 200, { ...fixView(r), confirmed: arrPeekConfirmed(token), version: VERSION });
+      }
+      if (url.pathname === '/arr/fix/job' && req.method === 'GET') {
+        const j = fixJobs().find((x) => x.id === url.searchParams.get('id'));
+        if (!j) return send(res, 404, { error: 'That replacement is not being followed any more. Radarr and Sonarr still have it: see Content Manager, Activity.' });
+        return send(res, 200, { job: await fixStatus(j, false) });
+      }
+      if (url.pathname === '/arr/fix/releases' && req.method === 'GET') {
+        const season = seasonOf(url.searchParams.get('season'));
+        if (badSeason(season)) return send(res, 400, { error: 'That season is not valid.' });
+        const r = await fixResolve(url.searchParams.get('item'), season);
+        if (r.notConnected || r.notIn || r.kind === 'series') return send(res, 409, { error: r.notConnected ? `${ARR_NAME[r.app]} is not connected yet.` : r.kind === 'series' ? 'Choose a season or an episode first.' : `${ARR_NAME[r.app]} doesn't have ${r.title}.` });
+        if (overLimit('arr-fix-search', auditBy || 'admin', 40, 3600000)) return send(res, 429, { error: 'Too many searches in an hour. Wait a while.' });
+        return send(res, 200, { releases: await fixReleases(r) });
+      }
+      if (req.method === 'POST' && ['/arr/fix/replace', '/arr/fix/pick', '/arr/fix/delete'].includes(url.pathname)) {
+        let body;
+        try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+        if (!arrIsConfirmed(token)) return arrNeedConfirm(res);
+        const season = seasonOf(body.season);
+        if (badSeason(season)) return send(res, 400, { error: 'That season is not valid.' });
+        if (overLimit('arr-fix', auditBy || 'admin', 60, 3600000)) return send(res, 429, { error: 'Too many changes in an hour. Wait a while.' });
+        const r = await fixResolve(body.item, season);
+        if (r.notConnected) return send(res, 409, { error: `${ARR_NAME[r.app]} is not connected yet. Connect it in Content Manager, Settings.` });
+        if (r.notIn) return send(res, 409, { error: `${ARR_NAME[r.app]} doesn't have ${r.title}, so its file can't be fixed here.` });
+        let me = null;
+        try { me = await emby('GET', '/Users/Me', { token }); } catch { me = null; }
+        if (url.pathname === '/arr/fix/delete') {
+          const what = body.what === 'title' ? 'title' : 'files';
+          if ((r.kind === 'movie' || r.kind === 'series') !== (what === 'title')) return send(res, 400, { error: 'That can’t be deleted from here.' });
+          return send(res, 200, await fixDelete(r, what, body.noReAdd !== false, auditBy));
+        }
+        if (r.kind === 'series') return send(res, 400, { error: 'Choose a season or an episode first.' });
+        if (url.pathname === '/arr/fix/replace') return send(res, 200, { ok: true, job: fixJobView(await fixReplace(r, auditBy, me?.Id || '')) });
+        const c = fixReleaseCache.get(fixRelKey(r));
+        const rel = c && Date.now() - c.at < 25 * 60000 ? c.list.find((x) => String(x.guid || '') === String(body.guid || '')) : null;
+        if (!rel) return send(res, 409, { error: 'That list is too old. Search again and choose a copy.' });
+        return send(res, 200, { ok: true, job: fixJobView(await fixPick(r, rel, auditBy, me?.Id || '')) });
+      }
+      return send(res, 404, { error: 'Not found' });
+    } catch (e) { return send(res, e.http || 502, { error: e.message }); }
   }
   if (url.pathname.startsWith('/arr/connect') && !arrIsConfirmed(token)) return arrNeedConfirm(res);
   if (url.pathname === '/arr/connect' && req.method === 'GET') return send(res, 200, { radarr: arrPublic('radarr'), sonarr: arrPublic('sonarr'), pinSet: !!store.resellerPin });

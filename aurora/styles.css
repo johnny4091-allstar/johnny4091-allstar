@@ -2428,6 +2428,57 @@ html.tv .rd-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } html.tv .
 .sf-item b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .sf-item small { color: var(--muted); }
 .kbd-nav .sf-item:focus, .kbd-nav .sf-x:focus { outline: 3px solid #fff; outline-offset: 2px; }
 
+/* ---------- Fix the file (administrators): replace, pick or delete a movie's or an episode's file. Bigger text than the other sheets. ---------- */
+.ff-card { width: min(600px, 100%); font-size: 1.05rem; }
+.ff-card h2 { font-size: 1.5rem; margin: 0 2.6rem .15rem 0; line-height: 1.2; }
+.ff-card .ff-sub { color: var(--muted); margin: 0 0 1rem; }
+.ff-text { margin: 0 0 1rem; line-height: 1.5; color: #dfe4f5; }
+.ff-small { font-size: .9rem; color: var(--muted); margin: .4rem 0 1rem; line-height: 1.45; }
+.ff-file { padding: .8rem 1rem; border-radius: 14px; background: var(--bg-3); color: #dfe4f5; margin: 0 0 1rem; line-height: 1.5; font-size: .95rem; overflow-wrap: anywhere; }
+.ff-file b { color: #fff; }
+.ff-opt, .ff-rel { display: block; width: 100%; text-align: left; margin: 0 0 .6rem; padding: .9rem 1.05rem; border-radius: 16px; border: 1px solid var(--line-2); background: var(--bg-4); color: #fff; font: inherit; cursor: pointer; }
+.ff-opt b { display: block; font-size: 1.1rem; }
+.ff-opt span, .ff-rel span { display: block; font-size: .92rem; color: var(--muted); margin-top: .15rem; line-height: 1.4; }
+.ff-opt.rec { border-color: rgba(42, 212, 208, .6); background: rgba(42, 212, 208, .08); }
+.ff-opt.del b { color: #ffb3bd; }
+.ff-opt:hover, .ff-rel:not([disabled]):hover { border-color: var(--accent); }
+.ff-rel b { display: block; font-size: .98rem; font-weight: 600; overflow-wrap: anywhere; }
+.ff-rel em { display: block; font-style: normal; font-size: .88rem; margin-top: .3rem; color: #86ece9; }
+.ff-rel em.warn { color: #ffd37a; }
+.ff-rel[disabled] { opacity: .7; cursor: default; }
+.ff-steps { margin: 0 0 1rem; padding-left: 1.4rem; line-height: 1.5; color: #dfe4f5; }
+.ff-steps li { margin-bottom: .35rem; }
+.ff-pw { display: block; margin: .2rem 0 0; }
+.ff-pw span { display: block; font-size: .9rem; color: var(--muted); margin-bottom: .35rem; }
+.ff-pw input { width: 100%; box-sizing: border-box; padding: .8rem .9rem; border-radius: 12px; background: var(--bg); border: 1px solid var(--line-2); color: #fff; font: inherit; }
+.ff-check { display: flex; gap: .7rem; align-items: flex-start; padding: .8rem .9rem; border-radius: 14px; background: var(--bg-4); margin: 0 0 1rem; line-height: 1.45; cursor: pointer; }
+.ff-check input { width: 22px; height: 22px; flex: none; margin: .1rem 0 0; accent-color: var(--accent); }
+.btn.ff-red { background: #8a1f33; color: #fff; }
+.btn.ff-red:hover { filter: brightness(1.15); }
+.ff-stats { margin: 0 0 .6rem; }
+.ff-stat { display: flex; gap: .8rem; align-items: flex-start; padding: .75rem 0; border-bottom: 1px solid var(--line); line-height: 1.45; }
+.ff-stat:last-child { border-bottom: 0; }
+.ff-stat i { flex: none; width: 14px; height: 14px; border-radius: 50%; background: #3a4677; margin-top: .3rem; }
+.ff-stat.ok i { background: var(--green); }
+.ff-stat.now i { background: var(--accent); box-shadow: 0 0 0 4px rgba(42, 212, 208, .2); }
+.ff-stat.bad i { background: #ff7a7a; }
+.ff-stat.wait i { background: #ffd37a; }
+.ff-stat > div { flex: 1; min-width: 0; }
+.ff-stat small { display: block; color: var(--muted); font-size: .88rem; }
+.ff-bar { height: 10px; border-radius: 10px; background: rgba(255, 255, 255, .14); overflow: hidden; margin: .45rem 0 .3rem; }
+.ff-bar b { display: block; height: 100%; background: var(--accent-grad); border-radius: 10px; transition: width .6s; }
+.ff-warn { color: #ffd37a; }
+.ff-card .m-actions { margin-top: .4rem; flex-wrap: wrap; }
+.kbd-nav .ff-opt:focus, .kbd-nav .ff-rel:focus, .kbd-nav .ff-check input:focus, .kbd-nav .ff-pw input:focus { outline: 3px solid #fff; outline-offset: 2px; }
+.ep-fix { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--bg-3); color: #fff; font: 700 1.2rem/1 var(--font); cursor: pointer; }
+.ep-fix:hover { border-color: var(--accent); }
+.kbd-nav .ep-fix:focus { outline: 3px solid #fff; outline-offset: 2px; }
+.ff-season-row { display: flex; justify-content: flex-end; margin-top: .8rem; }
+@media (max-width: 600px) {
+  .ff-back { place-items: end stretch; padding: 0; }
+  .ff-card { border-radius: 22px 22px 0 0; max-height: 92vh; padding-bottom: calc(1.2rem + env(safe-area-inset-bottom, 0px)); }
+}
+
 /* ---------- Admin, customers' app logs ---------- */
 .al-user { border: 1px solid var(--line); border-radius: 12px; margin: 0 0 .5rem; background: var(--bg-3); }
 .al-user > summary { cursor: pointer; padding: .7rem .9rem; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
