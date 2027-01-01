@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.101.0';
+const VERSION = '1.101.1';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -3047,7 +3047,7 @@ function acctFail(name) {
   if (acctFails.size > 5000) for (const [key, v] of acctFails) if (v.until < Date.now() && Date.now() - v.at > 3600000) acctFails.delete(key);
 }
 const lockMsg = (m) => `Too many wrong passwords. This account's website sign-in is locked for ${m} more minute${m === 1 ? '' : 's'}.`;
-async function embyLoginFor(req, ip) {
+async function embyLoginFor(req, ip, device) {
   if (tooManyFailures(ip)) return { status: 429, error: 'Too many failed attempts. Try again in a few minutes.' };
   let body;
   try { body = await readBody(req); } catch (e) { return { status: 400, error: e.message }; }
@@ -3056,7 +3056,7 @@ async function embyLoginFor(req, ip) {
   const locked = acctLockedMinutes(name);
   if (locked) return { status: 429, error: lockMsg(locked) };
   let r;
-  try { r = await emby('POST', '/Users/AuthenticateByName', { body: { Username: name, Pw: pw } }); } catch (e) {
+  try { r = await emby('POST', '/Users/AuthenticateByName', { body: { Username: name, Pw: pw }, ...(device ? { device } : {}) }); } catch (e) {
     if (e.status === 401 || e.status === 400 || e.status === 403 || e.status === 404) { noteFailure(ip); acctFail(name); return { status: 401, error: 'That username or password is not right.' }; }
     return { status: 502, error: `Can't reach Emby: ${e.message}` };
   }
@@ -3357,7 +3357,8 @@ async function healthView() {
   return { version: VERSION, uptime: Math.round(process.uptime()), level, watching, relayOpen: open, needsYou: needs, fixedWeek: week, warnings: checks.filter((c) => c.level === 'warn').length,
     checks, errors, events: h.events.slice(0, 60) };
 }
-function embyRequestRaw(method, apiPath, { token = cfg.apiKey, body, query } = {}) {
+// device: the DeviceId the guard's own key signs in as (1.101.1: the password check signs in as another device, see /arr/confirm).
+function embyRequestRaw(method, apiPath, { token = cfg.apiKey, body, query, device = 'aurora-guard' } = {}) {
   const url = new URL(cfg.embyUrl + apiPath);
   for (const [k, v] of Object.entries(query || {})) if (v !== undefined && v !== null) url.searchParams.set(k, v);
   const lib = url.protocol === 'https:' ? https : http;
@@ -3371,7 +3372,7 @@ function embyRequestRaw(method, apiPath, { token = cfg.apiKey, body, query } = {
         'X-Emby-Token': token,
         // Only the guard's own key carries the guard's identity. A customer's token is sent as it is: some Emby
         // versions refuse a token that arrives with another device's name on it ("Not signed in" for everyone).
-        ...(token === cfg.apiKey ? { 'X-Emby-Authorization': `Emby Client="Aurora Guard", Device="Emby server", DeviceId="aurora-guard", Version="${VERSION}"` } : {}),
+        ...(token === cfg.apiKey ? { 'X-Emby-Authorization': `Emby Client="Aurora Guard", Device="Emby server", DeviceId="${device}", Version="${VERSION}"` } : {}),
         ...(data ? { 'Content-Type': 'application/json', 'Content-Length': data.length } : {}),
       },
     }, (res) => {
@@ -7510,15 +7511,20 @@ async function handle(req, res) {
   }
   if (url.pathname === '/arr/log' && req.method === 'GET') return send(res, 200, { log: (store.arrLog || []).slice(0, 200) });
   // Confirm it is really this administrator: their own Emby username and password (wrong tries count toward the usual sign-in lock).
+  // 1.101.1: Content Manager's own sign-in is made by the Guard too, and Emby gives the same user on the same device the same session, so the
+  // check's sign-in was this page's session, and signing the check out signed the page out: "Use your own username and password" every time.
+  // Now the page is asked who it is first, the check signs in as a device of its own, and it never signs out the page's session.
   if (url.pathname === '/arr/confirm' && req.method === 'POST') {
-    const login = await embyLoginFor(req, ip);
+    let me = null;
+    try { me = await embyRequestRaw('GET', '/Users/Me', { token }); } catch { me = null; }
+    const login = await embyLoginFor(req, ip, 'aurora-guard-check');
     if (login.error) return send(res, login.status, { error: login.error });
     const u = login.r.User;
-    emby('POST', '/Sessions/Logout', { token: login.r.AccessToken }).catch(() => {}); // the check leaves no session behind
+    if (login.r.AccessToken && login.r.AccessToken !== token) emby('POST', '/Sessions/Logout', { token: login.r.AccessToken }).catch(() => {}); // the check leaves no session behind
     if (!u.Policy?.IsAdministrator) return send(res, 403, { error: 'That account is not an Aurora administrator.' });
-    let me = null;
-    try { me = await emby('GET', '/Users/Me', { token }); } catch { me = null; }
-    if (!me || me.Id !== u.Id) return send(res, 403, { error: `Use your own username and password${me && me.Name ? ` (you are signed in as ${me.Name})` : ''}.` });
+    if (!me) { try { me = await userByIdProvingOwnership(token, u.Id); } catch { me = null; } } // some Emby versions won't answer /Users/Me for some sign-ins
+    if (!me) { log('Password check: Emby could not say who this page is signed in as'); return send(res, 403, { error: 'Aurora couldn\'t tell which account this page is signed in with. Sign out of this page, sign in again, then try once more.' }); }
+    if (String(me.Id).toLowerCase() !== String(u.Id).toLowerCase()) return send(res, 403, { error: `Use your own username and password${me.Name ? ` (you are signed in as ${me.Name})` : ''}.` });
     arrConfirmed.set(tokenKey(token), Date.now() + ARR_CONFIRM_MS);
     if (arrConfirmed.size > 500) arrConfirmed.delete(arrConfirmed.keys().next().value);
     return send(res, 200, { ok: true, minutes: ARR_CONFIRM_MS / 60000 });
