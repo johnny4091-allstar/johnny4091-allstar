@@ -3566,3 +3566,6 @@ html.kids #osd-multi { display: none !important; }
 .ck-details summary { cursor: pointer; color: var(--accent, #2ad4d0); font-weight: 600; }
 .ck-details ol { margin: .4rem 0 0; padding-left: 1.2rem; }
 .ck-details li { margin-bottom: .35rem; }
+.ck-none { margin: .2rem 0 .8rem; padding: .7rem .9rem; border-radius: 12px; border: 1px dashed rgba(255, 255, 255, .22); color: var(--muted, #b3b3b3); font-size: .92rem; }
+.ck-none b { color: #fff; }
+.ck-test-send { margin-top: .6rem; }

@@ -13705,7 +13705,10 @@
         <h2>Latest reports${rep.tracking?.on ? ' <small>with the provider\'s answer</small>' : ''}</h2>
         ${rep.tracking?.on ? `<p class="muted">${Object.keys(rep.tracking.counts || {}).length ? 'Last 14 days: ' + esc(Object.entries(rep.tracking.counts).map(([k, n]) => `${n} ${k.toLowerCase()}`).join(' · ')) + '. ' : ''}${rep.tracking.error ? `<span class="pill bad">Could not read the statuses: ${esc(rep.tracking.error)}</span> ` : rep.tracking.checkedAt ? 'Checked ' + esc(timeAgo(rep.tracking.checkedAt)) + '. ' : ''}${rep.tracking.quietUntil ? `The Report Center refused the sign-in, so Aurora Guard leaves it alone until ${esc(new Date(rep.tracking.quietUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}: no checks and nothing sent by itself. Check now, Test or Save tries again at once. ` : ''}The status of each sent report is read from the Report Center every 30 minutes. A customer who reported a channel gets the answer in their bell.
           <button class="btn btn-gray btn-small" data-track>Check now</button></p>` : ''}
-        ${ckToSend.length ? `<div class="m-actions"><button class="btn btn-white" data-ck-sendall>Send the ${ckToSend.length} confirmed to the provider</button></div>` : ''}
+        ${ckToSend.length ? `<div class="m-actions"><button class="btn btn-white" data-ck-sendall>Send the ${ckToSend.length} confirmed to the provider</button></div>`
+    : chk && isAdmin() ? `<p class="ck-none">${!prov?.ready ? 'Save your Report Center login in <b>TV provider reporting</b> above, and a <b>Send to provider</b> button shows beside each report.'
+      : !chk.vlc.found ? "No confirmed reports yet: the server can't test channels until VLC is found (see <b>Test channels from the server</b> above)."
+        : 'No confirmed reports yet. When a reported channel fails both of the server\'s VLC tests, a <b>Send the confirmed to the provider</b> button shows here. Every report also has its own <b>Send to provider</b> button.'}</p>` : ''}
         <div class="admin-list">${rep.reports.slice(0, 60).map(recRow).join('') || '<p class="muted">Nothing yet.</p>'}</div>
       </section>`;
     const result = $('[data-result]', body);
@@ -13829,6 +13832,13 @@
         const v = r.test?.verdict;
         out.className = 'live-result ' + (!r.ok ? 'bad' : v === 'plays' ? 'good' : CK_REASON[v] ? 'bad' : '');
         out.innerHTML = r.ok ? `<b>${esc(r.channel)}: ${esc(CK_WORDS[v] || v)}.</b> ${esc(ckLine(r.test))}` : esc(r.text || 'Could not test it.');
+        // A channel the test finds broken can go to the provider from here, with what the server saw.
+        if (r.ok && CK_REASON[v] && prov?.ready) {
+          const t = r.test, when = new Date(t.at || Date.now()).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+          const note = `Tested from our server with VLC at ${when}: ${CK_WORDS[v]}; ${[t.http ? `provider answered ${t.http}` : '', t.secs ? `${ckSize(t.bytes)} in ${t.secs} s` : '', t.secs ? `${t.video || 0} picture frames, ${t.audio || 0} sound frames` : ''].filter(Boolean).join(', ')}.`.slice(0, 300);
+          out.insertAdjacentHTML('beforeend', '<div class="m-actions ck-test-send"><button class="btn btn-white btn-small" data-ck-test-send>Send to provider</button></div>');
+          $('[data-ck-test-send]', out).addEventListener('click', (e2) => openProviderSend({ channel: r.channel, reason: CK_REASON[v], note }, () => { e2.target.textContent = 'Sent'; e2.target.disabled = true; setTimeout(() => { if (isCurrent()) adminReports(body, isCurrent); }, 1500); }));
+        }
       } catch (e) { out.className = 'live-result bad'; out.textContent = "Couldn't test: " + e.message; }
       ev.target.disabled = false;
     });
