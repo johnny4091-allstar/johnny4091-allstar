@@ -94,6 +94,8 @@ public class LivePlayerActivity extends Activity {
     // Every reconnect is a new connection at the TV provider, so they are few and spaced out: three quick ones (2, 5 and 10 seconds),
     // then four slow ones, then the viewer is asked. Before, a dead channel was tried 26 times in five minutes.
     private static final int MAX_RETRIES = 3;
+    /** Tries after the provider said "too many connections" (429/458) since the channel was tuned: one, 30 seconds later. */
+    private int busyRetries = 0;
     private static final long[] RETRY_WAIT_MS = { 2000L, 5000L, 10000L };
     /** The breaker: a channel that keeps dropping gets at most this many automatic reconnects in ten minutes, however it fails. */
     private static final int REOPEN_LIMIT = 6;
@@ -622,6 +624,7 @@ public class LivePlayerActivity extends Activity {
         index = target;
         statusNote = "";
         retries = 0;
+        busyRetries = 0;
         failed = false;
         failureCounted = false;
         backupShown = false;
@@ -898,8 +901,37 @@ public class LivePlayerActivity extends Activity {
             providerNote = "\nThe backup stream " + (code != 0 ? "answered " + code : "could not be played") + (detail.isEmpty() ? "" : " (" + detail + ")") + ".";
         }
         handler.removeCallbacks(retryRunnable);
-        if (!mayReopen()) { stopReopening(); return; }
         Channel c = channels.get(index);
+        // The provider answered, and the same address tried again gets the same answer, each try one more refused request it counts.
+        // Refused (401/403): stop. Not found (404/410): the other format once, then stop. Too many connections (429/458): once more
+        // after 30 seconds, then stop and tell the viewer. A backup address set by the owner is still tried (it is another source).
+        boolean refused = code == 401 || code == 403, missing = code == 404 || code == 410, busy = code == 429 || code == 458;
+        if ((refused || missing || busy) && c.altUsed >= c.alts.size()) {
+            String otherFmt = missing && !c.triedOther ? otherFormat(c.url) : null;
+            if (otherFmt != null && mayReopen()) {
+                c.triedOther = true;
+                c.url = otherFmt;
+                status.setText("Reconnecting…");
+                status.setVisibility(View.VISIBLE);
+                setSource(mediaItem(otherFmt));
+                handler.postDelayed(retryRunnable, 1000);
+                return;
+            }
+            if (busy && busyRetries < 1 && mayReopen()) {
+                busyRetries++;
+                status.setText("Reconnecting in 30 seconds…" + providerNote);
+                status.setVisibility(View.VISIBLE);
+                handler.postDelayed(retryRunnable, 30000L);
+                return;
+            }
+            if (!failureCounted) { failureCounted = true; failedChannels++; failedName = c.name; failedCode = code; askChannelStatus(c, code); }
+            failed = true;
+            try { player.setPlayWhenReady(false); player.stop(); } catch (Throwable ignored) { /* already stopped */ }
+            status.setText(kids ? KIDS_STUCK : "This channel isn't working right now." + providerNote + statusNote + "\nPress OK to try again, or pick another channel.");
+            status.setVisibility(View.VISIBLE);
+            return;
+        }
+        if (!mayReopen()) { stopReopening(); return; }
         String other = c.triedOther ? null : otherFormat(c.url);
         if (retries == 3 && other != null) {
             // Some providers only serve a channel properly as HLS (or as MPEG-TS): switch and keep that.
@@ -976,7 +1008,8 @@ public class LivePlayerActivity extends Activity {
             String note;
             try {
                 String base = guardUrl.replaceAll("/+$", "");
-                if (code != 429 && code != 458) {
+                // An account-level refusal (too many connections, or refused) is not the channel's fault: nothing is reported for it.
+                if (code != 429 && code != 458 && code != 401 && code != 403) {
                     JSONObject body = new JSONObject().put("userId", guardUser).put("channel", name).put("channelId", num)
                             .put("reason", "Channel is down").put("auto", true).put("group", group).put("device", guardDevice)
                             .put("note", "Reported automatically when the channel stopped loading");
