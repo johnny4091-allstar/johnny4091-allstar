@@ -129,7 +129,7 @@
         this.queue.push({ t: Date.now(), device: deviceLabel(), version: nativeApp?.getVersionName?.() || 'web', ...e });
         // A channel that would not play is also told to the Guard, which warns everyone when several people hit the same one (guard 1.85.0).
         // 1.102.0: one that kept freezing too, and the server tests it in VLC by itself (the test decides whether it is the channel).
-        if ((e.kind === 'live-failed' || e.kind === 'live-stalling') && e.title && typeof guard === 'function' && guardEnabled) {
+        if ((e.kind === 'live-failed' || e.kind === 'live-stalling') && e.title && ![401, 403, 429, 458].includes(Number(e.code)) && typeof guard === 'function' && guardEnabled) {
           guard('/live-fail', { method: 'POST', params: { userId: state.userId }, body: { name: String(e.title).slice(0, 60), kind: e.kind === 'live-stalling' ? 'stalling' : 'down', device: deviceLabel() } }).catch(() => {});
         }
         if (this.queue.length > 20) this.queue.splice(0, this.queue.length - 20);
@@ -3731,10 +3731,17 @@
   // A provider channel in a web browser or the Windows app. HLS channels play with hls.js, raw MPEG-TS ones with mpegts.js. Whatever the
   // browser's own player can't decode (some providers send AC-3 sound or MPEG-2 video) has no picture or sound: Android plays those.
   // An Xtream channel is asked for as HLS first (the browser's friendliest format), then as raw MPEG-TS.
+  // Which format is asked for first. A browser that can play the plain stream (.ts) gets it first, as the Android app does: asking for HLS
+  // first cost every change of channel a failed request on a provider that serves HLS badly, and the provider saw those as errors. The
+  // iPhone (its web view can't play the plain stream) and other browsers without it ask for HLS first. A format that played is kept first.
+  const liveFmtOk = new Map();
   function liveTries(ch) {
     const tries = [];
     const xt = String(ch.url).match(/^(.*\/live\/[^/]+\/[^/]+\/\d+)\.(ts|m3u8)$/);
-    if (xt) tries.push(`${xt[1]}.m3u8`, `${xt[1]}.ts`); else tries.push(ch.url);
+    if (xt) {
+      const tsFirst = liveFmtOk.get(xt[1]) ? liveFmtOk.get(xt[1]) === 'ts' : !window.AuroraIOS && !!window.mpegts?.isSupported?.();
+      tries.push(...(tsFirst ? [`${xt[1]}.ts`, `${xt[1]}.m3u8`] : [`${xt[1]}.m3u8`, `${xt[1]}.ts`]));
+    } else tries.push(ch.url);
     for (const alt of ch.alts || []) tries.push(alt);
     return tries;
   }
@@ -3963,11 +3970,11 @@
     if (!document.fullscreenElement) { try { await el.requestFullscreen?.(); } catch { /* not allowed, fine */ } }
     const ua = iptv.config?.userAgent || '';
     const tries = liveTries(ch);
-    // The iPhone app tries the channels in the same order as Safari does on the website (HLS first, then the plain stream): that order is the one known to play.
+    // The plain stream first where the browser can play it, HLS first on the iPhone (see liveTries); the one that plays is kept first.
     let lastErr = null;
     for (const target of tries) {
       if (stale()) return;
-      try { await attachLive(video, target, ua, stale); lastErr = null; break; }
+      try { await attachLive(video, target, ua, stale); lastErr = null; const f = String(target).match(/^(.*\/live\/[^/]+\/[^/]+\/\d+)\.(ts|m3u8)$/); if (f) liveFmtOk.set(f[1], f[2]); break; }
       catch (e) { if (stale()) return; lastErr = e; killLiveEngines(); }
     }
     if (stale()) return;
@@ -4011,7 +4018,10 @@
       try {
         if (hlsFile) {
           if (!window.Hls?.isSupported()) return finish(new Error('this browser cannot play HLS'));
-          const hls = new window.Hls({ liveSyncDurationCount: 4, liveMaxLatencyDurationCount: 12, maxBufferLength: 30, xhrSetup: (xhr) => xhr.setRequestHeader('X-Emby-Token', state.apiKey) });
+          // One retry of each playlist and piece, not hls.js's own 2 to 6 (each retry is another request the provider counts as an error).
+          const once = (delay, load) => ({ default: { maxTimeToFirstByteMs: 10000, maxLoadTimeMs: load, timeoutRetry: { maxNumRetry: 1, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 1, retryDelayMs: delay, maxRetryDelayMs: delay } } });
+          const hls = new window.Hls({ liveSyncDurationCount: 4, liveMaxLatencyDurationCount: 12, maxBufferLength: 30, xhrSetup: (xhr) => xhr.setRequestHeader('X-Emby-Token', state.apiKey),
+            manifestLoadPolicy: once(1000, 20000), playlistLoadPolicy: once(2000, 20000), fragLoadPolicy: once(1000, 60000) });
           holder.hls = hls;
           hls.on(window.Hls.Events.ERROR, (_, data) => { if (data.fatal) { if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR && !hls.__recovered) { hls.__recovered = true; hls.recoverMediaError(); } else finish(new Error(data.response?.code === 403 ? 'the provider refused it' : 'the stream stopped')); } });
           hls.loadSource(src); hls.attachMedia(video);
@@ -4321,7 +4331,7 @@
     // The device's decoder gave up: kept apart from failed channels, so it never counts against the channel or reaches the provider.
     if (stats?.deviceFailed) { playLog.add({ kind: 'live-device', title: stats.deviceFailed, error: 'this device could not decode the picture or sound' }); appLog.add('warn', `Live TV: this device could not play ${stats.deviceFailed}`); }
     if (stats?.failed > 0) {
-      playLog.add({ kind: 'live-failed', title: stats.failedName || ch?.name || '', error: stats.failedCode ? `provider answered ${stats.failedCode}` : 'no picture', count: stats.failed });
+      playLog.add({ kind: 'live-failed', title: stats.failedName || ch?.name || '', error: stats.failedCode ? `provider answered ${stats.failedCode}` : 'no picture', count: stats.failed, code: stats.failedCode || 0 });
       appLog.add('warn', `Live TV: ${stats.failed} ${stats.failed === 1 ? 'channel' : 'channels'} stopped working (last ${stats.failedName || '?'}${stats.failedCode ? ', provider answered ' + stats.failedCode : ''})`);
     }
     if (stats && (stats.minutes > 0 || stats.starts > 0)) {
@@ -13933,6 +13943,7 @@
         <label class="admin-check"><input type="checkbox" data-ar="notice"${chk.cfg.notice !== false ? ' checked' : ''}> Show a message on the channel until it's fixed</label>
         <p class="muted">"We know NBC 4 has a problem. Our server tested it and found no picture. We've reported it to our TV provider. This message goes away by itself when it's fixed." The server tests the channel again every 30 minutes, and as soon as the provider says Fixed; when it plays, the message goes away for everyone. Still broken after "Fixed", it is sent again by itself.</p>
         <div class="m-actions"><button class="btn btn-red" data-ar-save>Save</button></div>
+        ${chk.paused ? `<p class="ck-none">Automatic tests are paused until ${esc(arTime(chk.paused.until))}: ${esc(chk.paused.why)}. Each test is one more connection the provider counts, so they wait while it is at its limit.</p>` : ''}
         <h3>Messages showing now</h3>
         ${(chk.notices || []).length ? chk.notices.map(arNote).join('') : '<p class="muted">None right now.</p>'}
         ${(chk.cleared || []).length ? `<p class="muted">Taken down lately: ${chk.cleared.map((c) => `${esc(c.channel)} (${esc(arWhy[c.why] || c.why)}, ${esc(arTime(c.at))})`).join(' · ')}</p>` : ''}

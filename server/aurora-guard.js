@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.102.2';
+const VERSION = '1.102.3';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -1099,6 +1099,43 @@ function streamProbe(address, ua, hops = 0) {
     req.on('error', (e) => resolve({ status: 0, error: String(e.message).slice(0, 120) }));
   });
 }
+// 1.102.3: one connection to the provider per test. Before, a quick check opened the stream and VLC opened it again: two connections
+// for every test (the provider counted them). Now the Guard opens it once, reads the answer (refused, not found, busy) from that, and
+// lets VLC play what comes on that same connection through a little server on this PC only. A playlist (.m3u8) is still opened by VLC
+// itself (its pieces are separate addresses), after the same check.
+function streamOpen(address, ua, hops = 0) {
+  return new Promise((resolve) => {
+    let u;
+    try { u = new URL(address); } catch { return resolve({ status: 0, error: 'not a valid address' }); }
+    const lib = u.protocol === 'https:' ? https : http;
+    let req;
+    try {
+      req = lib.get(u, { headers: { 'User-Agent': ua || 'VLC/3.0.21 LibVLC/3.0.21', Accept: '*/*' }, timeout: 10000 }, (r) => {
+        const st = r.statusCode, loc = r.headers.location;
+        if (st >= 300 && st < 400 && loc && hops < 4) { r.destroy(); let next; try { next = new URL(loc, u).toString(); } catch { return resolve({ status: st }); } return resolve(streamOpen(next, ua, hops + 1)); }
+        if (st !== 200) { r.destroy(); return resolve({ status: st }); }
+        req.setTimeout(0);
+        resolve({ status: st, res: r, type: String(r.headers['content-type'] || ''), close: () => { try { r.destroy(); req.destroy(); } catch { /* gone */ } } });
+      });
+    } catch (e) { return resolve({ status: 0, error: String(e.message).slice(0, 120) }); }
+    req.on('timeout', () => req.destroy(new Error('no answer in 10 seconds')));
+    req.on('error', (e) => resolve({ status: 0, error: String(e.message).slice(0, 120) }));
+  });
+}
+// Hands the one open stream to VLC at http://127.0.0.1:<port>/ (this PC only, one reader).
+async function streamRelay(open) {
+  const port = await freePort();
+  let served = false;
+  const sv = http.createServer((q, s) => {
+    if (served || q.socket.remoteAddress !== '127.0.0.1' && q.socket.remoteAddress !== '::ffff:127.0.0.1') { s.writeHead(503); return s.end(); }
+    served = true;
+    s.writeHead(200, { 'Content-Type': open.type && !/html|json/i.test(open.type) ? open.type : 'video/mp2t' });
+    open.res.pipe(s);
+    open.res.on('error', () => { try { s.end(); } catch { /* gone */ } });
+  });
+  await new Promise((resolve, reject) => { sv.once('error', reject); sv.listen(port, '127.0.0.1', resolve); });
+  return { url: `http://127.0.0.1:${port}/stream`, close: () => { try { sv.close(); } catch { /* gone */ } open.close(); } };
+}
 function freePort() {
   return new Promise((resolve, reject) => { const sv = net.createServer(); sv.unref(); sv.on('error', reject); sv.listen(0, '127.0.0.1', () => { const port = sv.address().port; sv.close(() => resolve(port)); }); });
 }
@@ -1153,12 +1190,18 @@ async function runChannelTest(target) {
   const c = checkCfg(), seconds = Math.min(60, Math.max(8, Number(c.seconds) || 15));
   const at = Date.now(), vlc = await findVlc(false);
   if (!vlc.path) return { at, verdict: 'error', why: vlc.error };
-  const probe = await streamProbe(target.url, target.ua);
+  const playlist = /\.m3u8(\?|$)/i.test(target.url);
+  const probe = playlist ? await streamProbe(target.url, target.ua) : await streamOpen(target.url, target.ua);
   const base = { at, http: probe.status, seconds };
   if (probe.status === 0) return { ...base, verdict: 'down', why: `could not connect to the provider (${probe.error || 'no answer'})` };
   if ([401, 403, 429, 458, 503, 509].includes(probe.status)) return { ...base, verdict: 'busy', why: `the provider refused the server's test (${probe.status}), usually because the account is at its connection limit` };
   if (probe.status >= 400) return { ...base, verdict: 'down', why: `the provider answered ${probe.status}` };
-  const p = await vlcPlay(vlc.path, target.url, target.ua, seconds);
+  let relay = null;
+  if (probe.res) {
+    try { relay = await streamRelay(probe); } catch (e) { probe.close(); return { ...base, verdict: 'error', why: `the test could not be set up on this PC (${String(e.message).slice(0, 80)})` }; }
+  }
+  let p;
+  try { p = await vlcPlay(vlc.path, relay ? relay.url : target.url, relay ? '' : target.ua, seconds); } finally { if (relay) relay.close(); }
   if (p.error) return { ...base, verdict: 'error', why: p.error };
   const t = { ...base, bytes: p.bytes || 0, video: p.video || 0, audio: p.audio || 0, vcodec: p.vcodec || '', acodec: p.acodec || '', res: p.res || '', kbps: p.kbps || 0, stalls: p.stalls || 0, secs: p.secs || 0, played: p.playedSecs || 0 };
   if (!t.bytes) return { ...t, verdict: 'down', why: p.quit ? 'VLC could not open the stream' : `nothing arrived in ${seconds} seconds` };
@@ -1189,8 +1232,14 @@ function queueCheck(e, inMs = 1500) {
   return true;
 }
 let checkRunning = false;
+// 1.102.3: when the provider answers a test with "too many connections" (or refuses it), the server's tests wait an hour: each test is
+// one more connection it counts, and customers come first. Admin's "Test a channel now" still works.
+const checkPause = { until: 0, why: '' };
+function checkPauseFor(t) {
+  if (t && t.verdict === 'busy') { checkPause.until = Date.now() + 3600000; checkPause.why = t.why; log('Channel tests paused for an hour:', t.why); }
+}
 async function checkTick() {
-  if (checkRunning) return;
+  if (checkRunning || checkPause.until > Date.now()) return;
   const now = Date.now(), list = store.reports || [];
   const due = list.filter((e) => (e.check && ['queued', 'waiting'].includes(e.check.state) && (e.check.next || 0) <= now)
     || (e.recheck && e.recheck.state === 'queued' && (e.recheck.next || 0) <= now)).sort((a, b) => ((a.check && a.check.next) || 0) - ((b.check && b.check.next) || 0))[0];
@@ -1220,7 +1269,7 @@ async function checkStep(e) {
   const hit = checkRecent.get(key);
   let t;
   if (!fixing && hit && Date.now() - hit.at < 10 * 60000 && !(e.check.tests || []).length && hit.verdict !== 'busy' && hit.verdict !== 'error') t = { ...hit, reused: true };
-  else { t = await runChannelTest(target); checkTests.push(Date.now()); if (t.verdict !== 'busy' && t.verdict !== 'error') checkRecent.set(key, t); if (checkRecent.size > 300) checkRecent.delete(checkRecent.keys().next().value); }
+  else { t = await runChannelTest(target); checkTests.push(Date.now()); checkPauseFor(t); if (t.verdict !== 'busy' && t.verdict !== 'error') checkRecent.set(key, t); if (checkRecent.size > 300) checkRecent.delete(checkRecent.keys().next().value); }
   if (fixing) { // after the provider said Fixed
     if (t.verdict === 'busy' || t.verdict === 'error') { const tries = (e.recheck.tries || 0) + 1; e.recheck = tries < 3 ? { state: 'queued', next: Date.now() + 10 * 60000, tries } : { state: 'done', at: Date.now(), result: 'untestable', why: t.why }; return; }
     e.recheck = { state: 'done', at: Date.now(), result: t.verdict === 'plays' ? 'plays' : 'still', test: t };
@@ -1330,6 +1379,7 @@ async function noticeRetest(n) {
   if (!target || target.error) return cannot(target ? `Could not read the provider's channel list: ${target.error}` : "It is not in the provider's channel list any more.");
   const t = await runChannelTest(target);
   checkTests.push(Date.now());
+  checkPauseFor(t);
   if (t.verdict === 'busy' || t.verdict === 'error') return cannot(t.why);
   checkRecent.set(rcNorm(target.name), t);
   n.untestable = 0;
@@ -8754,6 +8804,7 @@ async function handle(req, res) {
     return send(res, 200, { cfg: checkCfg(), vlc: { found: !!v.path, path: v.path, version: v.version, error: v.error }, testsLastHour: checkTests.filter((t) => now - t < 3600000).length,
       waiting: list.filter((e) => e.check && ['queued', 'waiting'].includes(e.check.state)).length, running: checkRunning,
       autoSend: !!provider.enabled, providerSet: providerSet(), fuse: !!provider.fuse, notices: activeNotices().map(noticeAdmin),
+      paused: checkPause.until > now ? { until: checkPause.until, why: checkPause.why } : null,
       cleared: chanNotices().filter((n) => n.clearedAt).slice(0, 10).map((n) => ({ channel: n.channel, at: n.clearedAt, why: n.clearedWhy })) });
   }
   if (url.pathname === '/check/notice' && req.method === 'POST') {
