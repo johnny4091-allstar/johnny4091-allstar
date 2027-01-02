@@ -404,6 +404,8 @@ The admin chooses which customers can browse and play the TV provider's movies a
 
 ## 1.92.0
 
+**Waiting reports are tested too (1.102.2).** Reports that came in while nothing tested them (kept "waiting for a second person" by a Guard older than 1.102.0, or made while the VLC tests or "Find problems by itself" were off) are tested when the Guard starts, and when either is switched back on: the last 6 hours, the newest report of each channel once, never "Wrong channel", and not a channel whose message is up or that is being tested. A confirmed one goes to the provider and puts the message up as usual. guard.log says which it tested.
+
 **Password check fixed (1.102.1).** In Content Manager, "Confirm it is you" said "Use your own username and password" even with the right password. Content Manager's sign-in is made by the Guard, and so was the check's, and Emby gives the same user on the same device one session: signing the check out signed the page out, so the Guard could no longer tell who the page was. The check now signs in as a device of its own (`aurora-guard-check`), asks who the page is first, and never signs out the page's session. If Content Manager signed you out after a failed try, sign in again.
 
 **Automatic channel reports, and a message on a broken channel (1.102.0).** Customers no longer have to report a channel that won't play: the Guard finds it, tests it, reports it and tells viewers, by itself. Admin → Channel reports → Automatic channel reports has three switches, all on:

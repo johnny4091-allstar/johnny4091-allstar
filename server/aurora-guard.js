@@ -61,7 +61,7 @@ if (SUPERVISED_CHILD) {
   setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(0); } }, 5000).unref();
 }
 
-const VERSION = '1.102.1';
+const VERSION = '1.102.2';
 const DIR = __dirname;
 const CONFIG_FILE = process.env.AURORA_GUARD_CONFIG || path.join(DIR, 'config.json');
 
@@ -1350,6 +1350,29 @@ async function resendStillBroken(e, t) {
   if (r.rcName) e.rcName = r.rcName;
   log('Sent again to the provider, still broken after "Fixed":', e.channel);
   return true;
+}
+// Reports that came in while nothing tested them (kept "waiting for a second person" by a Guard older than 1.102.0, or made while the
+// VLC tests or "Find problems by itself" were off) are tested now (1.102.2): when the Guard starts, and when either is switched back on.
+// The last 6 hours only, the newest report of each channel once (the test covers the channel), never one that can't be tested by a
+// machine, and not a channel whose message is up or that is being tested already. A confirmed one goes to the provider as usual.
+function checkCatchUp(why) {
+  if (!checksOn()) return 0;
+  const now = Date.now(), list = store.reports || [], finding = checkCfg().auto !== false, picked = new Set(), queued = [];
+  const busy = new Set(list.filter((x) => x.check && ['queued', 'waiting'].includes(x.check.state)).map((x) => rcNorm(x.channel)));
+  for (const e of list) { // newest first: the newest report of a channel decides for it
+    if (now - e.at > 6 * 3600000) continue;
+    const k = rcNorm(e.channel);
+    if (!k || picked.has(k) || CHECK_UNTESTABLE.includes(e.reason)) continue;
+    picked.add(k);
+    if (e.check || ['sent', 'failed'].includes(e.forwarded) || e.byHand || e.user === 'Admin' || busy.has(k) || noticeFor(e.channel)) continue;
+    if ((e.forwarded === 'held' || e.auto) && !finding) continue;
+    if (!queueCheck(e, 3000 + queued.length * 1000)) continue;
+    if (providerReady()) e.forwarded = 'checking';
+    else if (e.forwarded === 'held') e.forwarded = 'off';
+    queued.push(e.channel);
+  }
+  if (queued.length) { log(`Testing ${queued.length} waiting ${queued.length === 1 ? 'report' : 'reports'} (${why}):`, queued.join(', ')); saveStore(); }
+  return queued.length;
 }
 // The first start on 1.102.0 switches automatic sending on once (asked for with this update): with the server's tests on, only
 // problems it confirms in VLC go. It stays off when the safety stop tripped for a real reason; the owner turns that back on.
@@ -8757,6 +8780,7 @@ async function handle(req, res) {
       recordAudit(auditBy, `Automatic sending of confirmed channel problems ${provider.enabled ? 'on' : 'off'}`);
     }
     if (was.notice !== false && store.checkCfg.notice === false) for (const n of activeNotices()) noticeClear(n, 'admin');
+    if ((was.on === false && store.checkCfg.on !== false) || (was.auto === false && store.checkCfg.auto !== false)) setTimeout(() => { try { checkCatchUp('switched back on'); } catch { /* next start */ } }, 500).unref?.();
     recordAction({ type: 'provider', why: `channel tests in VLC ${store.checkCfg.on ? 'on' : 'off'}, ${store.checkCfg.seconds} s${store.checkCfg.twice ? ', twice' : ''}; find by itself ${store.checkCfg.auto ? `on (${store.checkCfg.autoUsers})` : 'off'}; messages ${store.checkCfg.notice ? 'on' : 'off'}` });
     saveStore();
     const v = await findVlc(true);
@@ -9146,6 +9170,7 @@ function start() {
   setTimeout(() => watchRequests().catch(() => {}), 90000); setInterval(() => watchRequests().catch(() => {}), 10 * 60000).unref();
   fuseFirstRun();
   autoFirstRun();
+  setTimeout(() => { try { checkCatchUp('the Guard started'); } catch (e) { log('Testing the waiting reports failed:', e.message); } }, 20000).unref?.();
   setTimeout(() => trackReports(true).catch(() => {}), 120000); setInterval(() => trackReports(true).catch(() => {}), 30 * 60000).unref();
   setTimeout(() => trackChanReqs(true).catch(() => {}), 150000); setInterval(() => trackChanReqs(true).catch(() => {}), 30 * 60000).unref();
   setTimeout(() => syncAllImports().catch(() => {}), 120000); setInterval(() => syncAllImports().catch(() => {}), 6 * 3600000).unref();
